@@ -81,6 +81,13 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  // ── DICOM Upload ──────────────────────────────────────────
+
+  http.post(`${API}/patients/:id/dicom/upload`, async () => {
+    await delay(2000);
+    return HttpResponse.json({ success: true });
+  }),
+
   // ── Analyses ──────────────────────────────────────────────
 
   http.get(`${API}/analysis/patient/:patientId`, async ({ params }) => {

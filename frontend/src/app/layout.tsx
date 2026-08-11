@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Link from "next/link";
+import { NavLinks } from "@/components/NavLinks";
 import { MSWProvider } from "./MSWProvider";
 import "./globals.css";
 
@@ -21,13 +22,6 @@ export const metadata: Metadata = {
     "Plateforme d'aide au diagnostic prédictif des sténoses carotidiennes par deep learning",
 };
 
-const NAV_LINKS = [
-  { href: "/",          label: "Accueil"      },
-  { href: "/patients",  label: "Patients"     },
-  { href: "/viewer",    label: "Viewer DICOM" },
-  { href: "/analysis",  label: "Analyses"     },
-  { href: "/reports",   label: "Rapports"     },
-];
 
 export default function RootLayout({
   children,
@@ -57,17 +51,7 @@ export default function RootLayout({
             </Link>
 
             {/* Nav links */}
-            <nav className="hidden sm:flex items-center">
-              {NAV_LINKS.map((l) => (
-                <Link
-                  key={l.href}
-                  href={l.href}
-                  className="px-4 py-5 text-sm font-medium text-sky-100 hover:text-white hover:bg-sky-500 transition-colors"
-                >
-                  {l.label}
-                </Link>
-              ))}
-            </nav>
+            <NavLinks />
 
             {/* Badge mock */}
             <span className="hidden sm:flex items-center gap-1.5 bg-sky-700 text-sky-200 text-xs font-mono px-3 py-1.5 rounded-full border border-sky-500">

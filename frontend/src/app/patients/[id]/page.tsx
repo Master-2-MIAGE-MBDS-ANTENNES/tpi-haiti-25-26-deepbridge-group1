@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { api, type Patient, type AnalysisResponse } from "@/services/api";
+import { DicomUploadModal } from "@/components/DicomUploadModal";
 
 type PatientRow = Patient & {
   stenosis_percent: number | null;
@@ -101,6 +102,7 @@ export default function PatientDetailPage({ params }: { params: { id: string } }
   const [analyses, setAnalyses] = useState<AnalysisResponse[]>([]);
   const [loading,  setLoading]  = useState(true);
   const [error,    setError]    = useState<string | null>(null);
+  const [showUpload, setShowUpload] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -145,6 +147,7 @@ export default function PatientDetailPage({ params }: { params: { id: string } }
   const init = initials(patient.first_name, patient.last_name);
 
   return (
+    <>
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-5">
 
@@ -180,6 +183,15 @@ export default function PatientDetailPage({ params }: { params: { id: string } }
                 )}
               </div>
             </div>
+            <button
+              onClick={() => setShowUpload(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+              </svg>
+              Importer DICOM
+            </button>
             <Link
               href={`/analysis?patient=${patient.id}`}
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 transition-colors"
@@ -341,5 +353,15 @@ export default function PatientDetailPage({ params }: { params: { id: string } }
 
       </div>
     </div>
+
+    {showUpload && (
+      <DicomUploadModal
+        patientId={patient.id}
+        patientName={`${patient.last_name} ${patient.first_name}`}
+        onClose={() => setShowUpload(false)}
+        onSuccess={() => { setShowUpload(false); load(); }}
+      />
+    )}
+    </>
   );
 }
