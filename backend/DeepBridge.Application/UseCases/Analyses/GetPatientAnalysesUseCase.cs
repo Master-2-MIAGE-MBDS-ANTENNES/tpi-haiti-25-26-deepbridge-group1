@@ -3,7 +3,7 @@ using DeepBridge.Application.Ports;
 
 namespace DeepBridge.Application.UseCases.Analyses;
 
-public class GetPatientAnalysesUseCase(IAnalysisRepository repo)
+public class GetPatientAnalysesUseCase(IAnalysisQueryRepository repo)
 {
     public async Task<IReadOnlyList<AnalysisDto>> ExecuteAsync(Guid patientId, CancellationToken ct = default)
     {

@@ -3,6 +3,7 @@ using DeepBridge.Domain.Entities;
 using DeepBridge.Domain.Enums;
 using DeepBridge.Infrastructure.Auth;
 using DeepBridge.Infrastructure.BackgroundJobs;
+using DeepBridge.Infrastructure.ML;
 using DeepBridge.Infrastructure.Persistence;
 using DeepBridge.Infrastructure.Persistence.Repositories;
 using DeepBridge.Infrastructure.Storage;
@@ -19,12 +20,27 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(config.GetConnectionString("Postgres")));
 
-        services.AddScoped<IPatientRepository, PatientRepository>();
-        services.AddScoped<IAnalysisRepository, AnalysisRepository>();
-        services.AddScoped<IUserRepository, UserRepository>();
+        // Repositories — concrete registered once, exposed via specific interfaces (ISP)
+        services.AddScoped<PatientRepository>();
+        services.AddScoped<IPatientQueryRepository>(sp => sp.GetRequiredService<PatientRepository>());
+        services.AddScoped<IPatientCommandRepository>(sp => sp.GetRequiredService<PatientRepository>());
+
+        services.AddScoped<AnalysisRepository>();
+        services.AddScoped<IAnalysisQueryRepository>(sp => sp.GetRequiredService<AnalysisRepository>());
+        services.AddScoped<IAnalysisCommandRepository>(sp => sp.GetRequiredService<AnalysisRepository>());
+
+        services.AddScoped<UserRepository>();
+        services.AddScoped<IUserQueryRepository>(sp => sp.GetRequiredService<UserRepository>());
+        services.AddScoped<IUserCommandRepository>(sp => sp.GetRequiredService<UserRepository>());
+
+        // Services
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
+
+        // Analysis engine — swap MockAnalysisEngine for real ML adapter when ready
+        services.AddScoped<IAnalysisEngine, MockAnalysisEngine>();
+
         services.AddSingleton<AnalysisProcessorService>();
         services.AddHostedService(sp => sp.GetRequiredService<AnalysisProcessorService>());
 
