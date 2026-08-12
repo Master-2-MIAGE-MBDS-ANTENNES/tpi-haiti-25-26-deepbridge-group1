@@ -31,7 +31,7 @@ export default function RootLayout({
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen flex flex-col`}>
 
         {/* ── Navigation ── */}
-        <header className="bg-sky-600 shadow-md sticky top-0 z-50">
+        <header className="bg-sky-600 shadow-md sticky top-0 z-50 relative">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
 
             {/* Logo */}
