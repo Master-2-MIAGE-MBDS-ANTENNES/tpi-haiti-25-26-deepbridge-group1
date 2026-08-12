@@ -3,7 +3,7 @@ using DeepBridge.Application.Ports;
 
 namespace DeepBridge.Application.UseCases.Auth;
 
-public class LoginUseCase(IUserRepository userRepo, IJwtTokenService jwt, IPasswordHasher hasher)
+public class LoginUseCase(IUserQueryRepository userRepo, IJwtTokenService jwt, IPasswordHasher hasher)
 {
     public async Task<LoginResponse?> ExecuteAsync(LoginRequest req, CancellationToken ct = default)
     {

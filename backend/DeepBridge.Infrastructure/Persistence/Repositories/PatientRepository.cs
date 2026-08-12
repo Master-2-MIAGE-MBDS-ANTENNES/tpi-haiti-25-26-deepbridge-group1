@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DeepBridge.Infrastructure.Persistence.Repositories;
 
-public class PatientRepository(AppDbContext db) : IPatientRepository
+public class PatientRepository(AppDbContext db) : IPatientQueryRepository, IPatientCommandRepository
 {
     public async Task<IReadOnlyList<Patient>> GetAllAsync(string? search, int skip, int limit, CancellationToken ct = default)
     {

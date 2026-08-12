@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DeepBridge.Infrastructure.Persistence.Repositories;
 
-public class AnalysisRepository(AppDbContext db) : IAnalysisRepository
+public class AnalysisRepository(AppDbContext db) : IAnalysisQueryRepository, IAnalysisCommandRepository
 {
     public async Task<IReadOnlyList<Analysis>> GetByPatientIdAsync(Guid patientId, CancellationToken ct = default) =>
         await db.Analyses

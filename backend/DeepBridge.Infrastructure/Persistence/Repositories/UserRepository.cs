@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DeepBridge.Infrastructure.Persistence.Repositories;
 
-public class UserRepository(AppDbContext db) : IUserRepository
+public class UserRepository(AppDbContext db) : IUserQueryRepository, IUserCommandRepository
 {
     public Task<User?> GetByEmailAsync(string email, CancellationToken ct = default) =>
         db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);

@@ -4,11 +4,11 @@ using DeepBridge.Domain.Entities;
 
 namespace DeepBridge.Application.UseCases.Patients;
 
-public class CreatePatientUseCase(IPatientRepository repo)
+public class CreatePatientUseCase(IPatientQueryRepository query, IPatientCommandRepository command)
 {
     public async Task<(PatientDto? Result, string? Error)> ExecuteAsync(CreatePatientRequest req, CancellationToken ct = default)
     {
-        if (await repo.ExistsByMedicalRecordNumberAsync(req.MedicalRecordNumber, ct))
+        if (await query.ExistsByMedicalRecordNumberAsync(req.MedicalRecordNumber, ct))
             return (null, $"Medical record number '{req.MedicalRecordNumber}' already exists.");
 
         DateOnly? dob = req.DateOfBirth is not null
@@ -25,7 +25,7 @@ public class CreatePatientUseCase(IPatientRepository repo)
             req.RiskFactors,
             req.Notes ?? string.Empty);
 
-        await repo.AddAsync(patient, ct);
+        await command.AddAsync(patient, ct);
         return (PatientDto.FromEntity(patient), null);
     }
 }

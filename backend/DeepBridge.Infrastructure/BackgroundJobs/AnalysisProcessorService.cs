@@ -1,6 +1,4 @@
 using DeepBridge.Application.Ports;
-using DeepBridge.Domain.Enums;
-using DeepBridge.Domain.ValueObjects;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,50 +25,50 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
                 await Task.Delay(500, stoppingToken);
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Normal shutdown — not an error
-        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task ProcessAsync(Guid analysisId, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
-        var repo = scope.ServiceProvider.GetRequiredService<IAnalysisRepository>();
+        var queryRepo = scope.ServiceProvider.GetRequiredService<IAnalysisQueryRepository>();
+        var cmdRepo   = scope.ServiceProvider.GetRequiredService<IAnalysisCommandRepository>();
+        var engine    = scope.ServiceProvider.GetRequiredService<IAnalysisEngine>();
 
         try
         {
-            var analysis = await repo.GetByIdAsync(analysisId, ct);
+            var analysis = await queryRepo.GetByIdAsync(analysisId, ct);
             if (analysis is null) return;
 
             logger.LogInformation("Analysis {Id} starting", analysisId);
             analysis.MarkRunning();
-            await repo.UpdateAsync(analysis, ct);
+            await cmdRepo.UpdateAsync(analysis, ct);
 
-            await Task.Delay(TimeSpan.FromSeconds(8), ct);
+            var result = await engine.AnalyzeAsync(analysisId, analysis.DicomPath, ct);
 
             analysis.Complete(
-                rightCarotid: new StenosisResult(2.1, 5.2, 6.1, 59, 69, "moderate"),
-                leftCarotid:  new StenosisResult(3.9, 5.1, 6.0, 22, 35, "mild"),
-                successProbability: 0.84,
-                complicationRisk: 0.05,
-                recommendation: "surgery",
-                recommendationRationale: "Sténose modérée, chirurgie recommandée.",
-                llmReport: "## Rapport\n\nSténose modérée détectée. Chirurgie recommandée.");
+                result.RightCarotid,
+                result.LeftCarotid,
+                result.SuccessProbability,
+                result.ComplicationRisk,
+                result.Recommendation,
+                result.RecommendationRationale,
+                result.LlmReport);
 
-            await repo.UpdateAsync(analysis, ct);
+            await cmdRepo.UpdateAsync(analysis, ct);
             logger.LogInformation("Analysis {Id} completed", analysisId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "Analysis {Id} failed", analysisId);
-            using var scope2 = scopeFactory.CreateScope();
-            var repo2 = scope2.ServiceProvider.GetRequiredService<IAnalysisRepository>();
-            var analysis = await repo2.GetByIdAsync(analysisId, ct);
+            using var failScope = scopeFactory.CreateScope();
+            var failQuery = failScope.ServiceProvider.GetRequiredService<IAnalysisQueryRepository>();
+            var failCmd   = failScope.ServiceProvider.GetRequiredService<IAnalysisCommandRepository>();
+            var analysis  = await failQuery.GetByIdAsync(analysisId, ct);
             if (analysis is not null)
             {
                 analysis.Fail();
-                await repo2.UpdateAsync(analysis, ct);
+                await failCmd.UpdateAsync(analysis, ct);
             }
         }
     }
