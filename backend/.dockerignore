@@ -1,0 +1,9 @@
+**/.vs
+**/.git
+**/bin
+**/obj
+**/logs
+**/uploads
+**/*.user
+**/*.suo
+.env
