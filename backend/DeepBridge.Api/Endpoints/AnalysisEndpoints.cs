@@ -1,0 +1,61 @@
+using DeepBridge.Application.DTOs;
+using DeepBridge.Application.UseCases.Analyses;
+using DeepBridge.Infrastructure.BackgroundJobs;
+using FluentValidation;
+
+namespace DeepBridge.Api.Endpoints;
+
+public static class AnalysisEndpoints
+{
+    public static void MapAnalysisEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/analysis").RequireAuthorization();
+
+        group.MapGet("/patient/{patientId:guid}", async (Guid patientId, GetPatientAnalysesUseCase useCase) =>
+        {
+            var analyses = await useCase.ExecuteAsync(patientId);
+            var response = ApiResponse<IReadOnlyList<AnalysisDto>>.OkList(
+                analyses,
+                $"{analyses.Count} analyse(s) récupérée(s)",
+                analyses.Count, 0, analyses.Count);
+            return Results.Ok(response);
+        })
+        .WithName("GetPatientAnalyses")
+        .WithTags("Analyses");
+
+        group.MapPost("/", async (
+            CreateAnalysisRequest req,
+            CreateAnalysisUseCase useCase,
+            AnalysisProcessorService processor,
+            IValidator<CreateAnalysisRequest> validator) =>
+        {
+            var validation = await validator.ValidateAsync(req);
+            if (!validation.IsValid)
+            {
+                var errors = validation.Errors.Select(e => new ApiError(e.PropertyName, e.ErrorMessage));
+                return Results.UnprocessableEntity(ApiResponse<AnalysisDto>.ValidationError(errors));
+            }
+
+            var (result, error) = await useCase.ExecuteAsync(req);
+            if (error is not null)
+                return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(error));
+
+            processor.EnqueueAnalysis(Guid.Parse(result!.Id));
+            return Results.Created($"/analysis/{result.Id}",
+                ApiResponse<AnalysisDto>.Created(result, "Analyse lancée avec succès"));
+        })
+        .WithName("CreateAnalysis")
+        .WithTags("Analyses");
+
+        group.MapGet("/{id:guid}", async (Guid id, GetAnalysisUseCase useCase) =>
+        {
+            var analysis = await useCase.ExecuteAsync(id);
+            if (analysis is null)
+                return Results.NotFound(ApiResponse<AnalysisDto>.NotFound("Analyse non trouvée"));
+
+            return Results.Ok(ApiResponse<AnalysisDto>.Ok(analysis, "Analyse récupérée avec succès"));
+        })
+        .WithName("GetAnalysis")
+        .WithTags("Analyses");
+    }
+}

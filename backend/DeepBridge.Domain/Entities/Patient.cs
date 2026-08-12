@@ -1,0 +1,65 @@
+namespace DeepBridge.Domain.Entities;
+
+public class Patient
+{
+    public Guid Id { get; private set; }
+    public string FirstName { get; private set; } = string.Empty;
+    public string LastName { get; private set; } = string.Empty;
+    public DateOnly? DateOfBirth { get; private set; }
+    public string Sex { get; private set; } = string.Empty;
+    public string MedicalRecordNumber { get; private set; } = string.Empty;
+    public bool Symptomatic { get; private set; }
+    public List<string> RiskFactors { get; private set; } = [];
+    public string Notes { get; private set; } = string.Empty;
+    public DateTime CreatedAt { get; private set; }
+    public DateTime UpdatedAt { get; private set; }
+
+    private Patient() { }
+
+    public static Patient Create(
+        string firstName,
+        string lastName,
+        string medicalRecordNumber,
+        DateOnly? dateOfBirth = null,
+        string sex = "M",
+        bool symptomatic = false,
+        List<string>? riskFactors = null,
+        string notes = "")
+    {
+        return new Patient
+        {
+            Id = Guid.NewGuid(),
+            FirstName = firstName,
+            LastName = lastName,
+            MedicalRecordNumber = medicalRecordNumber,
+            DateOfBirth = dateOfBirth,
+            Sex = sex,
+            Symptomatic = symptomatic,
+            RiskFactors = riskFactors ?? [],
+            Notes = notes,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+    }
+
+    public void Update(
+        string? firstName = null,
+        string? lastName = null,
+        string? medicalRecordNumber = null,
+        DateOnly? dateOfBirth = null,
+        string? sex = null,
+        bool? symptomatic = null,
+        List<string>? riskFactors = null,
+        string? notes = null)
+    {
+        if (firstName is not null) FirstName = firstName;
+        if (lastName is not null) LastName = lastName;
+        if (medicalRecordNumber is not null) MedicalRecordNumber = medicalRecordNumber;
+        if (dateOfBirth is not null) DateOfBirth = dateOfBirth;
+        if (sex is not null) Sex = sex;
+        if (symptomatic is not null) Symptomatic = symptomatic.Value;
+        if (riskFactors is not null) RiskFactors = riskFactors;
+        if (notes is not null) Notes = notes;
+        UpdatedAt = DateTime.UtcNow;
+    }
+}
