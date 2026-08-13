@@ -27,7 +27,25 @@ public record AnalysisDto(
     string RecommendationRationale,
     string LlmReport,
     string CreatedAt,
-    string? CompletedAt)
+    string? CompletedAt,
+    // Surgical record
+    string? InterventionDate,
+    int? SurgicalTechnique,
+    bool? ShuntUsed,
+    bool? Arteriography,
+    bool? ReIntervention,
+    bool? Anomaly,
+    string? AnomalyNote,
+    bool? NeurologicalComplication,
+    bool? AitAvc,
+    bool? CardiacComplication,
+    bool? ComplicationAt30Days,
+    string? SurgeryStartTime,
+    string? SurgeryEndTime,
+    int? ClampingDurationMinutes,
+    bool? Hematoma,
+    string? ProcedureCodes,
+    string? SurgeryComments)
 {
     public static AnalysisDto FromEntity(Analysis a) => new(
         a.Id.ToString(),
@@ -41,7 +59,24 @@ public record AnalysisDto(
         a.RecommendationRationale,
         a.LlmReport,
         a.CreatedAt.ToString("O"),
-        a.CompletedAt?.ToString("O")
+        a.CompletedAt?.ToString("O"),
+        a.InterventionDate?.ToString("yyyy-MM-dd"),
+        a.SurgicalTechnique,
+        a.ShuntUsed,
+        a.Arteriography,
+        a.ReIntervention,
+        a.Anomaly,
+        a.AnomalyNote,
+        a.NeurologicalComplication,
+        a.AitAvc,
+        a.CardiacComplication,
+        a.ComplicationAt30Days,
+        a.SurgeryStartTime?.ToString("HH:mm"),
+        a.SurgeryEndTime?.ToString("HH:mm"),
+        a.ClampingDurationMinutes,
+        a.Hematoma,
+        a.ProcedureCodes,
+        a.SurgeryComments
     );
 }
 
