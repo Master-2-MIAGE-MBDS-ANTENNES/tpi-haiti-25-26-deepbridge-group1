@@ -1,7 +1,4 @@
 using DeepBridge.Application.Ports;
-using DeepBridge.Domain.Entities;
-using DeepBridge.Domain.Enums;
-using DeepBridge.Infrastructure.Auth;
 using DeepBridge.Infrastructure.BackgroundJobs;
 using DeepBridge.Infrastructure.ML;
 using DeepBridge.Infrastructure.Persistence;
@@ -31,14 +28,8 @@ public static class DependencyInjection
         services.AddScoped<IAnalysisQueryRepository>(sp => sp.GetRequiredService<AnalysisRepository>());
         services.AddScoped<IAnalysisCommandRepository>(sp => sp.GetRequiredService<AnalysisRepository>());
 
-        services.AddScoped<UserRepository>();
-        services.AddScoped<IUserQueryRepository>(sp => sp.GetRequiredService<UserRepository>());
-        services.AddScoped<IUserCommandRepository>(sp => sp.GetRequiredService<UserRepository>());
-
         // Services
-        services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
-        services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
 
         // Analysis engine — swap MockAnalysisEngine for real ML adapter when ready
         services.AddScoped<IAnalysisEngine, MockAnalysisEngine>();
@@ -53,16 +44,8 @@ public static class DependencyInjection
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
 
         await db.Database.MigrateAsync();
-
-        if (!await db.Users.AnyAsync())
-        {
-            db.Users.Add(User.Create("admin@deepbridge.ht", hasher.Hash("Admin@1234"), "Admin", "DeepBridge", UserRole.Admin));
-            db.Users.Add(User.Create("doctor@deepbridge.ht", hasher.Hash("Doctor@1234"), "Jean", "Médecin", UserRole.Doctor));
-            await db.SaveChangesAsync();
-        }
 
         var excelPath = scope.ServiceProvider
             .GetRequiredService<IConfiguration>()["Dataset:ExcelPath"] ?? string.Empty;
