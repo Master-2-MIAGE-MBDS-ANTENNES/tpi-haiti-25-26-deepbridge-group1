@@ -25,6 +25,25 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         builder.Property(a => a.CreatedAt).HasColumnName("created_at");
         builder.Property(a => a.CompletedAt).HasColumnName("completed_at");
 
+        // Surgical record columns
+        builder.Property(a => a.InterventionDate).HasColumnName("intervention_date");
+        builder.Property(a => a.SurgicalTechnique).HasColumnName("surgical_technique");
+        builder.Property(a => a.ShuntUsed).HasColumnName("shunt_used");
+        builder.Property(a => a.Arteriography).HasColumnName("arteriography");
+        builder.Property(a => a.ReIntervention).HasColumnName("re_intervention");
+        builder.Property(a => a.Anomaly).HasColumnName("anomaly");
+        builder.Property(a => a.AnomalyNote).HasColumnName("anomaly_note").HasMaxLength(500);
+        builder.Property(a => a.NeurologicalComplication).HasColumnName("neurological_complication");
+        builder.Property(a => a.AitAvc).HasColumnName("ait_avc");
+        builder.Property(a => a.CardiacComplication).HasColumnName("cardiac_complication");
+        builder.Property(a => a.ComplicationAt30Days).HasColumnName("complication_at_30_days");
+        builder.Property(a => a.SurgeryStartTime).HasColumnName("surgery_start_time");
+        builder.Property(a => a.SurgeryEndTime).HasColumnName("surgery_end_time");
+        builder.Property(a => a.ClampingDurationMinutes).HasColumnName("clamping_duration_minutes");
+        builder.Property(a => a.Hematoma).HasColumnName("hematoma");
+        builder.Property(a => a.ProcedureCodes).HasColumnName("procedure_codes").HasMaxLength(500);
+        builder.Property(a => a.SurgeryComments).HasColumnName("surgery_comments").HasMaxLength(2000);
+
         builder.OwnsOne(a => a.RightCarotid, rc =>
         {
             rc.Property(r => r.DStenosis).HasColumnName("right_d_stenosis");

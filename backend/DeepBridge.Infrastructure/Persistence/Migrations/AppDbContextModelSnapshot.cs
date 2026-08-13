@@ -29,9 +29,38 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool?>("AitAvc")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ait_avc");
+
+                    b.Property<bool?>("Anomaly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("anomaly");
+
+                    b.Property<string>("AnomalyNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("anomaly_note");
+
+                    b.Property<bool?>("Arteriography")
+                        .HasColumnType("boolean")
+                        .HasColumnName("arteriography");
+
+                    b.Property<bool?>("CardiacComplication")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cardiac_complication");
+
+                    b.Property<int?>("ClampingDurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("clamping_duration_minutes");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
+
+                    b.Property<bool?>("ComplicationAt30Days")
+                        .HasColumnType("boolean")
+                        .HasColumnName("complication_at_30_days");
 
                     b.Property<double?>("ComplicationRisk")
                         .HasColumnType("double precision")
@@ -47,14 +76,35 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("dicom_path");
 
+                    b.Property<bool?>("Hematoma")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hematoma");
+
+                    b.Property<DateOnly?>("InterventionDate")
+                        .HasColumnType("date")
+                        .HasColumnName("intervention_date");
+
                     b.Property<string>("LlmReport")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("llm_report");
 
+                    b.Property<bool?>("NeurologicalComplication")
+                        .HasColumnType("boolean")
+                        .HasColumnName("neurological_complication");
+
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
+
+                    b.Property<string>("ProcedureCodes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("procedure_codes");
+
+                    b.Property<bool?>("ReIntervention")
+                        .HasColumnType("boolean")
+                        .HasColumnName("re_intervention");
 
                     b.Property<string>("Recommendation")
                         .HasMaxLength(100)
@@ -67,6 +117,10 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("recommendation_rationale");
 
+                    b.Property<bool?>("ShuntUsed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("shunt_used");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
@@ -75,6 +129,23 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                     b.Property<double?>("SuccessProbability")
                         .HasColumnType("double precision")
                         .HasColumnName("success_probability");
+
+                    b.Property<string>("SurgeryComments")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("surgery_comments");
+
+                    b.Property<TimeOnly?>("SurgeryEndTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("surgery_end_time");
+
+                    b.Property<TimeOnly?>("SurgeryStartTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("surgery_start_time");
+
+                    b.Property<int?>("SurgicalTechnique")
+                        .HasColumnType("integer")
+                        .HasColumnName("surgical_technique");
 
                     b.HasKey("Id");
 

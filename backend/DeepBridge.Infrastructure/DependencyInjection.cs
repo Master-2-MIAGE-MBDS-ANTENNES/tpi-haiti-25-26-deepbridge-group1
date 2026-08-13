@@ -6,10 +6,12 @@ using DeepBridge.Infrastructure.BackgroundJobs;
 using DeepBridge.Infrastructure.ML;
 using DeepBridge.Infrastructure.Persistence;
 using DeepBridge.Infrastructure.Persistence.Repositories;
+using DeepBridge.Infrastructure.Seed;
 using DeepBridge.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace DeepBridge.Infrastructure;
 
@@ -61,5 +63,12 @@ public static class DependencyInjection
             db.Users.Add(User.Create("doctor@deepbridge.ht", hasher.Hash("Doctor@1234"), "Jean", "Médecin", UserRole.Doctor));
             await db.SaveChangesAsync();
         }
+
+        var excelPath = scope.ServiceProvider
+            .GetRequiredService<IConfiguration>()["Dataset:ExcelPath"] ?? string.Empty;
+
+        var seeder = new ExcelDataSeeder(db,
+            scope.ServiceProvider.GetRequiredService<ILogger<ExcelDataSeeder>>());
+        await seeder.SeedFromExcelAsync(excelPath);
     }
 }
