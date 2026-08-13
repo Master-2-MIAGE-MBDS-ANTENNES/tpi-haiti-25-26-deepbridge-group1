@@ -1,0 +1,14 @@
+{
+  email admin@deepbridge.ht
+}
+
+# HTTPS with auto self-signed cert for local dev
+localhost {
+  tls internal
+  reverse_proxy kong:8000
+}
+
+# Redirect HTTP to HTTPS
+:80 {
+  redir https://{host}{uri} permanent
+}

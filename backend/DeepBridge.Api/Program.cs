@@ -1,8 +1,6 @@
 using DeepBridge.Api.Endpoints;
 using DeepBridge.Api.Middleware;
-using DeepBridge.Application.DTOs;
 using DeepBridge.Application.UseCases.Analyses;
-using DeepBridge.Application.UseCases.Auth;
 using DeepBridge.Application.UseCases.Patients;
 using DeepBridge.Application.Validators;
 using DeepBridge.Infrastructure;
@@ -12,7 +10,7 @@ using Microsoft.IdentityModel.Tokens;
 using NSwag;
 using NSwag.Generation.Processors.Security;
 using Serilog;
-using System.Text;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -53,25 +51,46 @@ builder.Services.AddCors(opts =>
         .AllowAnyMethod()
         .AllowCredentials()));
 
-// JWT Authentication
-var jwtConfig = builder.Configuration.GetSection("Jwt");
+// JWT — Keycloak JWKS validation
+var kcAuthority = builder.Configuration["Keycloak:Authority"]!;
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(opts =>
     {
+        opts.Authority = kcAuthority;
+        opts.RequireHttpsMetadata = builder.Configuration.GetValue<bool>("Keycloak:RequireHttpsMetadata");
         opts.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidateIssuer = true,
-            ValidateAudience = true,
+            ValidateIssuer = false,   // issuer varies between internal/external Keycloak URL in dev
+            ValidateAudience = false,
             ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            ValidIssuer = jwtConfig["Issuer"],
-            ValidAudience = jwtConfig["Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtConfig["Secret"]!))
+        };
+        opts.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = ctx =>
+            {
+                // Map Keycloak realm_access.roles → standard ClaimTypes.Role
+                var identity = ctx.Principal?.Identity as ClaimsIdentity;
+                var realmAccessClaim = ctx.Principal?.FindFirst("realm_access")?.Value;
+                if (identity is not null && realmAccessClaim is not null)
+                {
+                    var roles = JsonSerializer.Deserialize<JsonElement>(realmAccessClaim);
+                    if (roles.TryGetProperty("roles", out var roleArray))
+                    {
+                        foreach (var role in roleArray.EnumerateArray())
+                        {
+                            var r = role.GetString();
+                            if (r is not null)
+                                identity.AddClaim(new Claim(ClaimTypes.Role, r));
+                        }
+                    }
+                }
+                return Task.CompletedTask;
+            }
         };
     });
 builder.Services.AddAuthorization();
 
-// NSwag / OpenAPI avec JWT Bearer
+// NSwag / OpenAPI avec JWT Bearer (Keycloak)
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddOpenApiDocument(doc =>
 {
@@ -84,7 +103,7 @@ builder.Services.AddOpenApiDocument(doc =>
         Type = OpenApiSecuritySchemeType.Http,
         Scheme = "bearer",
         BearerFormat = "JWT",
-        Description = "Entre ton JWT token (obtenu via POST /auth/login)"
+        Description = "Token JWT obtenu depuis Keycloak (realm deepbridge)"
     });
 
     doc.OperationProcessors.Add(new AspNetCoreOperationSecurityScopeProcessor("Bearer"));
@@ -102,7 +121,6 @@ builder.Services.AddScoped<DeletePatientUseCase>();
 builder.Services.AddScoped<GetPatientAnalysesUseCase>();
 builder.Services.AddScoped<CreateAnalysisUseCase>();
 builder.Services.AddScoped<GetAnalysisUseCase>();
-builder.Services.AddScoped<LoginUseCase>();
 
 // Validators
 builder.Services.AddValidatorsFromAssemblyContaining<CreatePatientValidator>();
@@ -127,7 +145,6 @@ app.UseSwaggerUi(opts =>
 
 // Endpoints
 app.MapHealthEndpoints();
-app.MapAuthEndpoints();
 app.MapPatientEndpoints();
 app.MapAnalysisEndpoints();
 

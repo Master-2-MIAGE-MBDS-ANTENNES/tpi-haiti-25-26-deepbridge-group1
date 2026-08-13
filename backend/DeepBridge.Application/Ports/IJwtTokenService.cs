@@ -1,8 +1,3 @@
-using DeepBridge.Domain.Entities;
-
 namespace DeepBridge.Application.Ports;
 
-public interface IJwtTokenService
-{
-    string GenerateToken(User user);
-}
+// Removed — JWT tokens are now issued by Keycloak.
