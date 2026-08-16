@@ -14,8 +14,7 @@ function formatDate(iso: string | null) {
 
 function calcAge(dob: string | null) {
   if (!dob) return null;
-  const diff = Date.now() - new Date(dob).getTime();
-  return Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25));
+  return Math.floor((Date.now() - new Date(dob).getTime()) / (1000 * 60 * 60 * 24 * 365.25));
 }
 
 export default function PatientsPage() {
@@ -32,7 +31,10 @@ export default function PatientsPage() {
       setLoading(true);
       setError(null);
       const data = await api.getPatients(q || undefined, p * PAGE_SIZE, PAGE_SIZE);
-      setPatients(data);
+      const sorted = [...data].sort((a, b) =>
+        a.medical_record_number.localeCompare(b.medical_record_number, undefined, { numeric: true })
+      );
+      setPatients(sorted);
       setHasMore(data.length === PAGE_SIZE);
     } catch {
       setError("Impossible de charger les patients.");
@@ -145,7 +147,7 @@ export default function PatientsPage() {
                     <tr key={p.id} className="hover:bg-sky-50/40 transition-colors">
                       <td className="px-5 py-4">
                         <Link href={`/patients/${p.id}`} className="font-medium text-gray-900 hover:text-sky-600 transition-colors">
-                          {p.last_name} {p.first_name}
+                          {p.first_name} {p.last_name}
                         </Link>
                       </td>
                       <td className="px-5 py-4 text-sm text-gray-600">
@@ -153,7 +155,7 @@ export default function PatientsPage() {
                         {age !== null && <span className="ml-1.5 text-gray-400 text-xs">({age} ans)</span>}
                       </td>
                       <td className="px-5 py-4 text-sm text-gray-600">
-                        {p.sex === "M" ? "Homme" : "Femme"}
+                        {p.sex === "M" ? "Homme" : p.sex === "F" ? "Femme" : p.sex || "—"}
                       </td>
                       <td className="px-5 py-4 text-sm font-mono text-gray-500">
                         {p.medical_record_number}
@@ -172,7 +174,7 @@ export default function PatientsPage() {
                         <div className="flex flex-wrap gap-1">
                           {p.risk_factors.length === 0
                             ? <span className="text-xs text-gray-400">—</span>
-                            : p.risk_factors.map((rf) => (
+                            : p.risk_factors.map((rf: string) => (
                               <span key={rf} className="px-2 py-0.5 bg-sky-50 text-sky-700 text-xs rounded-full border border-sky-200">
                                 {rf}
                               </span>

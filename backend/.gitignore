@@ -5,3 +5,6 @@
 .env
 *.user
 .vs/
+data/dicom/
+data/*.xlsx
+data/*.xls
