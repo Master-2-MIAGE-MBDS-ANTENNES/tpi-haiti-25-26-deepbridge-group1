@@ -34,7 +34,9 @@ public static class DependencyInjection
         // Analysis engine — swap MockAnalysisEngine for real ML adapter when ready
         services.AddScoped<IAnalysisEngine, MockAnalysisEngine>();
 
+        // File d'attente d'analyses — concret enregistré une fois, exposé via le port
         services.AddSingleton<AnalysisProcessorService>();
+        services.AddSingleton<IAnalysisQueue>(sp => sp.GetRequiredService<AnalysisProcessorService>());
         services.AddHostedService(sp => sp.GetRequiredService<AnalysisProcessorService>());
 
         return services;

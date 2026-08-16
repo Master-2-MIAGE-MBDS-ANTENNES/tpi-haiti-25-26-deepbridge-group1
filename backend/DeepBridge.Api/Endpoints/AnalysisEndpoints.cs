@@ -1,6 +1,6 @@
 using DeepBridge.Application.DTOs;
+using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
-using DeepBridge.Infrastructure.BackgroundJobs;
 using FluentValidation;
 
 namespace DeepBridge.Api.Endpoints;
@@ -26,7 +26,7 @@ public static class AnalysisEndpoints
         group.MapPost("/", async (
             CreateAnalysisRequest req,
             CreateAnalysisUseCase useCase,
-            AnalysisProcessorService processor,
+            IAnalysisQueue queue,
             IValidator<CreateAnalysisRequest> validator) =>
         {
             var validation = await validator.ValidateAsync(req);
@@ -40,7 +40,7 @@ public static class AnalysisEndpoints
             if (error is not null)
                 return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(error));
 
-            processor.EnqueueAnalysis(Guid.Parse(result!.Id));
+            queue.Enqueue(Guid.Parse(result!.Id));
             return Results.Created($"/analysis/{result.Id}",
                 ApiResponse<AnalysisDto>.Created(result, "Analyse lancée avec succès"));
         })

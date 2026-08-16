@@ -7,11 +7,11 @@ using System.Collections.Concurrent;
 namespace DeepBridge.Infrastructure.BackgroundJobs;
 
 public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger<AnalysisProcessorService> logger)
-    : BackgroundService
+    : BackgroundService, IAnalysisQueue
 {
     private readonly ConcurrentQueue<Guid> _queue = new();
 
-    public void EnqueueAnalysis(Guid analysisId) => _queue.Enqueue(analysisId);
+    public void Enqueue(Guid analysisId) => _queue.Enqueue(analysisId);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

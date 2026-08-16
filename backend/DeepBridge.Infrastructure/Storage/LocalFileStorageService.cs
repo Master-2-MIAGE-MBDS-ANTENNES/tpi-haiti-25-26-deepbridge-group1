@@ -19,4 +19,11 @@ public class LocalFileStorageService(IConfiguration config) : IFileStorageServic
 
         return filePath;
     }
+
+    // Ici la référence de stockage est un chemin disque — spécifique à cet adaptateur
+    public Task<Stream> GetDicomAsync(string storageRef, CancellationToken ct = default)
+        => Task.FromResult<Stream>(File.OpenRead(storageRef));
+
+    public Task<bool> ExistsAsync(string storageRef, CancellationToken ct = default)
+        => Task.FromResult(File.Exists(storageRef));
 }

@@ -1,7 +1,6 @@
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Patients;
-using DeepBridge.Infrastructure.BackgroundJobs;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 
