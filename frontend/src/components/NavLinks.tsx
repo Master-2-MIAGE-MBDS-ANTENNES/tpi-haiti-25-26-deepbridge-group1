@@ -32,7 +32,7 @@ export function NavLinks() {
           <Link
             key={l.href}
             href={l.href}
-            className={`px-4 py-5 text-sm font-medium transition-colors relative ${
+            className={`px-4 py-5 text-sm font-medium transition-colors relative whitespace-nowrap ${
               isActive(l.href)
                 ? "text-white after:absolute after:bottom-0 after:left-4 after:right-4 after:h-0.5 after:bg-white after:rounded-full"
                 : "text-sky-100 hover:text-white hover:bg-sky-500"

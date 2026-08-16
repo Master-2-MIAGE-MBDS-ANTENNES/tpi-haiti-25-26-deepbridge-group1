@@ -12,9 +12,11 @@ services:
       - Keycloak__RequireHttpsMetadata=false
       - Cors__AllowedOrigins__0=${FRONTEND_URL}
       - Storage__DicomBasePath=/app/uploads/dicom
+      - Dataset__ExcelPath=${DATASET__EXCEL_PATH}
     volumes:
       - dicom_uploads:/app/uploads
       - api_logs:/app/logs
+      - ./data:/app/data:ro
     depends_on:
       postgres:
         condition: service_healthy

@@ -14,11 +14,11 @@ export default function NewPatientPage() {
   const router = useRouter();
 
   const [form, setForm] = useState({
-    first_name: "",
-    last_name: "",
-    date_of_birth: "",
+    firstName: "",
+    lastName: "",
+    dateOfBirth: "",
     sex: "M",
-    medical_record_number: "",
+    medicalRecordNumber: "",
     symptomatic: false,
     notes: "",
   });
@@ -53,9 +53,9 @@ export default function NewPatientPage() {
 
   function validate() {
     const e: Record<string, string> = {};
-    if (!form.first_name.trim()) e.first_name = "Le prénom est requis.";
-    if (!form.last_name.trim())  e.last_name  = "Le nom est requis.";
-    if (!form.medical_record_number.trim()) e.medical_record_number = "Le numéro de dossier est requis.";
+    if (!form.firstName.trim()) e.firstName = "Le prénom est requis.";
+    if (!form.lastName.trim())  e.lastName  = "Le nom est requis.";
+    if (!form.medicalRecordNumber.trim()) e.medicalRecordNumber = "Le numéro de dossier est requis.";
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -67,11 +67,11 @@ export default function NewPatientPage() {
       setSubmitting(true);
       setApiError(null);
       await api.createPatient({
-        first_name: form.first_name.trim(),
-        last_name:  form.last_name.trim(),
-        date_of_birth: form.date_of_birth || undefined,
+        first_name: form.firstName.trim(),
+        last_name:  form.lastName.trim(),
+        date_of_birth: form.dateOfBirth || null,
         sex: form.sex,
-        medical_record_number: form.medical_record_number.trim(),
+        medical_record_number: form.medicalRecordNumber.trim(),
         symptomatic: form.symptomatic,
         risk_factors: riskFactors,
         notes: form.notes.trim(),
@@ -117,15 +117,15 @@ export default function NewPatientPage() {
               </label>
               <input
                 type="text"
-                value={form.first_name}
-                onChange={(e) => set("first_name", e.target.value)}
+                value={form.firstName}
+                onChange={(e) => set("firstName", e.target.value)}
                 placeholder="Jean"
                 className={`w-full px-3 py-2.5 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-colors ${
-                  errors.first_name ? "border-red-400 bg-red-50" : "border-gray-300"
+                  errors.firstName ? "border-red-400 bg-red-50" : "border-gray-300"
                 }`}
               />
-              {errors.first_name && (
-                <p className="text-xs text-red-500 mt-1">{errors.first_name}</p>
+              {errors.firstName && (
+                <p className="text-xs text-red-500 mt-1">{errors.firstName}</p>
               )}
             </div>
 
@@ -135,15 +135,15 @@ export default function NewPatientPage() {
               </label>
               <input
                 type="text"
-                value={form.last_name}
-                onChange={(e) => set("last_name", e.target.value)}
+                value={form.lastName}
+                onChange={(e) => set("lastName", e.target.value)}
                 placeholder="Dupont"
                 className={`w-full px-3 py-2.5 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-colors ${
-                  errors.last_name ? "border-red-400 bg-red-50" : "border-gray-300"
+                  errors.lastName ? "border-red-400 bg-red-50" : "border-gray-300"
                 }`}
               />
-              {errors.last_name && (
-                <p className="text-xs text-red-500 mt-1">{errors.last_name}</p>
+              {errors.lastName && (
+                <p className="text-xs text-red-500 mt-1">{errors.lastName}</p>
               )}
             </div>
           </div>
@@ -155,8 +155,8 @@ export default function NewPatientPage() {
               </label>
               <input
                 type="date"
-                value={form.date_of_birth}
-                onChange={(e) => set("date_of_birth", e.target.value)}
+                value={form.dateOfBirth}
+                onChange={(e) => set("dateOfBirth", e.target.value)}
                 max={new Date().toISOString().split("T")[0]}
                 className="w-full px-3 py-2.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
               />
@@ -197,15 +197,15 @@ export default function NewPatientPage() {
             </label>
             <input
               type="text"
-              value={form.medical_record_number}
-              onChange={(e) => set("medical_record_number", e.target.value)}
+              value={form.medicalRecordNumber}
+              onChange={(e) => set("medicalRecordNumber", e.target.value)}
               placeholder="PAT-2024-0001"
               className={`w-full px-3 py-2.5 text-sm font-mono border rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-colors ${
-                errors.medical_record_number ? "border-red-400 bg-red-50" : "border-gray-300"
+                errors.medicalRecordNumber ? "border-red-400 bg-red-50" : "border-gray-300"
               }`}
             />
-            {errors.medical_record_number && (
-              <p className="text-xs text-red-500 mt-1">{errors.medical_record_number}</p>
+            {errors.medicalRecordNumber && (
+              <p className="text-xs text-red-500 mt-1">{errors.medicalRecordNumber}</p>
             )}
           </div>
 
