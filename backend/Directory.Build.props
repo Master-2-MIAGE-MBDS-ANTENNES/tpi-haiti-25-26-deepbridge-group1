@@ -1,0 +1,21 @@
+<Project>
+  <!--
+    Bouclier contre les Directory.*.props d'un dossier PARENT, hors du dépôt.
+    Sur certaines machines, ~/github-classroom/ contient les fichiers d'un autre projet
+    que MSBuild remonte automatiquement ; ils imposaient Central Package Management
+    (erreurs NU1008/NU1011 sur `dotnet build`), TreatWarningsAsErrors, et surtout un
+    ArtifactsPath qui écrivait les binaires hors du dépôt.
+
+    MSBuild s'arrête au premier Directory.Build.props trouvé en remontant : ce fichier
+    remplace celui du parent. Ne pas l'importer.
+
+    Les versions de paquets sont déclarées projet par projet dans les .csproj.
+  -->
+  <PropertyGroup>
+    <!-- Directory.Packages.props a sa PROPRE recherche ascendante, indépendante de
+         celle de Directory.Build.props : il faut la couper explicitement, sinon celui
+         du parent est importé malgré ce fichier. -->
+    <ImportDirectoryPackagesProps>false</ImportDirectoryPackagesProps>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

@@ -14,16 +14,17 @@ services:
       - Keycloak__Authority=http://keycloak:8080/realms/deepbridge
       - Keycloak__RequireHttpsMetadata=false
       - Cors__AllowedOrigins__0=${FRONTEND_URL}
-      - Storage__DicomBasePath=/app/uploads/dicom
-      - Dataset__ExcelPath=${DATASET__EXCEL_PATH}
+      - Storage__DicomBasePath=/data/uploads/dicom
+      - Dataset__ExcelPath=/data/dataset/BaseCarotideAnonymisee.xlsx
     ports:
       - "8000:8080"
     volumes:
-      - dicom_uploads:/app/uploads
+      # /data a le MÊME sens ici et dans le worker ml : un chemin stocké en base
+      # (analyses.dicom_path) doit se résoudre à l'identique dans les deux conteneurs.
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/dataset:/data/dataset:ro   # corpus CHU Nice
+      - dicom_uploads:/data/uploads                                 # écrit par l'API
+      - ml_outputs:/data/outputs:ro                                 # masques produits par ml
       - api_logs:/app/logs
-      # Dataset CHU Nice — hors du dépôt par défaut (volumineux + données patient).
-      # Définir DATASET_HOST_PATH dans infra/.env, sinon on retombe sur backend/data.
-      - ${DATASET_HOST_PATH:-../backend/data}:/app/data:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -92,7 +93,12 @@ services:
     expose:
       - "8000"
     volumes:
-      - dicom_uploads:/app/uploads
+      # Mêmes points de montage que l'API (cf. service api) — les droits d'écriture
+      # encodent la propriété: l'API écrit les uploads, le worker écrit les masques.
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/dataset:/data/dataset:ro
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/models:/data/models:ro     # poids TotalSegmentator
+      - dicom_uploads:/data/uploads:ro
+      - ml_outputs:/data/outputs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -104,4 +110,5 @@ services:
 volumes:
   postgres_data:
   dicom_uploads:
+  ml_outputs:
   api_logs:

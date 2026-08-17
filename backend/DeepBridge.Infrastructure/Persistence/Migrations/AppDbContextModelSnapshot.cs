@@ -89,6 +89,12 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("llm_report");
 
+                    b.Property<string>("ModelVariant")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("model_variant");
+
                     b.Property<bool?>("NeurologicalComplication")
                         .HasColumnType("boolean")
                         .HasColumnName("neurological_complication");

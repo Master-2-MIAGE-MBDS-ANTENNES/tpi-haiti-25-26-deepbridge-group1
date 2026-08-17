@@ -9,6 +9,7 @@ public class Analysis
     public Guid PatientId { get; private set; }
     public AnalysisStatus Status { get; private set; }
     public string DicomPath { get; private set; } = string.Empty;
+    public ModelVariant ModelVariant { get; private set; }
 
     // ML output
     public StenosisResult? RightCarotid { get; private set; }
@@ -43,13 +44,14 @@ public class Analysis
 
     private Analysis() { }
 
-    public static Analysis Create(Guid patientId, string dicomPath)
+    public static Analysis Create(Guid patientId, string dicomPath, ModelVariant modelVariant = ModelVariant.Base)
     {
         return new Analysis
         {
             Id = Guid.NewGuid(),
             PatientId = patientId,
             DicomPath = dicomPath,
+            ModelVariant = modelVariant,
             Status = AnalysisStatus.Pending,
             CreatedAt = DateTime.UtcNow
         };
