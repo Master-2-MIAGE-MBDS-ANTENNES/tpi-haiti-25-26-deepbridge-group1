@@ -21,7 +21,9 @@ services:
     volumes:
       - dicom_uploads:/app/uploads
       - api_logs:/app/logs
-      - ../backend/data:/app/data:ro
+      # Dataset CHU Nice — hors du dépôt par défaut (volumineux + données patient).
+      # Définir DATASET_HOST_PATH dans infra/.env, sinon on retombe sur backend/data.
+      - ${DATASET_HOST_PATH:-../backend/data}:/app/data:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,10 +80,10 @@ services:
       start_period: 60s
     restart: unless-stopped
 
-  # ── Worker ML Python (réservé — pas encore implémenté) ──────────
-  # Contrat attendu: FastAPI sur le port 8000, routes /health et /analyze
-  # Lit les DICOMs écrits par l'API dans le volume partagé dicom_uploads.
-  # Activer quand ml/Dockerfile existe:
+  # ── Worker ML Python (squelette — mesures simulées) ─────────────
+  # FastAPI sur le port 8000: /health et /analyze. Voir ml/README.md.
+  # Non publié sur l'hôte: joignable uniquement depuis le réseau Compose (http://ml:8000).
+  # Activer avec:
   #   docker compose -f infra/docker-compose.yml --profile ml up -d --build
   ml:
     profiles: ["ml"]
@@ -91,6 +93,12 @@ services:
       - "8000"
     volumes:
       - dicom_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
 volumes:
