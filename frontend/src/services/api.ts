@@ -36,10 +36,13 @@ export interface StenosisResult {
   severity: string;
 }
 
+export type ModelVariant = "base" | "finetuned";
+
 export interface AnalysisResponse {
   id: string;
   patient_id: string;
   status: string;
+  model_variant: ModelVariant;
   right_carotid: StenosisResult | null;
   left_carotid: StenosisResult | null;
   success_probability: number | null;
@@ -159,10 +162,18 @@ export const api = {
     return fetchAPI<AnalysisResponse[]>(`/analysis/patient/${patientId}`);
   },
 
-  requestAnalysis(patientId: string, dicomPath: string): Promise<AnalysisResponse> {
+  requestAnalysis(
+    patientId: string,
+    dicomPath: string,
+    modelVariant: ModelVariant = "base",
+  ): Promise<AnalysisResponse> {
     return fetchAPI<AnalysisResponse>("/analysis/", {
       method: "POST",
-      body: JSON.stringify({ patient_id: patientId, dicom_path: dicomPath }),
+      body: JSON.stringify({
+        patient_id: patientId,
+        dicom_path: dicomPath,
+        model_variant: modelVariant,
+      }),
     });
   },
 

@@ -5,8 +5,4 @@
 .env
 *.user
 .vs/
-# Données patient (DICOM, Excel CHU Nice) — RIEN de ce dossier ne doit être versionné.
-# Règle volontairement large: les motifs par extension laissaient passer .csv, .cab,
-# les dossiers en majuscules (data/DICOM/), etc.
-data/*
-!data/.gitkeep
+# Les données partagées API/ML vivent à la racine: /data (voir .gitignore racine)

@@ -18,3 +18,16 @@ frontend/out/
 
 # Node
 node_modules/
+
+# Données partagées API / ML (DICOM, Excel CHU Nice, poids des modèles).
+# RIEN de ce dossier ne doit être versionné — données patient (RGPD) + volumétrie.
+# Seuls le README et les .gitkeep partent sur GitHub, pour que l'arborescence
+# existe au clone (sinon Docker crée des dossiers vides appartenant à root).
+/data/*
+!/data/README.md
+!/data/dataset/
+/data/dataset/*
+!/data/dataset/.gitkeep
+!/data/models/
+/data/models/*
+!/data/models/.gitkeep

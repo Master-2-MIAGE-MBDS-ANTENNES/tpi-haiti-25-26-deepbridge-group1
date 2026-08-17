@@ -45,7 +45,9 @@ public record AnalysisDto(
     int? ClampingDurationMinutes,
     bool? Hematoma,
     string? ProcedureCodes,
-    string? SurgeryComments)
+    string? SurgeryComments,
+    // Ajouté en dernier: record positionnel, toute insertion ailleurs décalerait FromEntity
+    string ModelVariant)
 {
     public static AnalysisDto FromEntity(Analysis a) => new(
         a.Id.ToString(),
@@ -76,8 +78,9 @@ public record AnalysisDto(
         a.ClampingDurationMinutes,
         a.Hematoma,
         a.ProcedureCodes,
-        a.SurgeryComments
+        a.SurgeryComments,
+        a.ModelVariant.ToString().ToLowerInvariant()
     );
 }
 
-public record CreateAnalysisRequest(string PatientId, string DicomPath);
+public record CreateAnalysisRequest(string PatientId, string DicomPath, string ModelVariant = "base");

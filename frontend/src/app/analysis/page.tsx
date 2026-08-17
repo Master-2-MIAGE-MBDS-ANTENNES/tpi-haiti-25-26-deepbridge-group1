@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
-import { api, type Patient, type AnalysisResponse } from "@/services/api";
+import { api, type Patient, type AnalysisResponse, type ModelVariant } from "@/services/api";
 
 // ── Pipeline stages ───────────────────────────────────────────────────────────
 
@@ -86,22 +86,45 @@ function RecommendationCard({ recommendation, rationale }: {
   );
 }
 
-// ── Séries DICOM disponibles (chemin container /app/data/dicom/) ──────────────
+// ── Séries DICOM disponibles ──────────────────────────────────────────────────
+// Les chemins sont ceux du corpus monté sous /data/dataset, identique dans le conteneur
+// API et dans le worker ML. Cette liste doit correspondre aux études réellement
+// extraites (cf. data/README.md) — à terme, un endpoint GET /dataset/series remplacera
+// cette constante.
 
 const DICOM_SERIES = [
   {
-    id: "serie_01",
-    label: "CHU Nice — Série A (SF103E8, 2021-01-19)",
-    path: "/app/data/dicom/serie_01",
-    desc: "605 coupes · CT angioscanner carotidien · Patient 9fb61237",
-  },
-  {
-    id: "serie_02",
-    label: "CHU Nice — Série B (SF103E8, 2021-01-19)",
-    path: "/app/data/dicom/serie_02",
-    desc: "605 coupes · CT angioscanner carotidien · Patient b1bfb034",
+    id: "SF103E8_20210118",
+    label: "CHU Nice — SF103E8 (2021-01-18)",
+    path: "/data/dataset/scan/SF103E8_10.241.3.232_20210118173228207_CT_SR",
+    desc: "CT angioscanner carotidien",
   },
 ];
+
+// ── Modèles de segmentation ───────────────────────────────────────────────────
+
+const MODEL_OPTIONS = [
+  {
+    id: "base" as const,
+    label: "TotalSegmentator (base)",
+    desc: "Modèle générique, non spécialisé sur les carotides",
+    available: true,
+  },
+  {
+    id: "finetuned" as const,
+    label: "TotalSegmentator finetuné CHU Nice",
+    desc: "Spécialisé sur le corpus du CHU — poids pas encore produits",
+    available: false,
+  },
+  {
+    id: "compare" as const,
+    label: "Comparer les deux",
+    desc: "Lance les deux modèles sur la même série et affiche l'écart NASCET",
+    available: true,
+  },
+];
+
+type ModelChoice = (typeof MODEL_OPTIONS)[number]["id"];
 
 // ── Patient picker ────────────────────────────────────────────────────────────
 
@@ -181,11 +204,21 @@ function AnalysisContent() {
   const urlPatientId = searchParams.get("patient");
 
   const [patient,  setPatient]  = useState<Patient | null>(null);
-  const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
+  // Pluriel: le mode « comparer » lance DEUX analyses sur la même série.
+  const [analyses, setAnalyses] = useState<AnalysisResponse[]>([]);
   const [phase, setPhase] = useState<"idle" | "launching" | "polling" | "done" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [selectedSerie, setSelectedSerie] = useState(DICOM_SERIES[0].path);
+  const [selectedModel, setSelectedModel] = useState<ModelChoice>("base");
+
+  // Vue simple = 1 analyse, vue comparée = 2. On identifie chaque colonne par
+  // model_variant, jamais par l'ordre du tableau: les deux POST partent presque
+  // simultanément et le polling se fait ensuite par identifiant.
+  const analysis = analyses.length === 1 ? analyses[0] : null;
+  const baseAnalysis = analyses.find((a) => a.model_variant === "base") ?? null;
+  const tunedAnalysis = analyses.find((a) => a.model_variant === "finetuned") ?? null;
+  const isComparison = analyses.length === 2;
 
   const pollRef    = useRef<ReturnType<typeof setInterval> | null>(null);
   const timerRef   = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -206,7 +239,7 @@ function AnalysisContent() {
 
   useEffect(() => () => stopAll(), [stopAll]);
 
-  const startPolling = useCallback((analysisId: string) => {
+  const startPolling = useCallback((analysisIds: string[]) => {
     startedAt.current = Date.now();
 
     timerRef.current = setInterval(() => {
@@ -215,12 +248,19 @@ function AnalysisContent() {
 
     pollRef.current = setInterval(async () => {
       try {
-        const a = await api.getAnalysis(analysisId);
-        setAnalysis(a);
-        if (a.status === "completed" || a.status === "failed") {
+        // Un seul intervalle interroge toutes les analyses en cours ; on ne s'arrête
+        // que lorsque TOUTES sont terminées.
+        const results = await Promise.all(analysisIds.map((id) => api.getAnalysis(id)));
+        setAnalyses(results);
+
+        const allSettled = results.every(
+          (a) => a.status === "completed" || a.status === "failed",
+        );
+        if (allSettled) {
           stopAll();
-          setPhase(a.status === "completed" ? "done" : "error");
-          if (a.status === "failed") setError("Analyse échouée. Veuillez réessayer.");
+          const anyFailed = results.some((a) => a.status === "failed");
+          setPhase(anyFailed ? "error" : "done");
+          if (anyFailed) setError("Analyse échouée. Veuillez réessayer.");
         }
       } catch { /* garde silencieuse */ }
     }, 2000);
@@ -232,15 +272,26 @@ function AnalysisContent() {
       setPhase("launching");
       setError(null);
       setElapsed(0);
-      const a = await api.requestAnalysis(patientId, selectedSerie);
-      setAnalysis(a);
+
+      // « Comparer » n'est pas une variante de modèle: c'est deux analyses sur la
+      // même série, une par modèle.
+      const variants: ModelVariant[] =
+        selectedModel === "compare" ? ["base", "finetuned"] : [selectedModel];
+
+      const launched = await Promise.all(
+        variants.map((v) => api.requestAnalysis(patientId, selectedSerie, v)),
+      );
+      setAnalyses(launched);
       setPhase("polling");
-      startPolling(a.id);
+      startPolling(launched.map((a) => a.id));
     } catch (e) {
       setPhase("error");
       setError(e instanceof Error ? e.message : "Erreur lors du lancement.");
     }
-  }, [patientId, startPolling]);
+    // selectedSerie et selectedModel DOIVENT figurer ici: sans eux le callback capture
+    // la valeur du rendu où patientId a changé pour la dernière fois, et un changement
+    // de série ou de modèle après la sélection du patient serait ignoré.
+  }, [patientId, selectedSerie, selectedModel, startPolling]);
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -358,6 +409,43 @@ function AnalysisContent() {
                 ))}
               </div>
 
+              {/* Sélecteur de modèle */}
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mt-6 mb-3">
+                Modèle de segmentation
+              </p>
+              <div className="space-y-2">
+                {MODEL_OPTIONS.map((m) => (
+                  <label
+                    key={m.id}
+                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                      selectedModel === m.id
+                        ? "border-sky-400 bg-sky-50"
+                        : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="ml_model"
+                      value={m.id}
+                      checked={selectedModel === m.id}
+                      onChange={() => setSelectedModel(m.id)}
+                      className="mt-0.5 accent-sky-600"
+                    />
+                    <div>
+                      <p className={`text-sm font-medium flex items-center gap-2 ${selectedModel === m.id ? "text-sky-700" : "text-gray-800"}`}>
+                        {m.label}
+                        {!m.available && (
+                          <span className="text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded font-medium">
+                            à venir
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-gray-500 mt-0.5">{m.desc}</p>
+                    </div>
+                  </label>
+                ))}
+              </div>
+
               <button
                 onClick={handleLaunch}
                 disabled={!patientId}
@@ -454,7 +542,7 @@ function AnalysisContent() {
             <div>
               <p className="text-sm font-medium text-red-700">{error}</p>
               <button
-                onClick={() => { setPhase("idle"); setError(null); setAnalysis(null); }}
+                onClick={() => { setPhase("idle"); setError(null); setAnalyses([]); }}
                 className="text-xs text-red-600 hover:text-red-800 underline mt-1"
               >
                 Réessayer
@@ -463,7 +551,71 @@ function AnalysisContent() {
           </div>
         )}
 
-        {/* ── Résultats ── */}
+        {/* ── Résultats comparés (base vs finetuné) ── */}
+        {phase === "done" && isComparison && baseAnalysis && tunedAnalysis && (
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              Comparaison des modèles — NASCET
+            </p>
+
+            {(["right", "left"] as const).map((side) => {
+              const b = side === "right" ? baseAnalysis.right_carotid : baseAnalysis.left_carotid;
+              const t = side === "right" ? tunedAnalysis.right_carotid : tunedAnalysis.left_carotid;
+              if (!b || !t) return null;
+              const delta = t.nascet_percent - b.nascet_percent;
+
+              return (
+                <div key={side}>
+                  <p className="text-sm font-medium text-gray-700 mb-2">
+                    Carotide {side === "right" ? "droite" : "gauche"}
+                  </p>
+                  <div className="flex gap-4 items-start">
+                    <StenosisGauge label="Base" percent={b.nascet_percent} severity={b.severity} />
+                    <StenosisGauge label="Finetuné" percent={t.nascet_percent} severity={t.severity} />
+                  </div>
+                  <p className="text-xs text-gray-500 mt-2">
+                    Écart finetuné − base :{" "}
+                    <span className={`font-mono font-semibold ${
+                      delta > 0 ? "text-red-600" : delta < 0 ? "text-emerald-600" : "text-gray-500"
+                    }`}>
+                      {delta > 0 ? "+" : ""}{delta} pts
+                    </span>
+                    {b.severity !== t.severity && (
+                      <span className="ml-2 text-amber-700">
+                        · gradation différente ({b.severity} → {t.severity})
+                      </span>
+                    )}
+                  </p>
+                </div>
+              );
+            })}
+
+            <p className="text-xs text-gray-400 border-t border-gray-100 pt-4">
+              Les deux analyses portent sur la même série DICOM. Résultats simulés tant que
+              <span className="font-mono"> MockAnalysisEngine </span> est branché et que les
+              poids finetunés ne sont pas produits.
+            </p>
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => { setPhase("idle"); setAnalyses([]); setElapsed(0); }}
+                className="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                Nouvelle analyse
+              </button>
+              {patient && (
+                <Link
+                  href={`/patients/${patient.id}`}
+                  className="px-4 py-2 text-sm font-medium text-sky-600 border border-sky-200 rounded-lg hover:bg-sky-50 transition-colors"
+                >
+                  Retour au dossier patient
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ── Résultats (analyse simple) ── */}
         {phase === "done" && analysis && (
           <div className="space-y-5">
 
@@ -551,7 +703,7 @@ function AnalysisContent() {
             {/* Actions */}
             <div className="flex gap-3 pt-2">
               <button
-                onClick={() => { setPhase("idle"); setAnalysis(null); setElapsed(0); }}
+                onClick={() => { setPhase("idle"); setAnalyses([]); setElapsed(0); }}
                 className="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
               >
                 Nouvelle analyse

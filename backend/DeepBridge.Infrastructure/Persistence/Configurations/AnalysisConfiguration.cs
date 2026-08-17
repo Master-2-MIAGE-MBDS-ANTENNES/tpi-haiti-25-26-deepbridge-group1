@@ -16,6 +16,9 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         builder.Property(a => a.PatientId).HasColumnName("patient_id");
         builder.Property(a => a.Status).HasColumnName("status")
             .HasConversion(s => s.ToString().ToLowerInvariant(), s => Enum.Parse<AnalysisStatus>(s, true));
+
+        builder.Property(a => a.ModelVariant).HasColumnName("model_variant").HasMaxLength(20)
+            .HasConversion(v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ModelVariant>(v, true));
         builder.Property(a => a.DicomPath).HasColumnName("dicom_path").HasMaxLength(500);
         builder.Property(a => a.SuccessProbability).HasColumnName("success_probability");
         builder.Property(a => a.ComplicationRisk).HasColumnName("complication_risk");

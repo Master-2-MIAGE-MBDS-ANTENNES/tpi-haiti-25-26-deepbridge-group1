@@ -1,0 +1,4 @@
+# Outils de préparation du corpus — exécutés sur l'HÔTE, pas dans le conteneur ml.
+# Voir ml/tools/README.md.
+pydicom==3.0.1
+openpyxl==3.1.5

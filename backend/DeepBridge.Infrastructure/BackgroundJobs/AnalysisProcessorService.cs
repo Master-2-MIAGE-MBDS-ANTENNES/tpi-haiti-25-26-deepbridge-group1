@@ -44,7 +44,7 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
             analysis.MarkRunning();
             await cmdRepo.UpdateAsync(analysis, ct);
 
-            var result = await engine.AnalyzeAsync(analysisId, analysis.DicomPath, ct);
+            var result = await engine.AnalyzeAsync(analysisId, analysis.DicomPath, analysis.ModelVariant, ct);
 
             analysis.Complete(
                 result.RightCarotid,
