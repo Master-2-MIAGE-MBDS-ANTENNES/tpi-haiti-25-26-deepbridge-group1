@@ -1,4 +1,32 @@
-# Outils de préparation du corpus — exécutés sur l'HÔTE, pas dans le conteneur ml.
-# Voir ml/tools/README.md.
+# Outils de préparation du corpus et notebooks — exécutés sur l'HÔTE.
+# Voir ml/tools/README.md et ml/notebooks/README.md.
+#
+# PYTHON 3.13 REQUIS. Python 3.14 fait échouer matplotlib (RecursionError dans
+# Path.deepcopy) et n'est pas encore couvert par pandas 2.2 :
+#   python3.13 -m venv ml/tools/.venv
+
 pydicom==3.0.1
 openpyxl==3.1.5
+
+# Notebooks d'exploration (ml/notebooks/)
+jupyterlab==4.3.4
+nbconvert==7.16.5
+pandas==2.2.3
+matplotlib==3.10.0
+
+# Volumes, profils axiaux, transformée de distance (ml/tools/dicom_volume.py,
+# ml/tools/carotid_measure.py, notebook 02).
+scipy==1.15.1
+scikit-image==0.25.0
+
+# Lot de sorties d'une analyse — notebook 03 (ml/tools/analysis_bundle.py).
+# highdicom fabrique le DICOM SEG servi au frontend ; il tire pydicom, déjà présent.
+highdicom==0.28.1
+
+# Segmentation réelle — notebook 02 section 4. NON INSTALLÉ PAR DÉFAUT : ~1,7 Go
+# (torch + poids nnU-Net). Sans ces paquets le notebook bascule sur une segmentation
+# de secours par seuillage HU, en le signalant. Pour la vraie mesure :
+#   ml/tools/.venv/bin/pip install TotalSegmentator nibabel SimpleITK
+# TotalSegmentator
+# nibabel
+# SimpleITK

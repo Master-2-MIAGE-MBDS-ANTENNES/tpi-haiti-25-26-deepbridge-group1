@@ -31,3 +31,27 @@ node_modules/
 !/data/models/
 /data/models/*
 !/data/models/.gitkeep
+
+# Venv des outils de préparation du corpus (hôte)
+ml/tools/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Fichiers auxiliaires LaTeX (le .tex et le .pdf sont versionnés)
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.fls
+docs/*.fdb_latexmk
+docs/*.toc
+docs/*.synctex.gz
+
+# Figures issues des notebooks : ce sont des coupes scanner de patients. Le .md et le .tex
+# sont versionnés (texte), les images et le PDF qui les embarque ne le sont pas — ils se
+# régénèrent avec ml/notebooks/04-continuite-du-masque.ipynb.
+docs/images/
+docs/continuite-masque.pdf
+docs/bifurcation.pdf
+docs/contour-actif.pdf
