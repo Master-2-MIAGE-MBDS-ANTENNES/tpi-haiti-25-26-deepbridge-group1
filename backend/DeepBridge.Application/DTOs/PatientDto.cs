@@ -12,6 +12,7 @@ public record PatientDto(
     bool Symptomatic,
     List<string> RiskFactors,
     string Notes,
+    string? Email,
     string CreatedAt,
     string UpdatedAt)
 {
@@ -25,6 +26,7 @@ public record PatientDto(
         p.Symptomatic,
         p.RiskFactors,
         p.Notes,
+        p.Email,
         p.CreatedAt.ToString("O"),
         p.UpdatedAt.ToString("O")
     );
@@ -40,7 +42,8 @@ public record CreatePatientRequest(
     string? Sex,
     bool? Symptomatic,
     List<string>? RiskFactors,
-    string? Notes);
+    string? Notes,
+    string? Email);
 
 public record UpdatePatientRequest(
     string? FirstName,
@@ -50,4 +53,5 @@ public record UpdatePatientRequest(
     string? Sex,
     bool? Symptomatic,
     List<string>? RiskFactors,
-    string? Notes);
+    string? Notes,
+    string? Email);

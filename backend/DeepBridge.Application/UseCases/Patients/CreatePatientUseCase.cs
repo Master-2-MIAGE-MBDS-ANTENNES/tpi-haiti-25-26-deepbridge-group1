@@ -23,7 +23,8 @@ public class CreatePatientUseCase(IPatientQueryRepository query, IPatientCommand
             req.Sex ?? "M",
             req.Symptomatic ?? false,
             req.RiskFactors,
-            req.Notes ?? string.Empty);
+            req.Notes ?? string.Empty,
+            req.Email);
 
         await command.AddAsync(patient, ct);
         return (PatientDto.FromEntity(patient), null);
