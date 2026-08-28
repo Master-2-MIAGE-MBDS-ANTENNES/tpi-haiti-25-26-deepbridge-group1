@@ -1,4 +1,5 @@
 using DeepBridge.Application.Ports;
+using DeepBridge.Domain.Enums;
 using DeepBridge.Infrastructure.BackgroundJobs;
 using DeepBridge.Infrastructure.ML;
 using DeepBridge.Infrastructure.Persistence;
@@ -61,5 +62,32 @@ public static class DependencyInjection
         var seeder = new ExcelDataSeeder(db,
             scope.ServiceProvider.GetRequiredService<ILogger<ExcelDataSeeder>>());
         await seeder.SeedFromExcelAsync(excelPath);
+    }
+
+    public static async Task RecoverPendingAnalysesAsync(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var queryRepo = scope.ServiceProvider.GetRequiredService<IAnalysisQueryRepository>();
+        var cmdRepo   = scope.ServiceProvider.GetRequiredService<IAnalysisCommandRepository>();
+        var queue     = scope.ServiceProvider.GetRequiredService<IAnalysisQueue>();
+        var logger    = scope.ServiceProvider.GetRequiredService<ILogger<AnalysisProcessorService>>();
+
+        var incomplete = await queryRepo.GetIncompleteAsync();
+        if (incomplete.Count == 0) return;
+
+        logger.LogInformation("Recovery: {Count} analyse(s) incomplète(s) trouvée(s) au démarrage.", incomplete.Count);
+
+        foreach (var analysis in incomplete)
+        {
+            if (analysis.Status == AnalysisStatus.Running)
+            {
+                analysis.MarkPending();
+                await cmdRepo.UpdateAsync(analysis);
+            }
+
+            queue.Enqueue(analysis.Id);
+        }
+
+        logger.LogInformation("Recovery: {Count} analyse(s) re-enqueued.", incomplete.Count);
     }
 }

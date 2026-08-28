@@ -60,6 +60,12 @@ public class Analysis
 
     public void MarkRunning() => Status = AnalysisStatus.Running;
 
+    public void MarkPending()
+    {
+        Status = AnalysisStatus.Pending;
+        ErrorMessage = null;
+    }
+
     public void Complete(
         StenosisResult? rightCarotid,
         StenosisResult? leftCarotid,
