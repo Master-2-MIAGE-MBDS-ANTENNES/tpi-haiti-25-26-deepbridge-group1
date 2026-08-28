@@ -67,7 +67,7 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
             var analysis  = await failQuery.GetByIdAsync(analysisId, ct);
             if (analysis is not null)
             {
-                analysis.Fail();
+                analysis.Fail(ex.Message);
                 await failCmd.UpdateAsync(analysis, ct);
             }
         }
