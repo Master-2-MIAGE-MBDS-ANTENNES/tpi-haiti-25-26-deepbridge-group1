@@ -13,6 +13,7 @@ public class CreatePatientValidator : AbstractValidator<CreatePatientRequest>
         RuleFor(x => x.Sex).Must(s => s is null or "M" or "F" or "Other").WithMessage("Sex must be M, F or Other");
         RuleFor(x => x.DateOfBirth).Must(BeValidDate).When(x => x.DateOfBirth is not null)
             .WithMessage("DateOfBirth must be yyyy-MM-dd");
+        RuleFor(x => x.Email).EmailAddress().MaximumLength(254).When(x => x.Email is not null);
     }
 
     private static bool BeValidDate(string? value) =>
@@ -30,6 +31,7 @@ public class UpdatePatientValidator : AbstractValidator<UpdatePatientRequest>
             .WithMessage("Sex must be M, F or Other");
         RuleFor(x => x.DateOfBirth).Must(BeValidDate).When(x => x.DateOfBirth is not null)
             .WithMessage("DateOfBirth must be yyyy-MM-dd");
+        RuleFor(x => x.Email).EmailAddress().MaximumLength(254).When(x => x.Email is not null);
     }
 
     private static bool BeValidDate(string? value) =>

@@ -1,6 +1,7 @@
 using DeepBridge.Application.Ports;
 using DeepBridge.Domain.Enums;
 using DeepBridge.Infrastructure.BackgroundJobs;
+using DeepBridge.Infrastructure.Email;
 using DeepBridge.Infrastructure.ML;
 using DeepBridge.Infrastructure.Persistence;
 using DeepBridge.Infrastructure.Persistence.Repositories;
@@ -40,6 +41,12 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromMinutes(10);
         });
         services.AddScoped<IAnalysisEngine, MlWorkerAnalysisEngine>();
+
+        // Email — NoOp si Email:Host absent (dev sans Mailpit)
+        if (!string.IsNullOrWhiteSpace(config["Email:Host"]))
+            services.AddScoped<IEmailService, SmtpEmailService>();
+        else
+            services.AddScoped<IEmailService, NoOpEmailService>();
 
         // File d'attente d'analyses — concret enregistré une fois, exposé via le port
         services.AddSingleton<AnalysisProcessorService>();

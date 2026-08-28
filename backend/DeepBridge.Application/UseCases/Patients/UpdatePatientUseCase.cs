@@ -14,7 +14,7 @@ public class UpdatePatientUseCase(IPatientQueryRepository query, IPatientCommand
             ? DateOnly.ParseExact(req.DateOfBirth, "yyyy-MM-dd")
             : null;
 
-        patient.Update(req.FirstName, req.LastName, req.MedicalRecordNumber, dob, req.Sex, req.Symptomatic, req.RiskFactors, req.Notes);
+        patient.Update(req.FirstName, req.LastName, req.MedicalRecordNumber, dob, req.Sex, req.Symptomatic, req.RiskFactors, req.Notes, req.Email);
         await command.UpdateAsync(patient, ct);
         return (PatientDto.FromEntity(patient), null);
     }

@@ -24,6 +24,7 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
                 v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
                 v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>());
         builder.Property(p => p.Notes).HasColumnName("notes").HasMaxLength(2000);
+        builder.Property(p => p.Email).HasColumnName("email").HasMaxLength(254);
         builder.Property(p => p.CreatedAt).HasColumnName("created_at");
         builder.Property(p => p.UpdatedAt).HasColumnName("updated_at");
     }

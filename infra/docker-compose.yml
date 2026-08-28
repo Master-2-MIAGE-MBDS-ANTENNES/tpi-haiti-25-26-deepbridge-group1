@@ -16,6 +16,9 @@ services:
       - Cors__AllowedOrigins__0=${FRONTEND_URL}
       - Storage__DicomBasePath=/data/uploads/dicom
       - Dataset__ExcelPath=/data/dataset/BaseCarotideAnonymisee.xlsx
+      - Email__Host=mailpit
+      - Email__Port=1025
+      - Email__From=deepbridge@deepbridge.local
     ports:
       - "8000:8080"
     volumes:
@@ -79,6 +82,14 @@ services:
       timeout: 10s
       retries: 10
       start_period: 60s
+    restart: unless-stopped
+
+  # ── Mailpit (SMTP dev — UI sur :8025) ───────────────────────────
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # UI web
+      - "1025:1025"   # SMTP
     restart: unless-stopped
 
   # ── Worker ML Python (squelette — mesures simulées) ─────────────
