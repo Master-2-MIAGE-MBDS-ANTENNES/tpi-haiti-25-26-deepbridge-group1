@@ -30,6 +30,8 @@ public record PatientDto(
     );
 }
 
+public record DicomUploadResponse(string DicomPath, string FileName, long SizeBytes);
+
 public record CreatePatientRequest(
     string FirstName,
     string LastName,

@@ -98,16 +98,26 @@ public static class PatientEndpoints
         group.MapPost("/{id:guid}/dicom/upload", async (
             Guid id,
             IFormFile file,
-            IFileStorageService storage) =>
+            IFileStorageService storage,
+            GetPatientUseCase getPatient) =>
         {
             if (file is null || file.Length == 0)
                 return Results.BadRequest(ApiResponse<object>.ValidationError(
                     [new ApiError("file", "Aucun fichier fourni")]));
 
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (ext is not (".dcm" or ".zip" or ".tar" or ".gz"))
+                return Results.UnprocessableEntity(ApiResponse<object>.ValidationError(
+                    [new ApiError("file", "Format non accepté. Formats valides : .dcm, .zip, .tar, .gz")]));
+
+            var patient = await getPatient.ExecuteAsync(id);
+            if (patient is null)
+                return Results.NotFound(ApiResponse<object>.NotFound("Patient non trouvé"));
+
             await using var stream = file.OpenReadStream();
             var path = await storage.SaveDicomAsync(id, stream, file.FileName);
-            return Results.Ok(ApiResponse<object>.Ok(
-                new { path },
+            return Results.Ok(ApiResponse<DicomUploadResponse>.Ok(
+                new DicomUploadResponse(path, file.FileName, file.Length),
                 "Fichier DICOM uploadé avec succès"));
         })
         .WithName("UploadDicom")
