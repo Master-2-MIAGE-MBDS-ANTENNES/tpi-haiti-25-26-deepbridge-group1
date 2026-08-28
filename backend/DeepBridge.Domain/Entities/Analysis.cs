@@ -17,8 +17,9 @@ public class Analysis
     public double? SuccessProbability { get; private set; }
     public double? ComplicationRisk { get; private set; }
     public string? Recommendation { get; private set; }
-    public string RecommendationRationale { get; private set; } = string.Empty;
-    public string LlmReport { get; private set; } = string.Empty;
+    public string? RecommendationRationale { get; private set; }
+    public string? LlmReport { get; private set; }
+    public string? ErrorMessage { get; private set; }
 
     // Surgical record (from CHU Nice dataset)
     public DateOnly? InterventionDate { get; private set; }
@@ -117,9 +118,10 @@ public class Analysis
         SurgeryComments = surgeryComments;
     }
 
-    public void Fail()
+    public void Fail(string? errorMessage = null)
     {
         Status = AnalysisStatus.Failed;
+        ErrorMessage = errorMessage;
         CompletedAt = DateTime.UtcNow;
     }
 }

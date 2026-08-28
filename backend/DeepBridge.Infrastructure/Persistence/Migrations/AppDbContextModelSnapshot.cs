@@ -76,6 +76,10 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("dicom_path");
 
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("text")
+                        .HasColumnName("error_message");
+
                     b.Property<bool?>("Hematoma")
                         .HasColumnType("boolean")
                         .HasColumnName("hematoma");
@@ -85,7 +89,6 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnName("intervention_date");
 
                     b.Property<string>("LlmReport")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("llm_report");
 
@@ -118,7 +121,6 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnName("recommendation");
 
                     b.Property<string>("RecommendationRationale")
-                        .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("recommendation_rationale");
