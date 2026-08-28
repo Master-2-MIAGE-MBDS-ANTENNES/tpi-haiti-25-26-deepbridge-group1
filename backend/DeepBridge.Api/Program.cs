@@ -151,4 +151,7 @@ app.MapAnalysisEndpoints();
 // DB Migration + Seed
 await DependencyInjection.SeedAsync(app.Services);
 
+// Recovery : re-enqueue les analyses pending/running interrompues au dernier arrêt
+await DependencyInjection.RecoverPendingAnalysesAsync(app.Services);
+
 app.Run();
