@@ -31,8 +31,14 @@ public static class DependencyInjection
         // Services
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
 
-        // Analysis engine — swap MockAnalysisEngine for real ML adapter when ready
-        services.AddScoped<IAnalysisEngine, MockAnalysisEngine>();
+        services.AddHttpClient<MlWorkerAnalysisEngine>(client =>
+        {
+            var baseUrl = config["MlWorker:BaseUrl"]
+                ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromMinutes(10);
+        });
+        services.AddScoped<IAnalysisEngine, MlWorkerAnalysisEngine>();
 
         // File d'attente d'analyses — concret enregistré une fois, exposé via le port
         services.AddSingleton<AnalysisProcessorService>();
