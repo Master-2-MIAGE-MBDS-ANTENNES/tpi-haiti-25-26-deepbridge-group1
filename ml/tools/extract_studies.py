@@ -53,10 +53,10 @@ def main() -> int:
     targets = tsa_studies(manifest)
     if args.only:
         targets = [r for r in targets
-                   if any(motif in r["study_folder"] for motif in args.only)]
-        manquants = [m for m in args.only
+                   if any(reason in r["study_folder"] for reason in args.only)]
+        missing = [m for m in args.only
                      if not any(m in r["study_folder"] for r in targets)]
-        for m in manquants:
+        for m in missing:
             print(f"! aucun motif « {m} » dans les séries TSA du manifeste", file=sys.stderr)
     else:
         targets = targets[: args.limit]

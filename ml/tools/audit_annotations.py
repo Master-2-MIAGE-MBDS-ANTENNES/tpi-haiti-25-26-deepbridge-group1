@@ -95,29 +95,29 @@ def main() -> int:
 
     global_counts: collections.Counter[str] = collections.Counter()
     suspects: list[dict] = []
-    lignes: list[dict] = []
+    rows: list[dict] = []
     total = 0
 
     for i, cab in enumerate(cabs, 1):
-        etude = common.study_name(cab)
+        study = common.study_name(cab)
         with tempfile.TemporaryDirectory() as tmp:
             tmpdir = pathlib.Path(tmp)
             try:
                 common.extract_from_cab(z.read(cab), tmpdir)
             except Exception as exc:
-                print(f"[{i:3d}/{len(cabs)}] {etude[-32:]:34s} ! décompression KO ({exc})",
+                print(f"[{i:3d}/{len(cabs)}] {study[-32:]:34s} ! décompression KO ({exc})",
                       file=sys.stderr)
                 continue
 
-            fichiers = list(tmpdir.rglob("*.dcm"))
+            files = list(tmpdir.rglob("*.dcm"))
             locaux: collections.Counter[str] = collections.Counter()
-            for f in fichiers:
+            for f in files:
                 uid = sop_class(f)
                 locaux[uid] += 1
                 if uid in ANNOTATION_UIDS:
                     ds = pydicom.dcmread(f, stop_before_pixels=True, force=True)
                     suspects.append({
-                        "etude": etude,
+                        "etude": study,
                         "fichier": f.name,
                         "sop_uid": uid,
                         "libelle": ANNOTATION_UIDS[uid],
@@ -126,26 +126,26 @@ def main() -> int:
                     })
 
             global_counts.update(locaux)
-            total += len(fichiers)
+            total += len(files)
             annot = sum(v for u, v in locaux.items() if u in ANNOTATION_UIDS)
             inconnu = sum(v for u, v in locaux.items()
                           if u not in ANNOTATION_UIDS and u not in BANALES)
-            lignes.append({"etude": etude, "fichiers": len(fichiers),
+            rows.append({"etude": study, "fichiers": len(files),
                            "annotations": annot, "hors_nomenclature": inconnu})
-            marque = "  <-- ANNOTATION" if annot else ("  <-- classe inattendue" if inconnu else "")
-            print(f"[{i:3d}/{len(cabs)}] {etude[-32:]:34s} {len(fichiers):5d} fichiers{marque}")
+            mark = "  <-- ANNOTATION" if annot else ("  <-- classe inattendue" if inconnu else "")
+            print(f"[{i:3d}/{len(cabs)}] {study[-32:]:34s} {len(files):5d} fichiers{mark}")
 
     with out.open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=["etude", "fichiers", "annotations",
                                            "hors_nomenclature"])
         w.writeheader()
-        w.writerows(lignes)
+        w.writerows(rows)
 
     print(f"\n{'=' * 70}\nRÉSULTAT — {total} fichiers DICOM audités\n{'=' * 70}")
     for uid, n in global_counts.most_common():
-        nom = ANNOTATION_UIDS.get(uid) or BANALES.get(uid) or UID(uid).name or uid
+        name = ANNOTATION_UIDS.get(uid) or BANALES.get(uid) or UID(uid).name or uid
         drapeau = "  <-- ANNOTATION" if uid in ANNOTATION_UIDS else ""
-        print(f"  {n:7d}  {nom}{drapeau}")
+        print(f"  {n:7d}  {name}{drapeau}")
 
     total_annot = sum(v for u, v in global_counts.items() if u in ANNOTATION_UIDS)
     hors = {u: v for u, v in global_counts.items()
