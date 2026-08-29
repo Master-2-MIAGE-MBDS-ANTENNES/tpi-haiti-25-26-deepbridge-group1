@@ -40,7 +40,11 @@ public static class DependencyInjection
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromMinutes(10);
         });
-        services.AddScoped<IAnalysisEngine, MlWorkerAnalysisEngine>();
+        // Résolu DEPUIS le client typé, et non reconstruit : `AddScoped<IAnalysisEngine,
+        // MlWorkerAnalysisEngine>` fabriquait une seconde instance avec un HttpClient tiré
+        // du conteneur, donc sans le BaseAddress réglé ci-dessus. Chaque analyse échouait
+        // sur « An invalid request URI was provided ». Même motif que les dépôts plus haut.
+        services.AddScoped<IAnalysisEngine>(sp => sp.GetRequiredService<MlWorkerAnalysisEngine>());
 
         // Email — NoOp si Email:Host absent (dev sans Mailpit)
         if (!string.IsNullOrWhiteSpace(config["Email:Host"]))

@@ -24,6 +24,10 @@ public class LocalFileStorageService(IConfiguration config) : IFileStorageServic
     public Task<Stream> GetDicomAsync(string storageRef, CancellationToken ct = default)
         => Task.FromResult<Stream>(File.OpenRead(storageRef));
 
+    // Un `dicom_path` désigne un RÉPERTOIRE de série, pas un fichier — c'est le contrat
+    // partagé avec le worker (`series_exists=os.path.isdir`), voir data/README.md. Avec le
+    // seul File.Exists, tout POST /analysis sur une série du corpus repartait en 404.
+    // Le cas fichier reste accepté : un upload unitaire en produit encore.
     public Task<bool> ExistsAsync(string storageRef, CancellationToken ct = default)
-        => Task.FromResult(File.Exists(storageRef));
+        => Task.FromResult(File.Exists(storageRef) || Directory.Exists(storageRef));
 }
