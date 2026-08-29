@@ -6,8 +6,10 @@ diamètres est simulée (voir `measure_diameters`). L'équipe ML n'a qu'à rempl
 fonction par TotalSegmentator — le reste du contrat est déjà en place.
 
 Contrat attendu par le backend .NET (voir DeepBridge.Application.Ports.IAnalysisEngine) :
-    GET  /health   -> {"status": "ok"}
-    POST /analyze  -> AnalysisResult (JSON snake_case)
+    GET  /health          -> {"status": "ok"}
+    POST /analyze         -> AnalysisResult (JSON snake_case)
+    GET  /segment/status  -> disponibilité de la segmentation interactive
+    POST /segment/prompt  -> masque 2D d'une coupe, guidé par des points ou une boîte
 """
 
 import logging
@@ -17,6 +19,17 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from domain import stenosis
+from measurement import resolve_measurer
+from models import MedSAM2, registry
+from usecases import (
+    AnalysisCommand,
+    AnalyzeCarotid,
+    CarotidAnalysis,
+    MeasurementRefused,
+    SeriesUnavailable,
+)
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("deepbridge.ml")
 
@@ -24,34 +37,16 @@ app = FastAPI(title="DeepBridge ML Worker", version="0.2.0")
 
 OUTPUT_ROOT = "/data/outputs"   # seul emplacement où le worker a le droit d'écrire
 
-# Registre des modèles. `weights=None` = modèle de base (poids embarqués/téléchargés par
-# TotalSegmentator). Le checkpoint finetuné n'existe pas encore : tant qu'il est absent du
-# disque, on retombe sur la base EN LE SIGNALANT — jamais silencieusement, sinon une
-# comparaison base/finetuné afficherait deux colonnes identiques sans explication.
-MODELS = {
-    "base": {"weights": None, "label": "TotalSegmentator (base)"},
-    "finetuned": {
-        "weights": "/data/models/totalseg_chu_nice.pt",
-        "label": "TotalSegmentator (finetuné CHU Nice)",
-    },
-}
+# Les modèles sont décrits UNE fois, dans `ml/models/registry.py` : ce qu'ils sont, où
+# vivent leurs poids, ce qu'ils ne font pas. Le worker les consomme, il ne les décrit pas.
+# `resolve_model` et `MODELS` restent exposés ici : c'est la surface que le contrat et les
+# tests appellent.
+MEDSAM2_WEIGHTS = os.environ.get("MEDSAM2_WEIGHTS", "/data/models/medsam2.pt")
 
+MODELS = {v: {"weights": s.weights, "label": registry.label(v)}
+          for v, s in registry.by_variant().items()}
 
-def resolve_model(variant: str) -> tuple[str, list[str]]:
-    """Renvoie (variante réellement utilisable, avertissements)."""
-    warnings: list[str] = []
-    cfg = MODELS.get(variant)
-    if cfg is None:
-        warnings.append(f"Modèle inconnu '{variant}', repli sur 'base'.")
-        return "base", warnings
-    weights = cfg["weights"]
-    if weights is not None and not os.path.exists(weights):
-        warnings.append(
-            f"Poids '{weights}' introuvables pour la variante '{variant}' : "
-            f"repli sur le modèle de base. Les résultats ne reflètent PAS le finetuning."
-        )
-        return "base", warnings
-    return variant, warnings
+resolve_model = registry.resolve_variant
 
 
 # ── Contrat ──────────────────────────────────────────────────────────────────
@@ -87,68 +82,112 @@ class AnalysisResult(BaseModel):
 
 # ── Calcul NASCET / ECST — implémentation réelle ─────────────────────────────
 
-def nascet_percent(d_stenosis: float, d_distal: float) -> float:
-    """NASCET = (1 − Dsténose / Ddistal) × 100, référence = artère distale saine."""
-    if d_distal <= 0:
-        raise ValueError("d_distal doit être strictement positif")
-    return (1 - d_stenosis / d_distal) * 100
+# Les formules et les seuils viennent de `ml/domain/` : le worker les consomme, il ne les
+# détient pas. Les alias `*_percent` conservent les noms attendus par les tests et par
+# tout appelant existant.
+nascet_percent = stenosis.nascet
+ecst_percent = stenosis.ecst
+severity_from_nascet = stenosis.severity
 
 
-def ecst_percent(d_stenosis: float, d_bulb: float) -> float:
-    """ECST = (1 − Dsténose / Dbulbe) × 100, référence = diamètre estimé du bulbe."""
-    if d_bulb <= 0:
-        raise ValueError("d_bulb doit être strictement positif")
-    return (1 - d_stenosis / d_bulb) * 100
-
-
-def severity_from_nascet(pct: float) -> Literal["mild", "moderate", "severe"]:
-    """Gradation clinique usuelle. À faire valider par l'encadrant médical."""
-    if pct < 50:
-        return "mild"
-    if pct < 70:
-        return "moderate"
-    return "severe"
-
-
-def build_stenosis_result(d_stenosis: float, d_distal: float, d_bulb: float) -> StenosisResult:
-    n = nascet_percent(d_stenosis, d_distal)
+def to_dto(a: stenosis.StenosisAssessment) -> StenosisResult:
+    """Entité du domaine -> DTO pydantic. La conversion ne va que dans ce sens."""
     return StenosisResult(
-        d_stenosis=d_stenosis,
-        d_distal=d_distal,
-        d_bulb=d_bulb,
-        nascet_percent=round(n),
-        ecst_percent=round(ecst_percent(d_stenosis, d_bulb)),
-        severity=severity_from_nascet(n),
+        d_stenosis=a.d_stenosis,
+        d_distal=a.d_distal,
+        d_bulb=a.d_bulb,
+        nascet_percent=a.nascet_percent,
+        ecst_percent=a.ecst_percent,
+        severity=a.severity,
     )
 
 
 # ── Mesure des diamètres — LE POINT À REMPLACER ──────────────────────────────
+
+# Le mesureur est choisi UNE FOIS au démarrage, derrière le port `DiameterMeasurer`
+# (voir `ml/measurement/`). Le worker ne sait plus comment un diamètre est obtenu ; il
+# sait seulement à qui le demander. Brancher TotalSegmentator est désormais l'ajout d'un
+# adaptateur, plus la réécriture de cette fonction.
+MEASURER, MEASURER_WARNINGS = resolve_measurer()
+
+# Racine de composition. Le cas d'usage reçoit ses trois dépendances ; il ne les
+# construit pas et n'en connaît que la forme. Remplacer l'une des trois dans un test ne
+# demande aucun autre changement.
+ANALYZE = AnalyzeCarotid(
+    measurer=MEASURER,
+    resolve_model=resolve_model,
+    series_exists=os.path.isdir,
+)
+
 
 def measure_diameters(
     dicom_path: str,
     side: Literal["right", "left"],
     variant: str = "base",
 ) -> tuple[float, float, float]:
+    """Trois diamètres en millimètres, délégués au mesureur retenu au démarrage.
+
+    Conservée comme façade : les appelants et les tests continuent d'utiliser ce nom.
+    Pour mesurer autrement dans un test, remplacer `MEASURER` par n'importe quel objet
+    respectant `DiameterMeasurer` — aucun héritage requis.
     """
-    Renvoie (d_stenosis, d_distal, d_bulb) en millimètres pour la carotide demandée.
+    return MEASURER.measure(dicom_path, side, variant)
 
-    STUB — valeurs fixes, le DICOM n'est pas lu.
 
-    À implémenter par l'équipe ML :
-      1. charger la série DICOM depuis `dicom_path` (/data/uploads/… ou /data/dataset/…)
-      2. segmenter les carotides avec TotalSegmentator
-      3. extraire la ligne centrale, mesurer les diamètres au point de sténose,
-         en distal sain et au bulbe
-      4. renvoyer les trois diamètres — le reste du fichier n'a pas à changer
+# ── Segmentation interactive (MedSAM2) ───────────────────────────────────────
+#
+# Le contrat est écrit AVANT le modèle, pour trois raisons :
+#
+#   1. L'image passe **par référence**, jamais en pixels. Le worker monte déjà
+#      /data/dataset : lui envoyer un chemin de série et un SOPInstanceUID coûte
+#      quelques octets, là où une coupe 512x512 en pèse 500 000.
+#   2. L'invite et le masque sont **en coordonnées de la coupe**, pas de l'écran :
+#      le zoom du navigateur n'a pas à traverser le réseau.
+#   3. Le masque rendu ne concerne **qu'une coupe**. SAM et ses dérivés médicaux
+#      travaillent coupe par coupe ; prétendre rendre un volume cohérent serait
+#      promettre ce que le modèle ne fait pas (cf. docs/annotation-3d.md).
 
-    `variant` sélectionne le jeu de poids (cf. MODELS) ; il est déjà dans la signature
-    pour que le branchement des deux modèles ne demande aucun changement d'interface.
-    """
-    logger.warning("measure_diameters: STUB actif, le DICOM %s n'est pas lu", dicom_path)
-    if variant == "finetuned":
-        # Valeurs décalées pour que la vue comparée soit vérifiable tant que c'est un stub
-        return (1.6, 5.2, 6.1) if side == "right" else (3.6, 5.1, 6.0)
-    return (2.1, 5.2, 6.1) if side == "right" else (3.9, 5.1, 6.0)
+
+class PromptPoint(BaseModel):
+    x: int = Field(..., description="Colonne dans la coupe, en pixels")
+    y: int = Field(..., description="Ligne dans la coupe, en pixels")
+    positive: bool = Field(True, description="Faux = point d'exclusion")
+
+
+class SegmentPromptRequest(BaseModel):
+    series_path: str = Field(..., description="Répertoire de série monté sous /data")
+    sop_instance_uid: str = Field(..., description="Coupe visée, par son SOPInstanceUID")
+    segment_index: int = Field(1, ge=1, description="Segment à écrire dans le masque")
+    points: list[PromptPoint] = Field(default_factory=list)
+    box: list[int] | None = Field(
+        None, description="[x0, y0, x1, y1] en pixels de la coupe, optionnel",
+    )
+
+
+class SegmentPromptResponse(BaseModel):
+    """Masque d'UNE coupe, encodé en RLE pour éviter un JSON de 262 144 entiers."""
+    sop_instance_uid: str
+    rows: int
+    columns: int
+    segment_index: int
+    rle: list[int] = Field(..., description="Longueurs alternées, en commençant par 0")
+    model: str
+    model_version: str
+
+
+def medsam2_pret() -> tuple[bool, str]:
+    """Le modèle est-il utilisable ? Rend aussi la RAISON quand il ne l'est pas —
+    c'est elle que le frontend affiche, plutôt qu'un « indisponible » opaque."""
+    # MEDSAM2_WEIGHTS est lu ICI, à l'appel, et non capturé au chargement : les tests
+    # le remplacent par monkeypatch sur ce module.
+    pret, motif = MedSAM2(MEDSAM2_WEIGHTS).available()
+    if not pret:
+        return False, motif
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        return False, "torch n'est pas installé dans l'environnement du worker"
+    return True, "prêt"
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -158,53 +197,87 @@ def health() -> dict:
     return {"status": "ok", "stub": True}
 
 
-@app.post("/analyze", response_model=AnalysisResult)
-def analyze(req: AnalyzeRequest) -> AnalysisResult:
-    logger.info(
-        "Analyse %s — dicom_path=%s, modèle demandé=%s",
-        req.analysis_id, req.dicom_path, req.model_variant,
+@app.get("/segment/status")
+def segment_status() -> dict:
+    """Disponibilité de la segmentation interactive. Le frontend l'interroge au
+    chargement : un bouton qui échoue à tous les coups ne vaut pas mieux qu'aucun."""
+    pret, raison = medsam2_pret()
+    return {"available": pret, "reason": raison, "model": "MedSAM2",
+            "weights_path": MEDSAM2_WEIGHTS}
+
+
+@app.post("/segment/prompt", response_model=SegmentPromptResponse)
+def segment_prompt(req: SegmentPromptRequest) -> SegmentPromptResponse:
+    pret, raison = medsam2_pret()
+    if not pret:
+        # 501 et non 500 : ce n'est pas une panne, c'est une fonction non installée.
+        raise HTTPException(status_code=501, detail=f"MedSAM2 indisponible — {raison}")
+
+    # À implémenter quand les poids seront en place :
+    #   1. lire la coupe désignée sous req.series_path (pydicom, stop_before_pixels=False)
+    #   2. normaliser en 8 bits selon un fenêtrage vasculaire
+    #   3. passer l'image et l'invite au prédicteur MedSAM2
+    #   4. encoder le masque rendu en RLE et le renvoyer
+    raise HTTPException(
+        status_code=501,
+        detail="MedSAM2 : poids présents mais prédicteur non branché (main.py, segment_prompt)",
     )
 
-    model_used, warnings = resolve_model(req.model_variant)
+
+def _rationale(result: CarotidAnalysis) -> str:
+    """La phrase destinée au médecin. C'est de la présentation, donc c'est ici."""
+    reco = result.recommendation
+    graded = result.right if reco.side == "right" else result.left
+    side_label = "droite" if reco.side == "right" else "gauche"
+    advice = "chirurgie recommandée" if reco.action == "surgery" else "surveillance recommandée"
+    return (f"Sténose {graded.severity} à {reco.nascet_percent}% (NASCET) "
+            f"sur la carotide {side_label}, {advice}.")
+
+
+def _report(result: CarotidAnalysis, model_used: str) -> str:
+    advice = "chirurgie" if result.recommendation.action == "surgery" else "surveillance"
+    return (f"## Rapport d'analyse\n\n"
+            f"- Carotide droite : {result.right.nascet_percent}% NASCET ({result.right.severity})\n"
+            f"- Carotide gauche : {result.left.nascet_percent}% NASCET ({result.left.severity})\n\n"
+            f"**Conduite proposée :** {advice}.\n\n"
+            f"_Modèle : {MODELS[model_used]['label']} — mesure : {MEASURER.name}._")
+
+
+@app.post("/analyze", response_model=AnalysisResult)
+def analyze(req: AnalyzeRequest) -> AnalysisResult:
+    """Adaptateur HTTP : traduire la requête, appeler le cas d'usage, traduire le résultat.
+
+    Aucune règle clinique ici. Les seuils sont dans `domain/`, l'enchaînement dans
+    `usecases/`, la façon de mesurer derrière un port. Cette fonction ne fait que parler
+    HTTP — y compris pour les erreurs, qui arrivent en exceptions métier.
+    """
+    logger.info("Analyse %s — dicom_path=%s, modèle demandé=%s",
+                req.analysis_id, req.dicom_path, req.model_variant)
+
+    try:
+        result = ANALYZE(AnalysisCommand(analysis_id=req.analysis_id,
+                                         dicom_path=req.dicom_path,
+                                         model_variant=req.model_variant))
+    except SeriesUnavailable as exc:
+        logger.error("%s", exc)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except MeasurementRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    warnings = list(MEASURER_WARNINGS) + result.warnings
     for w in warnings:
         logger.warning("Analyse %s: %s", req.analysis_id, w)
 
-    # L'API et le worker montent les mêmes chemins sous /data, donc dicom_path est
-    # interprétable ici. Une fois le stub remplacé, cette vérification doit devenir bloquante.
-    if not os.path.exists(req.dicom_path):
-        logger.warning("Chemin introuvable: %s (toléré tant que le stub est actif)", req.dicom_path)
-        warnings.append(f"Chemin DICOM introuvable: {req.dicom_path}")
-
-    try:
-        right = build_stenosis_result(*measure_diameters(req.dicom_path, "right", model_used))
-        left = build_stenosis_result(*measure_diameters(req.dicom_path, "left", model_used))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    worst = max(right.nascet_percent, left.nascet_percent)
-    surgery = worst >= 50
-    side_label = "droite" if right.nascet_percent >= left.nascet_percent else "gauche"
-
     return AnalysisResult(
-        model_requested=req.model_variant,
-        model_used=model_used,
+        model_requested=result.model_requested,
+        model_used=result.model_used,
         warnings=warnings,
-        right_carotid=right,
-        left_carotid=left,
+        right_carotid=to_dto(result.right),
+        left_carotid=to_dto(result.left),
         # Placeholders : à remplacer par un vrai modèle de risque une fois disponible
         success_probability=0.84,
         complication_risk=0.05,
-        recommendation="surgery" if surgery else "monitoring",
-        recommendation_rationale=(
-            f"Sténose {right.severity if side_label == 'droite' else left.severity} "
-            f"à {worst}% (NASCET) sur la carotide {side_label}, "
-            f"{'chirurgie recommandée' if surgery else 'surveillance recommandée'}."
-        ),
-        llm_report=(
-            f"## Rapport d'analyse\n\n"
-            f"- Carotide droite : {right.nascet_percent}% NASCET ({right.severity})\n"
-            f"- Carotide gauche : {left.nascet_percent}% NASCET ({left.severity})\n\n"
-            f"**Conduite proposée :** {'chirurgie' if surgery else 'surveillance'}.\n\n"
-            f"_Modèle : {MODELS[model_used]['label']} — mode stub, mesures non issues du DICOM._"
-        ),
+        recommendation=result.recommendation.action,
+        recommendation_rationale=_rationale(result),
+        llm_report=_report(result, result.model_used),
     )
