@@ -10,15 +10,42 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+
+# Racine d'import de la partie ML, posée ICI et nulle part ailleurs.
+#
+# Exécuter `ml/tools/feature_table.py` en direct ne met que `ml/tools/` sur sys.path :
+# `from domain.stenosis import ...` échouerait alors, alors que la même ligne fonctionne
+# depuis un notebook ou depuis pytest, qui ajoutent la racine eux-mêmes. Comme tous les
+# outils importent ce module, l'ajouter une fois ici suffit et évite d'en semer la
+# copie dans chaque script.
+_ML = str(REPO / "ml")
+if _ML not in sys.path:
+    sys.path.insert(0, _ML)
 DEFAULT_ARCHIVE = pathlib.Path.home() / "Downloads" / "dataset_chu_nice_2020_2021.zip"
 
 
-def data_root() -> pathlib.Path:
-    """Racine des données, lue dans infra/.env (DEEPBRIDGE_DATA_ROOT)."""
+def data_root(root: str | pathlib.Path | None = None) -> pathlib.Path:
+    """Racine des données. Quatre sources, par priorité décroissante :
+
+    1. `root`, passée par l'appelant ;
+    2. la variable d'environnement `DEEPBRIDGE_DATA_ROOT` ;
+    3. `infra/.env` ;
+    4. `<dépôt>/data`.
+
+    Les deux premières existent pour que les modules ne dépendent plus d'un chemin
+    découvert dans l'arborescence du dépôt : un test, un notebook ou un script peut
+    désigner un autre corpus en passant la dépendance, au lieu de la subir.
+    """
+    if root:
+        return pathlib.Path(root).expanduser()
+    depuis_env = os.environ.get("DEEPBRIDGE_DATA_ROOT", "").strip()
+    if depuis_env:
+        return pathlib.Path(depuis_env).expanduser()
     env = REPO / "infra" / ".env"
     if env.exists():
         for line in env.read_text().splitlines():
@@ -29,8 +56,8 @@ def data_root() -> pathlib.Path:
     return REPO / "data"
 
 
-def dataset_dir() -> pathlib.Path:
-    return data_root() / "dataset"
+def dataset_dir(root: str | pathlib.Path | None = None) -> pathlib.Path:
+    return data_root(root) / "dataset"
 
 
 def open_archive(path: pathlib.Path | None = None) -> zipfile.ZipFile:
