@@ -6,6 +6,12 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# `domain/` et `measurement/` accompagnent `app/` : le worker importe
+# `from domain import stenosis`, `from models import ...`, `from measurement import ...`, `from usecases import ...`.
+COPY domain/ ./domain/
+COPY models/ ./models/
+COPY measurement/ ./measurement/
+COPY usecases/ ./usecases/
 COPY app/ ./app/
 
 EXPOSE 8000
