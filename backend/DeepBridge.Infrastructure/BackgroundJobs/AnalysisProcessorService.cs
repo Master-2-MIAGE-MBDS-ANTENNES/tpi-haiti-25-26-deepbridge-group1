@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
+using System.Threading;
 
 namespace DeepBridge.Infrastructure.BackgroundJobs;
 
@@ -31,9 +32,11 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
     private async Task ProcessAsync(Guid analysisId, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
-        var queryRepo = scope.ServiceProvider.GetRequiredService<IAnalysisQueryRepository>();
-        var cmdRepo   = scope.ServiceProvider.GetRequiredService<IAnalysisCommandRepository>();
-        var engine    = scope.ServiceProvider.GetRequiredService<IAnalysisEngine>();
+        var queryRepo   = scope.ServiceProvider.GetRequiredService<IAnalysisQueryRepository>();
+        var cmdRepo     = scope.ServiceProvider.GetRequiredService<IAnalysisCommandRepository>();
+        var engine      = scope.ServiceProvider.GetRequiredService<IAnalysisEngine>();
+        var patientRepo = scope.ServiceProvider.GetRequiredService<IPatientQueryRepository>();
+        var emailSvc    = scope.ServiceProvider.GetRequiredService<IEmailService>();
 
         try
         {
@@ -57,6 +60,13 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
 
             await cmdRepo.UpdateAsync(analysis, ct);
             logger.LogInformation("Analysis {Id} completed", analysisId);
+
+            var patient = await patientRepo.GetByIdAsync(analysis.PatientId, ct);
+            if (patient is not null)
+            {
+                try { await emailSvc.SendAnalysisResultAsync(analysis, patient, ct); }
+                catch (Exception ex) { logger.LogWarning(ex, "Échec envoi email pour analyse {Id}.", analysisId); }
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -67,7 +77,7 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
             var analysis  = await failQuery.GetByIdAsync(analysisId, ct);
             if (analysis is not null)
             {
-                analysis.Fail();
+                analysis.Fail(ex.Message);
                 await failCmd.UpdateAsync(analysis, ct);
             }
         }

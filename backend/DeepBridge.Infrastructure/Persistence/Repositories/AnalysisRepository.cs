@@ -1,5 +1,6 @@
 using DeepBridge.Application.Ports;
 using DeepBridge.Domain.Entities;
+using DeepBridge.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace DeepBridge.Infrastructure.Persistence.Repositories;
@@ -14,6 +15,11 @@ public class AnalysisRepository(AppDbContext db) : IAnalysisQueryRepository, IAn
 
     public Task<Analysis?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         db.Analyses.FirstOrDefaultAsync(a => a.Id == id, ct);
+
+    public async Task<IReadOnlyList<Analysis>> GetIncompleteAsync(CancellationToken ct = default) =>
+        await db.Analyses
+            .Where(a => a.Status == AnalysisStatus.Pending || a.Status == AnalysisStatus.Running)
+            .ToListAsync(ct);
 
     public async Task AddAsync(Analysis analysis, CancellationToken ct = default)
     {

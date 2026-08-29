@@ -11,6 +11,7 @@ public class Patient
     public bool Symptomatic { get; private set; }
     public List<string> RiskFactors { get; private set; } = [];
     public string Notes { get; private set; } = string.Empty;
+    public string? Email { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
 
@@ -24,7 +25,8 @@ public class Patient
         string sex = "M",
         bool symptomatic = false,
         List<string>? riskFactors = null,
-        string notes = "")
+        string notes = "",
+        string? email = null)
     {
         return new Patient
         {
@@ -37,6 +39,7 @@ public class Patient
             Symptomatic = symptomatic,
             RiskFactors = riskFactors ?? [],
             Notes = notes,
+            Email = email,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -50,7 +53,8 @@ public class Patient
         string? sex = null,
         bool? symptomatic = null,
         List<string>? riskFactors = null,
-        string? notes = null)
+        string? notes = null,
+        string? email = null)
     {
         if (firstName is not null) FirstName = firstName;
         if (lastName is not null) LastName = lastName;
@@ -60,6 +64,7 @@ public class Patient
         if (symptomatic is not null) Symptomatic = symptomatic.Value;
         if (riskFactors is not null) RiskFactors = riskFactors;
         if (notes is not null) Notes = notes;
+        if (email is not null) Email = email;
         UpdatedAt = DateTime.UtcNow;
     }
 }

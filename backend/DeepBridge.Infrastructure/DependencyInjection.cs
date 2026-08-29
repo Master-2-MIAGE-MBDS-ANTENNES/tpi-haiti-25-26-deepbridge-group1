@@ -1,5 +1,7 @@
 using DeepBridge.Application.Ports;
+using DeepBridge.Domain.Enums;
 using DeepBridge.Infrastructure.BackgroundJobs;
+using DeepBridge.Infrastructure.Email;
 using DeepBridge.Infrastructure.ML;
 using DeepBridge.Infrastructure.Persistence;
 using DeepBridge.Infrastructure.Persistence.Repositories;
@@ -31,8 +33,20 @@ public static class DependencyInjection
         // Services
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
 
-        // Analysis engine — swap MockAnalysisEngine for real ML adapter when ready
-        services.AddScoped<IAnalysisEngine, MockAnalysisEngine>();
+        services.AddHttpClient<MlWorkerAnalysisEngine>(client =>
+        {
+            var baseUrl = config["MlWorker:BaseUrl"]
+                ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromMinutes(10);
+        });
+        services.AddScoped<IAnalysisEngine, MlWorkerAnalysisEngine>();
+
+        // Email — NoOp si Email:Host absent (dev sans Mailpit)
+        if (!string.IsNullOrWhiteSpace(config["Email:Host"]))
+            services.AddScoped<IEmailService, SmtpEmailService>();
+        else
+            services.AddScoped<IEmailService, NoOpEmailService>();
 
         // File d'attente d'analyses — concret enregistré une fois, exposé via le port
         services.AddSingleton<AnalysisProcessorService>();
@@ -55,5 +69,32 @@ public static class DependencyInjection
         var seeder = new ExcelDataSeeder(db,
             scope.ServiceProvider.GetRequiredService<ILogger<ExcelDataSeeder>>());
         await seeder.SeedFromExcelAsync(excelPath);
+    }
+
+    public static async Task RecoverPendingAnalysesAsync(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var queryRepo = scope.ServiceProvider.GetRequiredService<IAnalysisQueryRepository>();
+        var cmdRepo   = scope.ServiceProvider.GetRequiredService<IAnalysisCommandRepository>();
+        var queue     = scope.ServiceProvider.GetRequiredService<IAnalysisQueue>();
+        var logger    = scope.ServiceProvider.GetRequiredService<ILogger<AnalysisProcessorService>>();
+
+        var incomplete = await queryRepo.GetIncompleteAsync();
+        if (incomplete.Count == 0) return;
+
+        logger.LogInformation("Recovery: {Count} analyse(s) incomplète(s) trouvée(s) au démarrage.", incomplete.Count);
+
+        foreach (var analysis in incomplete)
+        {
+            if (analysis.Status == AnalysisStatus.Running)
+            {
+                analysis.MarkPending();
+                await cmdRepo.UpdateAsync(analysis);
+            }
+
+            queue.Enqueue(analysis.Id);
+        }
+
+        logger.LogInformation("Recovery: {Count} analyse(s) re-enqueued.", incomplete.Count);
     }
 }

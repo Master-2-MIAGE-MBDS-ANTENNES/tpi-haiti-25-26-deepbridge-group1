@@ -25,6 +25,7 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         builder.Property(a => a.Recommendation).HasColumnName("recommendation").HasMaxLength(100);
         builder.Property(a => a.RecommendationRationale).HasColumnName("recommendation_rationale").HasMaxLength(1000);
         builder.Property(a => a.LlmReport).HasColumnName("llm_report");
+        builder.Property(a => a.ErrorMessage).HasColumnName("error_message");
         builder.Property(a => a.CreatedAt).HasColumnName("created_at");
         builder.Property(a => a.CompletedAt).HasColumnName("completed_at");
 
