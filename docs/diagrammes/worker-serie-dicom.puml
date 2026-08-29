@@ -1,0 +1,174 @@
+@startuml worker-serie-dicom
+' Traitement d'une série DICOM dans le worker ML.
+' Source de vérité : ml/app/main.py, ml/usecases/, ml/measurement/, ml/tools/.
+' Rendu : plantuml -tpng docs/diagrammes/worker-serie-dicom.puml
+
+skinparam backgroundColor #FEFEFE
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam BoxPadding 10
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 12
+skinparam sequence {
+  ArrowColor #33475B
+  LifeLineBorderColor #99A7B8
+  ParticipantBorderColor #33475B
+  ParticipantBackgroundColor #EEF3F8
+  GroupBackgroundColor #F5F7FA
+  GroupBorderColor #99A7B8
+}
+
+participant "Backend .NET" as API #E8EEF5
+
+box "app  —  parle HTTP" #FDF6EC
+  participant "main.py\n/analyze" as Route
+end box
+
+box "usecases  —  l'enchaînement" #F0F5EC
+  participant "AnalyzeCarotid" as UC
+end box
+
+box "measurement  —  le port" #F3EEF7
+  participant "TotalSegmentator\nMeasurer" as Adapter
+end box
+
+box "models  —  les modèles" #EAF3EE
+  participant "Segmenter\n(TotalSegmentator)" as Model
+end box
+
+box "ml/tools  —  la chaîne" #EEF3F8
+  participant "dicom_volume\nneck_bounds" as Vol
+  participant "totalseg\nmask_cache" as Seg
+  participant "carotid_measure" as Mes
+end box
+
+box "domain  —  les règles" #FBEDED
+  participant "stenosis\ndecision" as Dom
+end box
+
+database "/data\n(volumes Docker)" as FS #EDEDED
+
+API -> Route : POST /analyze\n{analysis_id, dicom_path, model_variant}
+activate Route
+
+Route -> UC : AnalysisCommand(...)
+activate UC
+
+UC -> UC : resolve_model(variant)
+note over UC #FFF7E0
+  Poids finetunés absents :
+  repli sur la base, **annoncé**
+  dans warnings. Jamais silencieux.
+end note
+
+UC -> FS : la série existe ?
+alt série absente ou illisible
+  UC --> Route : **SeriesUnavailable**
+  Route --> API : 422 + motif
+else série présente
+
+  loop pour chaque côté : right, left
+
+    UC -> Adapter : measure(dicom_path, side, model)
+    activate Adapter
+
+    Adapter -> Vol : load_series(dicom_path)
+    activate Vol
+    Vol -> FS : lit /data/dataset/... (lecture seule)
+    Vol --> Adapter : Series — coupes triées sur z, en HU
+    deactivate Vol
+
+    Adapter -> Vol : air_profile + find_neck
+    activate Vol
+    alt aucun poumon vu (champ de vue serré)
+      Vol --> Adapter : valid=False + motif
+      Adapter --> UC : ValueError
+    else bornes trouvées
+      Vol --> Adapter : NeckBounds — volume réduit d'un facteur 2,4 à 3
+    end
+    deactivate Vol
+
+    Adapter -> Model : segment(volume, spacing, z0, cache)
+    activate Model
+    Model -> Seg : totalseg.segment(...)
+    activate Seg
+    Seg -> Seg : mask_cache.verify(empreinte du recadrage)
+    alt empreinte absente ou différente
+      Seg -> FS : purge le cache périmé
+      Seg -> Seg : run_cli — tâche `total` (CCA)
+      Seg -> Seg : run_cli — `headneck_bones_vessels` (ICA)
+      note over Seg #FFF7E0
+        ~2 min par tâche, 520 coupes.
+        Sortie multi-label, jamais --roi_subset
+        (qui rend des masques vides).
+      end note
+      Seg -> FS : écrit les masques + l'empreinte
+    else cache valide
+      Seg -> FS : relit les masques
+    end
+    Seg -> Seg : gap_warnings()
+    note over Seg #FDEDED
+      Le masque ICA lâche à la bifurcation :
+      trou de 5 à 7 mm, sur 37 côtés / 54.
+      Mesuré, pas réparé.
+    end note
+    Seg --> Model : Segmentation{sides, warnings}
+    deactivate Seg
+    Model --> Adapter : Segmentation{sides, warnings}
+    deactivate Model
+
+    note over Model #EAF3EE
+      `ml/models/` détient les modèles : registre, ports, adaptateurs.
+      `measurement` sait transformer une série en trois diamètres ;
+      il ne sait plus faire tourner un modèle.
+    end note
+
+    Adapter -> Mes : diameter_profile + pick_diameters
+    activate Mes
+    note over Mes #FFF7E0
+      Sphère inscrite, distance 3D,
+      espacement réel en argument.
+      Plancher = 2 voxels dans le plan.
+    end note
+    alt minimum au plancher (trou de masque)
+      Mes --> Adapter : côté NON recevable
+      Adapter --> UC : ValueError
+    else mesure recevable
+      Mes --> Adapter : d_stenosis, d_distal, d_bulb (mm)
+    end
+    deactivate Mes
+
+    Adapter --> UC : trois diamètres
+    deactivate Adapter
+
+    UC -> Dom : assess(d_stenosis, d_distal, d_bulb)
+    activate Dom
+    Dom --> UC : StenosisAssessment\nNASCET, ECST, gradation
+    deactivate Dom
+  end
+
+  alt un côté non mesurable
+    UC --> Route : **MeasurementRefused**
+    Route --> API : 422 + motif
+  else les deux côtés mesurés
+    UC -> Dom : recommend(nascet droit, nascet gauche)
+    activate Dom
+    Dom --> UC : Recommendation\naction, côté, pourcentage
+    deactivate Dom
+
+    UC --> Route : CarotidAnalysis (entités du domaine)
+    deactivate UC
+
+    Route -> Route : to_dto() + rédaction du français
+    Route --> API : 200 AnalysisResult
+  end
+end
+deactivate Route
+
+note across #F5F7FA
+  Le port `DiameterMeasurer` a une granularité **par côté** : la boucle refait
+  `load_series` et `find_neck` une seconde fois. Le cache absorbe la segmentation,
+  qui est la partie coûteuse, mais pas la relecture DICOM. À replier si le temps
+  d'analyse devient un sujet.
+end note
+@enduml

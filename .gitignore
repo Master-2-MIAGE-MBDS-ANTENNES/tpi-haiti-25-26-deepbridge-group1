@@ -39,7 +39,23 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Fichiers auxiliaires LaTeX (le .tex et le .pdf sont versionnés)
+# Documentation : les .md sont la source, tout le reste se régénère avec docs/Makefile.
+#
+# Ni les .tex ni les .pdf ne sont versionnés. Deux raisons. Un artefact committé finit
+# toujours par diverger de sa source sans que personne ne le voie — on relit le PDF en
+# croyant lire le document. Et certains PDF embarquent des figures de notebooks, c'est-à-
+# dire des coupes de scanner de patients : les exclure un par un demandait de penser à
+# chaque nouveau document, les exclure tous ne demande rien.
+docs/*.tex
+!docs/preambule-deepbridge.tex
+docs/*.pdf
+!docs/studies/*.pdf
+
+# Images produites par plantuml à partir des .puml
+docs/diagrammes/*.png
+docs/diagrammes/*.svg
+
+# Fichiers auxiliaires LaTeX
 docs/*.aux
 docs/*.log
 docs/*.out
@@ -48,10 +64,6 @@ docs/*.fdb_latexmk
 docs/*.toc
 docs/*.synctex.gz
 
-# Figures issues des notebooks : ce sont des coupes scanner de patients. Le .md et le .tex
-# sont versionnés (texte), les images et le PDF qui les embarque ne le sont pas — ils se
+# Figures issues des notebooks : ce sont des coupes de scanner de patients. Elles se
 # régénèrent avec ml/notebooks/04-continuite-du-masque.ipynb.
 docs/images/
-docs/continuite-masque.pdf
-docs/bifurcation.pdf
-docs/contour-actif.pdf

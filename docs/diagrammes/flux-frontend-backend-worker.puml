@@ -1,0 +1,141 @@
+@startuml flux-frontend-backend-worker
+' Flux d'une analyse : frontend, backend .NET, worker ML, et le découpage Docker.
+' Source de vérité : infra/docker-compose.yml, backend/DeepBridge.Api/Endpoints/,
+' backend/DeepBridge.Infrastructure/{BackgroundJobs,ML}/, ml/app/main.py.
+' Rendu : plantuml -tpng docs/diagrammes/flux-frontend-backend-worker.puml
+
+skinparam backgroundColor #FEFEFE
+skinparam shadowing false
+skinparam BoxPadding 10
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 12
+skinparam sequence {
+  ArrowColor #33475B
+  LifeLineBorderColor #99A7B8
+  ParticipantBorderColor #33475B
+  ParticipantBackgroundColor #EEF3F8
+  GroupBackgroundColor #F5F7FA
+  GroupBorderColor #99A7B8
+}
+
+actor "Médecin" as Doc
+
+box "Hôte  —  hors Docker" #FDF6EC
+  participant "Frontend Next.js\n:3000" as FE
+end box
+
+box "Docker  —  réseau deepbridge" #EEF3F8
+  participant "keycloak\n9090 → 8080" as KC
+  participant "api  (.NET)\n8000 → 8080" as API
+  participant "AnalysisProcessor\nService (in-process)" as Job
+  participant "ml  (worker)\nexpose 8000, profil « ml »" as ML
+  database "postgres\n5432" as DB
+end box
+
+collections "Volumes Docker" as VOL #EDEDED
+
+note over VOL #F5F7FA
+  **Les droits d'écriture encodent la propriété**
+  /data/dataset  : bind, **ro** pour api et ml
+  /data/uploads  : **api écrit**, ml lit
+  /data/outputs  : **ml écrit**, api lit
+  Un chemin en base se résout à l'identique
+  dans les deux conteneurs.
+end note
+
+== Authentification ==
+Doc -> FE : ouvre l'application
+FE -> KC : OIDC, obtient un jeton
+KC --> FE : access token
+note right of FE #FFF7E0
+  Le frontend tourne sur l'hôte
+  (serveur de dev), il n'est pas
+  dans le docker-compose.
+end note
+
+== Dépôt de la série ==
+Doc -> FE : choisit un patient et une série
+FE -> API : POST /patients/{id}/dicom/upload\nBearer <token>
+activate API
+API -> VOL : écrit dans /data/uploads
+API --> FE : 201
+deactivate API
+
+== Demande d'analyse ==
+FE -> API : POST /analysis\n{patientId, dicomPath, modelVariant}
+activate API
+API -> DB : INSERT Analysis(Pending)
+API -> Job : Enqueue(analysisId)
+API --> FE : 201 {id, status: pending}
+deactivate API
+
+== Traitement, en tâche de fond ==
+activate Job
+Job -> DB : MarkRunning
+Job -> Job : résout IAnalysisEngine
+
+alt #FDEDED  AUJOURD'HUI  —  MockAnalysisEngine
+  Job -> Job : valeurs simulées
+  note over Job #FDEDED
+    `DependencyInjection.cs` enregistre
+    **MockAnalysisEngine**. Le conteneur `ml`
+    n'est jamais appelé : il n'expose aucun
+    port hôte et vit derrière le profil « ml ».
+  end note
+else #EDF7ED  CIBLE  —  adaptateur HTTP
+  Job -> ML : POST http://ml:8000/analyze\n{analysis_id, dicom_path, model_variant}
+  activate ML
+  ML -> VOL : lit /data/dataset et /data/uploads (ro)
+  ML -> ML : charge, recadre, segmente, mesure
+  note over ML #F5F7FA
+    Détail de cette étape :
+    diagramme `worker-serie-dicom`
+  end note
+  ML -> VOL : écrit /data/outputs/{analysis_id}/
+  ML --> Job : 200 AnalysisResult\n{carotides, warnings, recommendation}
+  deactivate ML
+end
+
+Job -> DB : Completed (ou Failed + motif)
+deactivate Job
+
+== Restitution ==
+loop tant que status = pending ou running
+  FE -> API : GET /analysis/{id}
+  activate API
+  API -> DB : SELECT
+  API --> FE : status
+  deactivate API
+end
+
+FE -> API : GET /analysis/{id}
+activate API
+API --> FE : 200 résultat + warnings
+deactivate API
+
+group #EDF7ED CIBLE  —  routes non écrites à ce jour
+  FE -> API : GET /analysis/{id}/outputs
+  activate API
+  API -> VOL : liste /data/outputs/{id}/ (ro)
+  API --> FE : [{name, kind, bytes, url}]
+  deactivate API
+
+  FE -> API : GET /analysis/{id}/outputs/carotid_seg.dcm
+  activate API
+  API --> FE : DICOM SEG (gzip : 34 Mo → 0,1 Mo)
+  deactivate API
+  note right of FE #FFF7E0
+    Trois exigences sur ces routes :
+    authentification, liste blanche de
+    noms de fichiers, compression.
+  end note
+end
+
+FE --> Doc : chiffres, aperçus, avertissements
+
+note across #F5F7FA
+  **Ce qui existe** : /health, /patients, /patients/{id}/dicom/upload,
+  POST /analysis, GET /analysis/{id}, GET /analysis/patient/{patientId}.
+  **Ce qui manque** : l'adaptateur HTTP vers le worker, et les deux routes `/outputs`.
+end note
+@enduml

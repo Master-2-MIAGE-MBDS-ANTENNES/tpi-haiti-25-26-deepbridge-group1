@@ -1,0 +1,394 @@
+# Décisions d'architecture
+
+## 1. Pas de passerelle (Kong, Caddy) — retirées
+
+**Décision.** Le frontend appelle directement l'API .NET sur le port 8000.
+
+**Pourquoi.** `kong.yml` était du passe-plat pur : 3 routes vers un seul upstream, aucun
+plugin, aucune authentification appliquée, `strip_path: false`. L'API valide elle-même les
+JWT Keycloak (JWKS, `Program.cs`) et gère son propre CORS. Caddy ne faisait que terminer
+le TLS pour `localhost` avec un certificat auto-signé. Deux sauts réseau et deux fichiers
+de configuration pour zéro fonction.
+
+**Conséquence.** L'API est publiée sur le port 8000 — celui qu'utilisait Kong — donc le
+frontend n'a eu aucune modification à subir (`NEXT_PUBLIC_API_URL` garde sa valeur par
+défaut `http://localhost:8000`).
+
+**Quand revenir dessus.** Une passerelle se justifie le jour où il y a plusieurs services
+à exposer derrière une seule URL publique, du rate limiting, ou une terminaison TLS avec
+un vrai domaine. Pas avant.
+
+---
+
+## 2. Pas de broker de messages (RabbitMQ)
+
+**Décision.** La file d'attente reste en mémoire dans l'API, derrière le port
+`IAnalysisQueue`.
+
+**Pourquoi.** L'état des jobs vit déjà dans la table `analyses`
+(`pending / running / completed / failed`). Un broker ne transporterait que le
+déclencheur — un GUID. Il ne remplace pas la base et ne protège pas d'un changement de
+base de données : les deux sujets sont orthogonaux.
+
+**Limite assumée.** La file est un `ConcurrentQueue` en mémoire : les jobs sont perdus au
+redémarrage, aucune ligne `pending` n'est rejouée, les lignes `running` orphelines après un
+crash ne sont jamais réinitialisées, et il n'y a pas de limite de concurrence.
+
+**Quand revenir dessus.** Le jour où il faut plusieurs workers, des reprises automatiques,
+ou une file qui survit au redémarrage. Grâce au port `IAnalysisQueue`, un publisher
+RabbitMQ est un changement d'une ligne dans `DependencyInjection.cs` — la couche API n'est
+pas touchée.
+
+**À faire avant, moins cher :** une reprise au démarrage (`running` → `pending`, puis
+rejouer les `pending`) règle la majeure partie du problème sans nouveau service.
+
+---
+
+## 3. Pas de stockage objet (MinIO, S3)
+
+**Décision.** Les DICOM sont écrits sur disque via `LocalFileStorageService`, dans un
+volume Docker `dicom_uploads` partagé entre l'API et le futur worker ML.
+
+**Pourquoi.** Cible de déploiement actuelle : local uniquement. Le disque local gagne dès
+que l'hôte fournit un disque persistant — machines de l'équipe, VPS, serveur on-premise.
+Le stockage objet ajouterait un service et un SDK pour rien.
+
+**Le cas qui inverserait la décision.** Un hébergement PaaS (Azure App Service, Render,
+Railway, Fly) : le système de fichiers y est éphémère, donc les DICOM disparaissent au
+redémarrage, au redéploiement et à la mise à l'échelle. La panne est silencieuse en
+développement.
+
+**Si le stockage objet devient nécessaire :** utiliser un service managé compatible S3, pas
+MinIO. MinIO existe surtout pour reproduire S3 en développement local — un problème que
+Docker résout déjà. L'héberger hors Docker revient à installer, patcher et sauvegarder un
+démon de plus.
+
+**Contrainte à vérifier avant tout stockage cloud.** Des DICOM identifiants issus d'un jeu
+de données de CHU relèvent potentiellement de l'hébergement de données de santé (HDS) en
+France, ce qui peut rendre l'on-premise obligatoire et un bucket cloud générique
+juridiquement inadapté. À confirmer avec l'encadrant.
+
+**Ce qui rend le report sûr.** `IFileStorageService` renvoie une **référence de stockage
+opaque** (`storageRef`), pas un chemin. Aujourd'hui c'est un chemin disque, demain ce
+pourrait être une clé d'objet : seul l'adaptateur l'interprète. Le basculement est une
+classe et une ligne de DI.
+
+---
+
+## 4. Portabilité de la base de données
+
+**Constat.** Le projet est déjà portable, sans infrastructure supplémentaire :
+`DeepBridge.Domain` n'a aucun paquet NuGet, `DeepBridge.Application` ne dépend que de
+FluentValidation, et EF Core / Npgsql n'apparaissent que dans `DeepBridge.Infrastructure`.
+
+Aucun type exotique PostgreSQL n'est utilisé : `risk_factors` est un `text` via conversion,
+pas un `text[]`. Les artefacts spécifiques (`uuid`, `timestamp with time zone`,
+`NpgsqlModelBuilderExtensions`) sont tous dans des fichiers de migration générés.
+
+**Changer de base revient donc à :** remplacer le paquet du provider, remplacer
+`UseNpgsql(...)` dans `DependencyInjection.cs`, régénérer les migrations.
+
+La protection vient de l'architecture hexagonale (ports/adaptateurs), pas de l'ajout de
+composants d'infrastructure.
+
+---
+
+## 5. Un espace de données commun, aux mêmes chemins dans tous les conteneurs
+
+**Décision.** Les données partagées par l'API et le worker ML sont montées sous `/data`,
+**aux mêmes points de montage dans les deux conteneurs**.
+
+| Chemin conteneur | Support | `api` | `ml` | Propriétaire |
+|---|---|---|---|---|
+| `/data/dataset` | bind hôte | lecture | lecture | — (corpus en entrée) |
+| `/data/uploads` | volume `dicom_uploads` | **écriture** | lecture | api |
+| `/data/outputs` | volume `ml_outputs` | lecture | **écriture** | ml |
+| `/data/models` | bind hôte | — | lecture | ml |
+
+La racine hôte est configurable par `DEEPBRIDGE_DATA_ROOT` (défaut : `data/` à la racine du
+dépôt, jamais versionné). Elle est volontairement **hors de `backend/`** : ce dossier
+appartient autant au ML qu'au backend.
+
+**Pourquoi.** `analyses.dicom_path` est une chaîne produite par l'API et consommée par le
+worker ML. Auparavant l'API montait le corpus sur `/app/data` et le worker ne le montait
+pas du tout : le chemin stocké était donc ininterprétable côté ML, et toute analyse réelle
+aurait échoué en « fichier introuvable » dès le branchement de l'adaptateur HTTP.
+
+**Règle à ne pas casser :** *un chemin stocké doit se résoudre à l'identique dans tout
+conteneur qui le manipule.* Ajouter un service qui lit `dicom_path` implique de lui donner
+les mêmes montages.
+
+**L'asymétrie lecture/écriture encode la propriété** : un seul service écrit à un endroit
+donné. Elle est vérifiable en une commande (`touch` dans un montage `ro` échoue).
+
+**Alternative écartée :** stocker une référence *relative* que chaque service résoudrait
+contre sa propre racine. Plus robuste en théorie, mais impose de réécrire
+`LocalFileStorageService`, la colonne `dicom_path` et les 365 lignes existantes — coût sans
+bénéfice tant que tous les services tournent sous Compose.
+
+---
+
+## 6. Partage du dataset CHU Nice
+
+**Décision.** Nous partageons le corpus entre nous pour le finetuning et les tests de
+TotalSegmentator. Jamais via le dépôt git.
+
+> **Corrigé le 29 août 2026.** Nous écrivions ici qu'« environ la moitié de l'archive est
+> redondante », et nous en tirions un conseil : repackager **sans les `.cab`**. C'est
+> l'inverse. Les `.cab` sont la **seule** copie de 141 études sur 150 : en suivant notre
+> propre conseil, nous aurions détruit le corpus. Nous avons vérifié avant de le faire —
+> la mesure est au [notebook 01](../ml/notebooks/01-exploration-corpus.ipynb) §1, reprise
+> au [rapport technique](rapport-technique.md) §5.1.
+
+- **Volume : 37,5 Go de zip à transférer.** Nous annoncions « ~35 Go » : c'est le total des
+  `.cab` (35,1 Go), pas la taille de l'archive. Décompressé en entier, le corpus pèse
+  **≈ 73 Go** (ratio `.dcm`/`.cab` que nous avons mesuré à 2,09) — d'où notre extraction en
+  flux, une étude à la fois. Support recommandé : stockage fourni par l'université ou disque
+  physique. Voir la section 3 pour le stockage cloud.
+- **Le zip est notre seule copie complète du corpus.** 150 études, **toutes** en `.cab` ;
+  seules **9** sont aussi livrées décompressées (10 089 `.dcm`, 5,3 Go bruts). Supprimer les
+  `.cab` détruirait **141 études sur 150**. Ce qu'un repackaging nous ferait réellement
+  gagner, ce sont ces 9 arborescences `.dcm` : **2,46 Go compressés, soit 6,5 % du
+  transfert** — pas la moitié.
+- **Nous ne rediffusons pas l'archive en l'état — voir la section 10.** Des captures d'écran
+  de station portent du texte patient **gravé dans les pixels**, que l'anonymisation des
+  en-têtes n'a pas touché.
+- **La clé de jointure ne vient pas du corpus d'images, mais de l'Excel** — colonne `CODES`,
+  149 études sur 150 (§7). Côté DICOM, nous n'avons trouvé **aucune clé de secours** :
+  l'anonymisation a vidé `AccessionNumber`, `StudyID`, `PatientBirthDate`,
+  `IssuerOfPatientID` (0 % de remplissage), et les identifiants qui restent ne sont pas des
+  clés d'étude — `StudyInstanceUID`, `SeriesInstanceUID` et `PatientName` **varient à
+  l'intérieur d'une même étude** (`metadata_dicom.xlsx`, feuille `cles_candidates`,
+  195 séries).
+- **Nous utilisons bien des jointures par identifiant de série, mais elles ne font pas le
+  même travail.** Elles apparient une image à elle-même, jamais une image à une ligne
+  clinique :
+
+  | Jointure | Identifiant | Ce qu'elle nous donne |
+  |---|---|---|
+  | dossier ↔ dossier | `StudyInstanceUID` + `SeriesInstanceUID` | les **2 acquisitions livrées en double** sous deux noms de dossier (§7.5) |
+  | masque ↔ image | `SeriesInstanceUID`, puis `SOPInstanceUID` par coupe | rattacher un **DICOM SEG** à sa série source et empiler les coupes dans l'ordre, côté visionneuse |
+  | manifeste ↔ disque | `study_folder` + `series_uid` | localiser la série extraite sous `/data/dataset/scan/` |
+
+  **Le piège de nommage sur lequel nous sommes tombés :** la colonne `series_uid` de notre
+  `manifest.csv` est le **nom du dossier** de série, et **non** le `SeriesInstanceUID` de
+  l'en-tête — les deux ont des racines d'UID différentes (`1.2.840.113619…` contre
+  `2.16.840.1.113669…`). Un SEG référence le second ; le premier ne le retrouve pas. Nous
+  relisons donc l'en-tête pour faire le pont (`ml/tools/fixture_server.py`).
+- **`newPatientNameID.txt` — vigilance levée le 20/08/2026.** Les 40 fichiers sont
+  **identiques**, font 50 octets, et portent trois clés aux **valeurs vides**
+  (`patientName`, `patientID`, `ApplyPatientID = 1`). C'est un gabarit de logiciel
+  d'anonymisation, pas une table de correspondance : aucune ré-identification possible, et
+  aucune clé de jointure à en tirer (`ml/tools/dicom_metadata_xlsx.py`).
+- Le `.gitignore` racine couvre tout `/data` sauf `README.md` et les `.gitkeep`, avec une
+  règle large (`/data/*`) et non par extension : les motifs par extension laissaient passer
+  `.csv`, `.cab` et les dossiers en majuscules.
+
+---
+
+## 7. Le corpus d'images EST relié aux données cliniques — par la colonne `CODES`
+
+> **Corrigé le 20 août 2026.** Nous affirmions ici l'inverse. La clé de jointure existait
+> depuis le début, dans la **24ᵉ et dernière colonne** de `BaseCarotideAnonymisee.xlsx`,
+> nommée `CODES` : elle contient le **nom du dossier d'étude DICOM**. Nous conservons notre
+> texte précédent plus bas, parce que la mesure qu'il rapporte reste vraie — elle répondait
+> simplement à la mauvaise question.
+
+**Constat (mesuré).** La colonne `CODES` porte 150 valeurs, toutes distinctes, du type
+`SF103E8_10.241.3.232_20210118173900817_CT`. Croisées avec `manifest.csv` :
+
+| Contrôle | Résultat |
+|---|---|
+| Correspondances exactes avec un `study_folder` | **149 / 150**, une pour une |
+| Contrôle indépendant — sexe DICOM vs colonne `femme/homme` | 137 / 149 concordants (**91,9 %**) |
+| Contrôle indépendant — le scanner précède-t-il l'intervention (`DI`) ? | **148 / 149**, délai médian **17 jours** |
+
+Un appariement au hasard donnerait ~50 % sur chacun des deux contrôles. La jointure est donc
+établie, et elle se lit — elle ne s'infère pas.
+
+**Deux réserves, à faire trancher par l'encadrant avant toute publication :**
+
+- **12 lignes sur 149 discordent sur le sexe.** Erreur de saisie dans l'Excel, en-tête DICOM
+  peu fiable, ou lignes réellement mal attribuées : la cause n'est pas connue.
+- **Un `CODE` ne correspond à aucun dossier** du corpus livré.
+
+**Conséquences.**
+
+1. Les suites chirurgicales **peuvent** servir de variable cible pour les 149 études liées.
+   C'est l'item central du sujet — « corrélations entre complications et critères
+   morphologiques » — qui redevient possible.
+2. **La puissance statistique reste faible** : sur ces 149 cas, on compte 12 complications à
+   J30, 7 neurologiques, 4 AIT/AVC. Assez pour une étude **descriptive**, pas pour entraîner
+   un modèle prédictif sur des caractéristiques d'imagerie. Le modèle de risque *clinique*,
+   lui, dispose de 87 événements à J30 sur 651 lignes.
+3. Le corpus est **quasi exclusivement pré-opératoire** (148 scanners sur 149 précèdent
+   l'intervention) : l'item « catégorisation pré-op / post-op » du sujet n'a pas de données
+   post-opératoires à traiter.
+4. Écrire en base l'appariement issu de `CODES` est légitime ; l'appariement **par inférence**
+   ne l'est toujours pas.
+5. **Deux acquisitions sont livrées en double.** Les dossiers des `PatientID` 1351543410 et
+   1353703618 partagent le **même `StudyInstanceUID` et le même `SeriesInstanceUID`** : c'est
+   une seule image rattachée à **deux interventions** du même patient. Le corpus compte donc
+   148 acquisitions distinctes pour 150 dossiers, et ces deux paires ne sont **pas des
+   observations indépendantes** dans une statistique (`data/metadata_dicom.xlsx`, feuille
+   `anomalies`).
+6. **La jointure n'apporte pas d'annotations d'image.** Elle attache aussi deux colonnes de
+   texte libre — 3 textes d'anomalie et 22 commentaires sur 149 études. Ils décrivent
+   surtout l'après-opératoire (« hématome post-op », « AVC à H+4 »), alors que les images
+   sont pré-opératoires, et ne portent ni latéralité ni localisation. Ils ne peuvent donc pas
+   servir d'étiquettes. **Ils servent à autre chose** : quelques-uns nomment une anomalie qui
+   doit être visible (« Thrombose carot primitive, int et ext », « occlusion CE », « sténose
+   radique »). Faute de vérité terrain, ces cas offrent le seul **contrôle de plausibilité
+   nommé** dont on dispose (notebook 01 §4.5).
+
+---
+
+### Ce que nous avions mesuré, et pourquoi c'était insuffisant
+
+Le texte ci-dessous est notre version précédente de cette section. Il reste valable pour ce
+qu'il mesure : **on ne peut pas reconstituer la jointure par déduction**. Nous avions
+répondu juste à une question qu'il ne fallait pas poser, puisque la clé nous était fournie.
+
+Hypothèse testée : le scanner précédant l'intervention de quelques jours, `sexe identique` +
+`0 ≤ DI − StudyDate ≤ fenêtre` devait désigner une ligne unique.
+
+| fenêtre | candidat unique | ambigu | aucun |
+|---|---|---|---|
+| 7 j | **22,0 %** | 63,3 % | 14,7 % |
+| 14 j | 9,3 % | 84,0 % | 6,7 % |
+| 30 j | 6,7 % | 91,3 % | 2,0 % |
+| 60 j | 0,7 % | 98,0 % | 1,3 % |
+
+Élargir la fenêtre dégrade le résultat : signature d'une clé absente *du raisonnement*, pas
+d'un paramètre mal réglé. `ml/tools/match_clinical.py` conserve cette mesure ; il ne sert
+plus à apparier, mais à documenter pourquoi l'inférence ne remplace pas une clé.
+
+**La leçon que nous en tirons n'est pas statistique.** Nous avions listé les colonnes de
+l'Excel, et nous n'avons pas ouvert `CODES` — 24ᵉ sur 24, renseignée pour 150 lignes sur 651.
+Avant de démontrer qu'une donnée est absente, ouvrir chaque colonne.
+
+---
+
+## 8. Sélection des séries : TSA
+
+Le corpus contient 195 séries pour 150 études, dont **135 séries TSA** (Troncs
+Supra-Aortiques) — l'angioscanner carotidien. Les autres sont des topogrammes (`Scouts`)
+ou des acquisitions crâniennes (`CRANE`), inutiles ici.
+
+`SeriesDescription` est donc le critère de sélection (`is_tsa` dans le manifeste), et non
+la taille de la série ou son rang. Variantes rencontrées : `TSA`, `TSAO`, `TSA CD`,
+`ANGIO TSA`.
+
+**Un défaut de seeding trouvé au passage.** La colonne « femme/homme » est numérique
+(`1` ×463, `0` ×188) alors que `ExcelDataSeeder.ParseSex` ne reconnaissait que `"F"` et
+renvoyait `"M"` par défaut : **les 365 patients seedés étaient tous enregistrés comme
+masculins**. Corrigé en `0 = femme, 1 = homme`, lecture confirmée par **deux sources
+indépendantes** :
+
+| source | hommes | femmes |
+|---|---|---|
+| Excel, colonne G (651 lignes) | 463 — 71 % | 188 — 29 % |
+| En-têtes DICOM `PatientSex` (150 études) | 105 — **70 %** | 45 — **30 %** |
+
+Les deux ratios coïncident, et correspondent à la prédominance masculine connue de la
+chirurgie carotidienne. Un **re-seed est nécessaire** pour appliquer la correction aux
+365 lignes déjà en base (le seeder ne fait rien si des patients `CHU-` existent).
+
+---
+
+## 9. Le corpus ne contient aucune annotation
+
+**Constat, sur la totalité du corpus.** Les 150 `.cab` ont été ouverts et la classe SOP lue
+sur chacun des **138 008** fichiers DICOM (`ml/tools/audit_annotations.py`). Ce n'est pas un
+échantillon.
+
+| Classe SOP | Fichiers |
+|---|---|
+| CT Image | 137 941 |
+| Secondary Capture | 66 |
+| X-Ray Radiation Dose SR | 1 |
+| **Annotations ou mesures** | **0** |
+| **Classes hors nomenclature attendue** | **0** |
+
+**La recherche ne se limitait pas aux masques.** Un contourage n'est pas la seule forme de
+vérité terrain utile :
+
+| Famille recherchée | Ce qu'elle aurait apporté | Trouvé |
+|---|---|---|
+| RT Structure Set, Segmentation, Surface Segmentation | masques d'entraînement | 0 |
+| Presentation State (GSPS…) | mesures tracées, annotations graphiques | 0 |
+| Structured Report (Basic Text, Enhanced, Comprehensive) | **NASCET saisi par le radiologue** | 0 |
+| Registration, Fiducials | recalages, repères | 0 |
+
+Le second zéro compte autant que le premier : aucune classe SOP inattendue, donc pas de
+type d'objet auquel on n'aurait pas pensé.
+
+Les deux pistes qui paraissaient prometteuses n'en sont pas : les *Secondary Capture* sont
+des copies d'écran (`DERIVED/SECONDARY/SCREEN SAVE`) de rapports de dose et des
+post-traitements TeraRecon (`ComparisonAutoAtlasMatching`) — des images matricielles, pas
+des masques exploitables machine. L'unique objet *SR* est un **rapport de dose de
+rayonnement** : c'est le sens du suffixe `_CT_SR` dans le nom des dossiers, pas « rapport
+de mesures ».
+
+**Méthode.** Un premier comptage par recherche de sous-chaîne dans les octets d'en-tête
+donnait des résultats variables selon la fenêtre lue : une *Secondary Capture* référence
+l'UID de l'image CT source, donc elle était classée tantôt CT tantôt SC. Seule la lecture
+du vrai attribut `SOPClassUID` donne un décompte stable. **Le résultat « zéro annotation »
+est robuste aux deux méthodes** : les UID d'annotation n'apparaissent nulle part.
+
+**Conséquences.**
+
+- Le finetuning supervisé suppose de **produire** les labels. L'option la moins coûteuse
+  est de corriger des pseudo-labels TotalSegmentator (~10–15 min par cas au lieu de 30–60
+  min pour une annotation *ex nihilo*).
+- **Aucune évaluation quantitative n'est possible en l'état** : pas de masque pour un Dice,
+  pas de NASCET de référence pour comparer la mesure. L'absence de Structured Report ferme
+  la seule voie qui aurait permis de valider la mesure sans entraîner quoi que ce soit.
+- Si le CHU dispose de contourages ou de comptes rendus structurés dans son PACS, c'est la
+  demande à formuler — la table de correspondance, elle, n'est plus à demander : elle est
+  dans l'Excel (§7).
+
+Reproductible : [`ml/notebooks/01-exploration-corpus.ipynb`](../ml/notebooks/01-exploration-corpus.ipynb)
+section 2, et `ml/tools/audit_annotations.py`.
+
+## 10. Les pixels ne sont pas anonymisés — signalé le 22/08/2026
+
+**Constat.** Le corpus contient des captures d'écran de station GE (`SeriesDescription =
+"AW electronic film"`, classe SOP *Secondary Capture*, `BurnedInAnnotation = YES`). Leur
+**en-tête DICOM est correctement anonymisé** — `PatientName = CT_<id>`, `PatientBirthDate`
+effacée, `InstitutionName` effacé — mais le **texte gravé dans les pixels** porte :
+
+- un nom de patient en clair,
+- une date de naissance,
+- le sexe et l'âge,
+- le nom de l'établissement.
+
+L'anonymisation a traité les métadonnées et **laissé l'image intacte**. Aucune valeur n'est
+reproduite ici, ni dans aucun fichier du dépôt.
+
+**Pourquoi nous ne l'avions pas vu.** Notre `audit_annotations.py` ne lit que la **classe
+SOP**, et seulement les fichiers `.dcm`. Un texte gravé dans les pixels ne change pas la classe SOP :
+du point de vue de l'audit, une capture de station est indiscernable d'un rapport de dose.
+Le balayage `ml/tools/deep_scan.py` cherche désormais sept formes d'annotation, dont
+`BurnedInAnnotation`.
+
+**Conduite à tenir.**
+
+1. **Signaler à l'encadrant et au CHU.** Le corpus est réputé anonymisé ; il ne l'est pas
+   entièrement.
+2. **Ne pas rediffuser l'archive en l'état**, ni la partager avec un autre groupe.
+3. **Filtrer ces instances** partout où une image sort du corpus — affichage, export,
+   visionneuse. Deux critères d'en-tête suffisent : classe SOP *Secondary Capture*
+   **ou** `BurnedInAnnotation = YES`. Environ **0,6 %** des instances d'une étude.
+4. Vérifier qu'aucun dépôt de promotion précédente ne les a publiées — celui de 2021-2022
+   contient une série DICOM patient complète dans un dépôt **public**
+   (`methode-segmentation.md` §1).
+
+**Ce que ces captures contiennent par ailleurs.** Des **reformats curvilignes** annotés à la
+main par un radiologue (« carotide interne droite », « carotide interne gauche »). C'est un
+travail humain réel, mais **pas exploitable pour l'apprentissage** : du texte peint sur une
+image, sans masque ni coordonnées. La ligne centrale qui a servi à construire le reformat —
+la donnée qui nous manque le plus — n'a pas été enregistrée, seule sa projection l'a été.
+Reproductible : [`ml/notebooks/05-annotations-radiologue.ipynb`](../ml/notebooks/README.md).
+
+---
