@@ -152,8 +152,15 @@ public class ExcelDataSeeder(AppDbContext db, ILogger<ExcelDataSeeder> logger)
 
     private static string ParseSex(string raw)
     {
+        // La colonne « femme/homme » du dataset CHU est NUMÉRIQUE : 0 = femme, 1 = homme.
+        // Sens retenu d'après l'ordre de l'intitulé et le ratio observé (71 % de 1), qui
+        // correspond à la prédominance masculine de la chirurgie carotidienne.
+        // Sans ce cas, toute valeur non « F » retombait sur "M" et les 365 patients
+        // étaient enregistrés comme masculins.
         var s = raw.Trim().ToUpperInvariant();
-        return s is "F" or "FEMME" or "W" or "WOMAN" ? "F" : "M";
+        if (s is "0" or "F" or "FEMME" or "W" or "WOMAN") return "F";
+        if (s is "1" or "H" or "HOMME" or "M" or "MAN") return "M";
+        return "M";
     }
 }
 
