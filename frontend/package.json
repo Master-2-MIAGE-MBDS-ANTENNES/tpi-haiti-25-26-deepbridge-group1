@@ -9,6 +9,13 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@babel/runtime": "^8.0.0",
+    "@cornerstonejs/adapters": "^5.8.2",
+    "@cornerstonejs/core": "^5.8.2",
+    "@cornerstonejs/dicom-image-loader": "^5.8.2",
+    "@cornerstonejs/polymorphic-segmentation": "^5.8.2",
+    "@cornerstonejs/tools": "^5.8.2",
+    "dcmjs": "^0.52.0",
     "keycloak-js": "^26.2.4",
     "next": "14.2.35",
     "react": "^18",

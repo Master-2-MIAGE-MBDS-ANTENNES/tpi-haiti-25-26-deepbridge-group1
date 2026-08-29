@@ -4,24 +4,72 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
-import { api, type Patient, type AnalysisResponse, type ModelVariant } from "@/services/api";
+import {
+  api, apiUrl,
+  type Patient, type AnalysisResponse, type ModelVariant,
+  type Artifact, type DatasetSeries,
+} from "@/services/api";
+import { Card, Badge, ErrorState } from "@/components/ui";
 
-// ── Pipeline stages ───────────────────────────────────────────────────────────
+// ── Avancement ────────────────────────────────────────────────────────────────
+//
+// L'API ne rend qu'un `status`. Elle ne dit PAS quelle étape du worker tourne.
+// L'ancienne version simulait les cinq étapes sur des seuils en millisecondes
+// (1200/4000/6000/7500) calibrés sur le moteur de démonstration, qui répond en
+// 8 s : sur une vraie inférence, qui se compte en minutes, la barre affichait
+// « Rapport LLM » pendant que la segmentation démarrait. On n'affiche donc que
+// ce que le serveur rapporte réellement.
 
-const STAGES = [
-  { id: 1, label: "Initialisation",      desc: "Préparation du dossier patient" },
-  { id: 2, label: "Segmentation",        desc: "Modèle nnU-Net en cours…" },
-  { id: 3, label: "Mesure NASCET/ECST",  desc: "Calcul des diamètres carotidiens" },
-  { id: 4, label: "Analyse prédictive",  desc: "Modèle de risque clinique" },
-  { id: 5, label: "Rapport LLM",         desc: "Génération du compte-rendu" },
+const PHASES = [
+  { id: 1, label: "En file d'attente", desc: "Analyse enregistrée, worker non démarré" },
+  { id: 2, label: "Traitement",        desc: "Le worker travaille — étape non détaillée par l'API" },
+  { id: 3, label: "Terminée",          desc: "Résultats disponibles" },
 ];
 
-function getActiveStage(elapsedMs: number): number {
-  if (elapsedMs < 1200) return 1;
-  if (elapsedMs < 4000) return 2;
-  if (elapsedMs < 6000) return 3;
-  if (elapsedMs < 7500) return 4;
-  return 5;
+/** Étapes réellement exécutées par le worker. Purement descriptif : aucune n'est
+ *  observable individuellement depuis le frontend. */
+const WORKER_STEPS = [
+  "Repérage du cou et recadrage du volume",
+  "Segmentation des carotides",
+  "Mesure des diamètres, NASCET et ECST",
+  "Contrôle de recevabilité de la mesure",
+  "Rédaction du compte-rendu",
+];
+
+function phaseFromStatus(status: string | undefined): number {
+  switch ((status ?? "").toLowerCase()) {
+    case "completed": case "succeeded": case "done":     return 3;
+    case "processing": case "running": case "in_progress": return 2;
+    case "pending": case "queued": case "created":       return 1;
+    default:                                              return 1;
+  }
+}
+
+function formatElapsed(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+}
+
+// ── Avertissements ────────────────────────────────────────────────────────────
+//
+// La chaîne de mesure émet des réserves du type « Côté left : masque INTERROMPU… ».
+// Elles doivent apparaître AVEC le chiffre qu'elles invalident, pas dans un repli.
+
+function warningsForSide(warnings: string[] | undefined, side: "right" | "left"): string[] {
+  if (!warnings) return [];
+  const mots = side === "right" ? ["right", "droit"] : ["left", "gauche"];
+  return warnings.filter((w) => {
+    const m = /c[oô]t[ée]\s+(\w+)/i.exec(w);
+    return m ? mots.some((x) => m[1].toLowerCase().startsWith(x)) : false;
+  });
+}
+
+/** Réserves qui ne visent aucun côté en particulier. */
+function generalWarnings(warnings: string[] | undefined): string[] {
+  if (!warnings) return [];
+  return warnings.filter(
+    (w) => warningsForSide([w], "right").length === 0 && warningsForSide([w], "left").length === 0,
+  );
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -36,11 +84,30 @@ function formatDate(iso: string | null) {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function StenosisGauge({ label, percent, severity }: {
+function StenosisGauge({ label, percent, severity, reasons = [] }: {
   label: string;
-  percent: number;
+  /** `null` = le côté n'a PAS été mesuré. On l'affiche, on ne le fait pas disparaître. */
+  percent: number | null;
   severity: string;
+  reasons?: string[];
 }) {
+  // Un côté non mesuré doit se voir. L'ancienne version le retirait du DOM, ce qui
+  // le rendait indiscernable d'un côté sain — c'est l'erreur de lecture la plus
+  // coûteuse que cet écran puisse provoquer.
+  if (percent == null) {
+    return (
+      <div className="flex-1 bg-gray-50 rounded-xl p-4 border border-dashed border-gray-300">
+        <p className="text-xs text-gray-500 mb-1">{label}</p>
+        <div className="text-lg font-semibold text-gray-500 mb-1">Non mesurée</div>
+        <p className="text-xs text-amber-700 leading-snug">
+          {reasons.length > 0
+            ? reasons.join(" ")
+            : "La chaîne de mesure n'a pas produit de valeur pour ce côté. Ne pas interpréter comme une absence de sténose."}
+        </p>
+      </div>
+    );
+  }
+
   const isCritical = percent >= 70;
   const isMild = percent < 50;
   const color = isCritical ? "text-red-600" : isMild ? "text-emerald-600" : "text-amber-600";
@@ -60,7 +127,89 @@ function StenosisGauge({ label, percent, severity }: {
       <div className="flex justify-between text-[10px] text-gray-400 mt-1">
         <span>0%</span><span>50%</span><span>100%</span>
       </div>
+      {reasons.length > 0 && (
+        <p className="mt-3 pt-3 border-t border-amber-200 text-xs text-amber-800 leading-snug">
+          {reasons.join(" ")}
+        </p>
+      )}
     </div>
+  );
+}
+
+// ── Réserves ──────────────────────────────────────────────────────────────────
+
+function WarningsPanel({ warnings }: { warnings: string[] }) {
+  if (warnings.length === 0) return null;
+  return (
+    <div className="bg-amber-50 border border-amber-300 rounded-xl p-5">
+      <p className="text-sm font-semibold text-amber-900 mb-2">
+        {warnings.length === 1
+          ? "Réserve sur cette analyse"
+          : `${warnings.length} réserves sur cette analyse`}
+      </p>
+      <ul className="space-y-1.5">
+        {warnings.map((w, i) => (
+          <li key={i} className="text-sm text-amber-900 leading-relaxed flex gap-2">
+            <span aria-hidden className="shrink-0">•</span>
+            <span>{w}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ── Sorties de l'analyse ──────────────────────────────────────────────────────
+
+const KIND_LABEL: Record<string, string> = {
+  preview: "Aperçu", dicom_seg: "Segmentation DICOM", mask: "Masque",
+  profile: "Profil de diamètres", report: "Compte-rendu",
+};
+
+function humanBytes(n: number): string {
+  return n < 1024 * 1024 ? `${Math.round(n / 1024)} Ko` : `${(n / 1048576).toFixed(1)} Mo`;
+}
+
+function ArtifactsPanel({ artifacts, analysisId }: { artifacts: Artifact[]; analysisId: string }) {
+  const previews = artifacts.filter((a) => a.kind === "preview");
+  const report   = artifacts.find((a) => a.name === "report.html");
+  const autres   = artifacts.filter((a) => a.kind !== "preview" && a !== report);
+
+  return (
+    <Card title="Sorties de l'analyse">
+      {previews.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+          {previews.map((a) => (
+            <a key={a.name} href={apiUrl(a.url)} target="_blank" rel="noreferrer"
+               className="block rounded-lg border border-gray-200 overflow-hidden hover:border-sky-400 transition-colors">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={apiUrl(a.url)} alt={a.name} className="w-full h-36 object-cover bg-black" />
+              <p className="text-xs text-gray-500 px-2 py-1.5 truncate">{a.name}</p>
+            </a>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {report && (
+          <a href={apiUrl(report.url)} target="_blank" rel="noreferrer"
+             className="px-3 py-1.5 text-xs font-medium text-sky-700 border border-sky-200 rounded-lg hover:bg-sky-50 transition-colors">
+            Ouvrir le compte-rendu complet
+          </a>
+        )}
+        <Link href={`/viewer?analysis=${encodeURIComponent(analysisId)}`}
+              className="px-3 py-1.5 text-xs font-medium text-sky-700 border border-sky-200 rounded-lg hover:bg-sky-50 transition-colors">
+          Ouvrir dans le viewer
+        </Link>
+        {autres.map((a) => (
+          <a key={a.name} href={apiUrl(a.url)} target="_blank" rel="noreferrer"
+             className="px-3 py-1.5 text-xs text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
+            {KIND_LABEL[a.kind] ?? a.kind} · {a.name}{" "}
+            <span className="text-gray-400">({humanBytes(a.bytes)})</span>
+          </a>
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -87,17 +236,35 @@ function RecommendationCard({ recommendation, rationale }: {
 }
 
 // ── Séries DICOM disponibles ──────────────────────────────────────────────────
-// Les chemins sont ceux du corpus monté sous /data/dataset, identique dans le conteneur
-// API et dans le worker ML. Cette liste doit correspondre aux études réellement
-// extraites (cf. data/README.md) — à terme, un endpoint GET /dataset/series remplacera
-// cette constante.
+// LISTE DE REPLI. Elle n'est utilisée que si `GET /dataset/series` ne répond pas —
+// ce qui est le cas du backend .NET actuel. Les chemins sont ceux du corpus monté
+// sous /data/dataset, identique dans le conteneur API et dans le worker ML, et
+// doivent correspondre aux études réellement extraites (cf. data/README.md).
 
-const DICOM_SERIES = [
+const DICOM_SERIES: DatasetSeries[] = [
   {
-    id: "SF103E8_20210118",
-    label: "CHU Nice — SF103E8 (2021-01-18)",
-    path: "/data/dataset/scan/SF103E8_10.241.3.232_20210118173228207_CT_SR",
-    desc: "CT angioscanner carotidien",
+    id: "20121121_TSA",
+    label: "CHU Nice — TSA, examen du 21/11/2012",
+    path: "/data/dataset/scan/SF103E8_10.241.3.232_20210118173900817_CT/1.2.840.113619.2.55.3.2148147470.648.1353479279.648",
+    desc: "1230 coupes · angioscanner des troncs supra-aortiques",
+  },
+  {
+    id: "20120611_TSA",
+    label: "CHU Nice — TSA, examen du 11/06/2012",
+    path: "/data/dataset/scan/SF103E8_10.241.3.232_20210118174910223_CT/1.2.840.113619.2.55.3.2148147470.608.1339393128.209",
+    desc: "1355 coupes · angioscanner des troncs supra-aortiques",
+  },
+  {
+    id: "20140303_TSA",
+    label: "CHU Nice — TSA, examen du 03/03/2014",
+    path: "/data/dataset/scan/SF103E8_10.241.3.232_20210119102756152_CT/1.2.840.113619.2.55.3.2148147470.111.1393848216.861",
+    desc: "1059 coupes · angioscanner des troncs supra-aortiques",
+  },
+  {
+    id: "20170927_TSAO",
+    label: "CHU Nice — TSAO, examen du 27/09/2017",
+    path: "/data/dataset/scan/SF103E8_10.241.3.232_20210118173228207_CT_SR/1.2.840.113619.2.359.3.1695209168.411.1506489095.530",
+    desc: "558 coupes · angioscanner des troncs supra-aortiques",
   },
 ];
 
@@ -211,14 +378,46 @@ function AnalysisContent() {
   const [elapsed, setElapsed] = useState(0);
   const [selectedSerie, setSelectedSerie] = useState(DICOM_SERIES[0].path);
   const [selectedModel, setSelectedModel] = useState<ModelChoice>("base");
+  const [series, setSeries] = useState<DatasetSeries[]>(DICOM_SERIES);
+  const [seriesFromApi, setSeriesFromApi] = useState(false);
+  const [artifacts, setArtifacts] = useState<Record<string, Artifact[]>>({});
+  // Identifiant d'analyse -> modèle demandé. Voir `variantDemandee`.
+  const [demandes, setDemandes] = useState<Record<string, ModelVariant>>({});
 
-  // Vue simple = 1 analyse, vue comparée = 2. On identifie chaque colonne par
-  // model_variant, jamais par l'ordre du tableau: les deux POST partent presque
-  // simultanément et le polling se fait ensuite par identifiant.
-  const analysis = analyses.length === 1 ? analyses[0] : null;
-  const baseAnalysis = analyses.find((a) => a.model_variant === "base") ?? null;
-  const tunedAnalysis = analyses.find((a) => a.model_variant === "finetuned") ?? null;
+  // Le catalogue de séries est SONDÉ : s'il n'existe pas, on garde la liste de repli
+  // et l'écran se comporte exactement comme avant. Aucun message d'erreur — c'est
+  // l'état normal du backend actuel, pas une panne.
+  useEffect(() => {
+    let vivant = true;
+    api.getDatasetSeries()
+      .then((liste) => {
+        if (!vivant || liste.length === 0) return;
+        setSeries(liste);
+        setSeriesFromApi(true);
+        setSelectedSerie((actuel) =>
+          liste.some((s) => s.path === actuel) ? actuel : liste[0].path);
+      })
+      .catch(() => { /* route absente : la liste de repli reste en place */ });
+    return () => { vivant = false; };
+  }, []);
+
+  // Vue simple = 1 analyse, vue comparée = 2. Chaque colonne est identifiée par le
+  // modèle DEMANDÉ, retenu au lancement — et non par le `model_variant` que renvoie
+  // le serveur. Un moteur qui n'a pas les poids finetunés répercute « base » pour les
+  // deux analyses ; s'y fier ferait disparaître toute la comparaison sans un mot.
+  const variantDemandee = useCallback(
+    (a: AnalysisResponse): ModelVariant => demandes[a.id] ?? a.model_variant,
+    [demandes],
+  );
+  const baseAnalysis = analyses.find((a) => variantDemandee(a) === "base") ?? null;
+  const tunedAnalysis = analyses.find((a) => variantDemandee(a) === "finetuned") ?? null;
   const isComparison = analyses.length === 2;
+  // Deux analyses lancées mais impossibles à attribuer à une colonne : on retombe sur
+  // l'affichage simple, qui vaut mieux qu'un écran vide.
+  const indiscernable =
+    isComparison && !(baseAnalysis && tunedAnalysis) ? analyses[0] : null;
+  // Vue simple : une seule analyse, ou deux qu'on ne peut pas départager.
+  const analysis = (analyses.length === 1 ? analyses[0] : null) ?? indiscernable;
 
   const pollRef    = useRef<ReturnType<typeof setInterval> | null>(null);
   const timerRef   = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -239,6 +438,17 @@ function AnalysisContent() {
 
   useEffect(() => () => stopAll(), [stopAll]);
 
+  // Les sorties (aperçus, masques, compte-rendu) ne sont pas dans la réponse
+  // d'analyse : elles se demandent séparément, et la route peut ne pas exister.
+  const loadArtifacts = useCallback(async (done: AnalysisResponse[]) => {
+    const paires = await Promise.all(done.map(async (a) => {
+      if (a.artifacts?.length) return [a.id, a.artifacts] as const;
+      try { return [a.id, await api.getAnalysisArtifacts(a.id)] as const; }
+      catch { return [a.id, [] as Artifact[]] as const; }
+    }));
+    setArtifacts(Object.fromEntries(paires.filter(([, v]) => v.length > 0)));
+  }, []);
+
   const startPolling = useCallback((analysisIds: string[]) => {
     startedAt.current = Date.now();
 
@@ -246,11 +456,14 @@ function AnalysisContent() {
       setElapsed(Date.now() - startedAt.current);
     }, 200);
 
+    let echecs = 0;
+
     pollRef.current = setInterval(async () => {
       try {
         // Un seul intervalle interroge toutes les analyses en cours ; on ne s'arrête
         // que lorsque TOUTES sont terminées.
         const results = await Promise.all(analysisIds.map((id) => api.getAnalysis(id)));
+        echecs = 0;
         setAnalyses(results);
 
         const allSettled = results.every(
@@ -261,10 +474,25 @@ function AnalysisContent() {
           const anyFailed = results.some((a) => a.status === "failed");
           setPhase(anyFailed ? "error" : "done");
           if (anyFailed) setError("Analyse échouée. Veuillez réessayer.");
+          else void loadArtifacts(results);
         }
-      } catch { /* garde silencieuse */ }
+      } catch (e) {
+        // Une interrogation qui échoue peut être un hoquet réseau ; trois d'affilée
+        // sont une panne. L'ancienne version avalait tout et laissait l'écran tourner
+        // indéfiniment sans rien dire.
+        echecs += 1;
+        if (echecs >= 3) {
+          stopAll();
+          setPhase("error");
+          setError(
+            e instanceof Error
+              ? `Suivi de l'analyse interrompu : ${e.message}`
+              : "Suivi de l'analyse interrompu — l'API ne répond plus.",
+          );
+        }
+      }
     }, 2000);
-  }, [stopAll]);
+  }, [stopAll, loadArtifacts]);
 
   const handleLaunch = useCallback(async () => {
     if (!patientId || !selectedSerie) return;
@@ -272,6 +500,8 @@ function AnalysisContent() {
       setPhase("launching");
       setError(null);
       setElapsed(0);
+      setArtifacts({});
+      setDemandes({});
 
       // « Comparer » n'est pas une variante de modèle: c'est deux analyses sur la
       // même série, une par modèle.
@@ -281,6 +511,7 @@ function AnalysisContent() {
       const launched = await Promise.all(
         variants.map((v) => api.requestAnalysis(patientId, selectedSerie, v)),
       );
+      setDemandes(Object.fromEntries(launched.map((a, i) => [a.id, variants[i]])));
       setAnalyses(launched);
       setPhase("polling");
       startPolling(launched.map((a) => a.id));
@@ -296,7 +527,13 @@ function AnalysisContent() {
   // ── Render ────────────────────────────────────────────────────────────────
 
   const isRunning = phase === "launching" || phase === "polling";
-  const activeStage = phase === "polling" ? getActiveStage(elapsed) : phase === "done" ? 5 : 0;
+  // Avancement lu sur le `status` de l'analyse la moins avancée — en mode comparé,
+  // deux analyses tournent et l'écran doit refléter la plus lente.
+  const activePhase =
+    phase === "done" ? 3
+    : phase === "launching" ? 1
+    : analyses.length > 0 ? Math.min(...analyses.map((a) => phaseFromStatus(a.status)))
+    : 1;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -377,11 +614,12 @@ function AnalysisContent() {
           {/* Sélecteur de série DICOM — visible seulement à l'état idle */}
           {phase === "idle" && (
             <div className="border-t border-gray-100 pt-5">
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-2">
                 Série DICOM à analyser
+                {!seriesFromApi && <Badge tone="neutral">liste locale</Badge>}
               </p>
               <div className="space-y-2">
-                {DICOM_SERIES.map((serie) => (
+                {series.map((serie) => (
                   <label
                     key={serie.id}
                     className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
@@ -402,8 +640,10 @@ function AnalysisContent() {
                       <p className={`text-sm font-medium ${selectedSerie === serie.path ? "text-sky-700" : "text-gray-800"}`}>
                         {serie.label}
                       </p>
-                      <p className="text-xs text-gray-500 mt-0.5">{serie.desc}</p>
-                      <p className="text-xs font-mono text-gray-400 mt-0.5">{serie.path}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        {serie.desc ?? (serie.n_slices ? `${serie.n_slices} coupes` : null)}
+                      </p>
+                      <p className="text-xs font-mono text-gray-400 mt-0.5 break-all">{serie.path}</p>
                     </div>
                   </label>
                 ))}
@@ -460,29 +700,27 @@ function AnalysisContent() {
           )}
         </div>
 
-        {/* ── Pipeline visuel ── */}
+        {/* ── Avancement ── */}
         {(isRunning || phase === "done") && (
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-6">
-              Pipeline d&apos;analyse
+              Avancement
             </p>
 
-            {/* Étapes */}
             <div className="relative">
-              {/* Ligne de connexion */}
-              <div className="absolute top-5 left-5 right-5 h-0.5 bg-gray-200 z-0" />
+              <div className="absolute top-5 left-[16.66%] right-[16.66%] h-0.5 bg-gray-200 z-0" />
               <div
-                className="absolute top-5 left-5 h-0.5 bg-sky-500 z-0 transition-all duration-500"
-                style={{ width: `calc(${Math.min((activeStage - 1) / (STAGES.length - 1), 1) * 100}% - 0px)` }}
+                className="absolute top-5 left-[16.66%] h-0.5 bg-sky-500 z-0 transition-all duration-500"
+                style={{ width: `calc(${((activePhase - 1) / (PHASES.length - 1)) * 66.66}%)` }}
               />
 
               <div className="relative z-10 flex justify-between">
-                {STAGES.map((stage) => {
-                  const isDone   = phase === "done" || stage.id < activeStage;
-                  const isActive = stage.id === activeStage && phase === "polling";
+                {PHASES.map((p) => {
+                  const isDone   = p.id < activePhase || phase === "done";
+                  const isActive = p.id === activePhase && phase !== "done";
 
                   return (
-                    <div key={stage.id} className="flex flex-col items-center gap-2" style={{ width: "18%" }}>
+                    <div key={p.id} className="flex flex-col items-center gap-2" style={{ width: "33%" }}>
                       <div className={`w-10 h-10 rounded-full flex items-center justify-center border-2 transition-all duration-300 ${
                         isDone
                           ? "bg-sky-500 border-sky-500 text-white"
@@ -497,16 +735,16 @@ function AnalysisContent() {
                         ) : isActive ? (
                           <span className="w-3 h-3 rounded-full bg-sky-500 animate-pulse" />
                         ) : (
-                          <span className="text-xs font-bold">{stage.id}</span>
+                          <span className="text-xs font-bold">{p.id}</span>
                         )}
                       </div>
                       <p className={`text-xs font-medium text-center leading-tight ${
                         isDone ? "text-sky-600" : isActive ? "text-sky-500" : "text-gray-400"
                       }`}>
-                        {stage.label}
+                        {p.label}
                       </p>
                       {isActive && (
-                        <p className="text-[10px] text-gray-400 text-center leading-tight">{stage.desc}</p>
+                        <p className="text-[10px] text-gray-400 text-center leading-tight">{p.desc}</p>
                       )}
                     </div>
                   );
@@ -514,14 +752,21 @@ function AnalysisContent() {
               </div>
             </div>
 
-            {/* Timer */}
-            {phase === "polling" && (
-              <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400">
+            {/* Barre indéterminée : la durée d'une inférence n'est pas connue à
+                l'avance, une progression en pourcentage serait inventée. */}
+            {isRunning && (
+              <div className="mt-6 h-1 bg-gray-100 rounded-full overflow-hidden">
+                <div className="h-full w-1/3 bg-sky-400 rounded-full animate-[pulse_1.5s_ease-in-out_infinite]" />
+              </div>
+            )}
+
+            {isRunning && (
+              <div className="mt-4 flex items-center justify-between text-xs text-gray-400">
                 <span className="flex items-center gap-1.5">
                   <span className="w-2 h-2 bg-sky-400 rounded-full animate-pulse" />
-                  Analyse en cours…
+                  Analyse en cours — le serveur ne détaille pas l&apos;étape courante
                 </span>
-                <span className="font-mono">{(elapsed / 1000).toFixed(1)}s</span>
+                <span className="font-mono">{formatElapsed(elapsed)}</span>
               </div>
             )}
 
@@ -530,25 +775,43 @@ function AnalysisContent() {
                 Terminée le {formatDate(analysis.completed_at)}
               </div>
             )}
+
+            <details className="mt-4 pt-4 border-t border-gray-100">
+              <summary className="text-xs text-gray-400 cursor-pointer hover:text-gray-600">
+                Étapes exécutées par le worker
+              </summary>
+              <ol className="mt-2 space-y-1 text-xs text-gray-500 list-decimal list-inside">
+                {WORKER_STEPS.map((e) => <li key={e}>{e}</li>)}
+              </ol>
+            </details>
           </div>
         )}
 
         {/* ── Erreur ── */}
         {phase === "error" && error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
-            <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-            </svg>
-            <div>
-              <p className="text-sm font-medium text-red-700">{error}</p>
-              <button
-                onClick={() => { setPhase("idle"); setError(null); setAnalyses([]); }}
-                className="text-xs text-red-600 hover:text-red-800 underline mt-1"
-              >
-                Réessayer
-              </button>
-            </div>
-          </div>
+          <ErrorState
+            message={error}
+            onRetry={() => { setPhase("idle"); setError(null); setAnalyses([]); setArtifacts({}); setDemandes({}); }}
+          />
+        )}
+
+        {/* Deux analyses lancées mais deux colonnes impossibles à distinguer : le dire,
+            plutôt que de n'afficher aucun résultat. */}
+        {phase === "done" && isComparison && !(baseAnalysis && tunedAnalysis) && (
+          <Card title="Comparaison des modèles — NASCET">
+            <p className="text-sm text-gray-600 leading-relaxed">
+              Les deux analyses ont abouti, mais elles ne peuvent pas être attribuées à
+              une colonne :{" "}
+              {analyses[0]?.id === analyses[1]?.id
+                ? <>le serveur leur a donné le <strong>même identifiant</strong>{" "}
+                  (<span className="font-mono">{analyses[0]?.id}</span>) — c&apos;est le cas
+                  du serveur de fixtures, qui ne possède qu&apos;un seul lot.</>
+                : <>le serveur renvoie le même modèle pour les deux
+                  (<span className="font-mono">{analyses.map((a) => a.model_variant).join(", ")}</span>).</>}
+              {" "}Aucun écart n&apos;est calculable ; les mesures de l&apos;analyse restent
+              affichées ci-dessous.
+            </p>
+          </Card>
         )}
 
         {/* ── Résultats comparés (base vs finetuné) ── */}
@@ -558,11 +821,19 @@ function AnalysisContent() {
               Comparaison des modèles — NASCET
             </p>
 
+            <WarningsPanel
+              warnings={[
+                ...generalWarnings(baseAnalysis.warnings).map((w) => `Modèle de base — ${w}`),
+                ...generalWarnings(tunedAnalysis.warnings).map((w) => `Modèle finetuné — ${w}`),
+              ]}
+            />
+
             {(["right", "left"] as const).map((side) => {
               const b = side === "right" ? baseAnalysis.right_carotid : baseAnalysis.left_carotid;
               const t = side === "right" ? tunedAnalysis.right_carotid : tunedAnalysis.left_carotid;
-              if (!b || !t) return null;
-              const delta = t.nascet_percent - b.nascet_percent;
+              // Un côté que l'un des deux modèles n'a pas mesuré est une information
+              // sur le modèle : elle reste affichée, l'écart n'est simplement pas calculable.
+              const delta = b && t ? t.nascet_percent - b.nascet_percent : null;
 
               return (
                 <div key={side}>
@@ -570,25 +841,51 @@ function AnalysisContent() {
                     Carotide {side === "right" ? "droite" : "gauche"}
                   </p>
                   <div className="flex gap-4 items-start">
-                    <StenosisGauge label="Base" percent={b.nascet_percent} severity={b.severity} />
-                    <StenosisGauge label="Finetuné" percent={t.nascet_percent} severity={t.severity} />
+                    <StenosisGauge
+                      label="Base"
+                      percent={b?.nascet_percent ?? null}
+                      severity={b?.severity ?? ""}
+                      reasons={warningsForSide(baseAnalysis.warnings, side)}
+                    />
+                    <StenosisGauge
+                      label="Finetuné"
+                      percent={t?.nascet_percent ?? null}
+                      severity={t?.severity ?? ""}
+                      reasons={warningsForSide(tunedAnalysis.warnings, side)}
+                    />
                   </div>
-                  <p className="text-xs text-gray-500 mt-2">
-                    Écart finetuné − base :{" "}
-                    <span className={`font-mono font-semibold ${
-                      delta > 0 ? "text-red-600" : delta < 0 ? "text-emerald-600" : "text-gray-500"
-                    }`}>
-                      {delta > 0 ? "+" : ""}{delta} pts
-                    </span>
-                    {b.severity !== t.severity && (
-                      <span className="ml-2 text-amber-700">
-                        · gradation différente ({b.severity} → {t.severity})
+                  {delta == null ? (
+                    <p className="text-xs text-amber-700 mt-2">
+                      Écart non calculable : {b ? "le modèle finetuné" : "le modèle de base"} n&apos;a
+                      pas mesuré ce côté.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-gray-500 mt-2">
+                      Écart finetuné − base :{" "}
+                      <span className={`font-mono font-semibold ${
+                        delta > 0 ? "text-red-600" : delta < 0 ? "text-emerald-600" : "text-gray-500"
+                      }`}>
+                        {delta > 0 ? "+" : ""}{delta} pts
                       </span>
-                    )}
-                  </p>
+                      {b && t && b.severity !== t.severity && (
+                        <span className="ml-2 text-amber-700">
+                          · gradation différente ({b.severity} → {t.severity})
+                        </span>
+                      )}
+                    </p>
+                  )}
                 </div>
               );
             })}
+
+            {tunedAnalysis.model_variant !== "finetuned" && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                La colonne « Finetuné » a été servie par le modèle{" "}
+                <span className="font-mono">{tunedAnalysis.model_variant}</span> : les poids
+                finetunés n&apos;existent pas encore. L&apos;écart affiché ci-dessus est donc
+                celui de deux exécutions du MÊME modèle, pas une comparaison.
+              </p>
+            )}
 
             <p className="text-xs text-gray-400 border-t border-gray-100 pt-4">
               Les deux analyses portent sur la même série DICOM. Résultats simulés tant que
@@ -598,7 +895,7 @@ function AnalysisContent() {
 
             <div className="flex gap-3">
               <button
-                onClick={() => { setPhase("idle"); setAnalyses([]); setElapsed(0); }}
+                onClick={() => { setPhase("idle"); setAnalyses([]); setElapsed(0); setArtifacts({}); setDemandes({}); }}
                 className="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
               >
                 Nouvelle analyse
@@ -615,41 +912,43 @@ function AnalysisContent() {
           </div>
         )}
 
-        {/* ── Résultats (analyse simple) ── */}
+        {/* ── Résultats (analyse simple, ou comparaison non départageable) ── */}
         {phase === "done" && analysis && (
           <div className="space-y-5">
 
-            {/* Jauges de sténose */}
-            {(analysis.right_carotid || analysis.left_carotid) && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">
-                  Mesures de sténose (NASCET)
-                </p>
-                <div className="flex gap-4">
-                  {analysis.right_carotid && (
-                    <StenosisGauge
-                      label="Carotide droite"
-                      percent={analysis.right_carotid.nascet_percent}
-                      severity={analysis.right_carotid.severity}
-                    />
-                  )}
-                  {analysis.left_carotid && (
-                    <StenosisGauge
-                      label="Carotide gauche"
-                      percent={analysis.left_carotid.nascet_percent}
-                      severity={analysis.left_carotid.severity}
-                    />
-                  )}
-                </div>
+            {/* Réserves — au-dessus des chiffres qu'elles invalident, jamais repliées */}
+            <WarningsPanel warnings={generalWarnings(analysis.warnings)} />
+
+            {/* Jauges de sténose — les DEUX côtés sont rendus, mesurés ou non */}
+            <Card title="Mesures de sténose (NASCET)">
+              <div className="flex flex-col sm:flex-row gap-4">
+                <StenosisGauge
+                  label="Carotide droite"
+                  percent={analysis.right_carotid?.nascet_percent ?? null}
+                  severity={analysis.right_carotid?.severity ?? ""}
+                  reasons={warningsForSide(analysis.warnings, "right")}
+                />
+                <StenosisGauge
+                  label="Carotide gauche"
+                  percent={analysis.left_carotid?.nascet_percent ?? null}
+                  severity={analysis.left_carotid?.severity ?? ""}
+                  reasons={warningsForSide(analysis.warnings, "left")}
+                />
               </div>
-            )}
+              {analysis.right_carotid && analysis.left_carotid && (
+                <p className="text-xs text-gray-400 mt-4">
+                  ECST : droite {analysis.right_carotid.ecst_percent} % · gauche{" "}
+                  {analysis.left_carotid.ecst_percent} %
+                </p>
+              )}
+            </Card>
 
             {/* Probabilités */}
             {analysis.success_probability != null && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">
-                  Indicateurs pronostiques
-                </p>
+              <Card
+                title="Indicateurs pronostiques"
+                action={<Badge tone="warn">valeurs de démonstration</Badge>}
+              >
                 <div className="grid grid-cols-2 gap-4">
                   <div className="text-center p-4 bg-emerald-50 rounded-lg border border-emerald-200">
                     <p className="text-3xl font-bold text-emerald-700">
@@ -672,7 +971,16 @@ function AnalysisContent() {
                     }`}>Risque de complication</p>
                   </div>
                 </div>
-              </div>
+                {/* Aucun modèle de risque n'est entraîné : ces deux nombres sont
+                    produits en dur par le worker. Les afficher sans le dire
+                    reviendrait à présenter un remplissage comme une prédiction. */}
+                <p className="text-xs text-gray-500 mt-4 leading-relaxed">
+                  Aucun modèle de risque clinique n&apos;est entraîné à ce stade. Ces deux
+                  valeurs sont fixes et servent à valider la chaîne d&apos;affichage —
+                  elles n&apos;ont aucune portée clinique et ne doivent pas être reportées
+                  dans un dossier.
+                </p>
+              </Card>
             )}
 
             {/* Recommandation */}
@@ -686,6 +994,11 @@ function AnalysisContent() {
                   rationale={analysis.recommendation_rationale}
                 />
               </div>
+            )}
+
+            {/* Sorties produites par l'analyse */}
+            {artifacts[analysis.id]?.length > 0 && (
+              <ArtifactsPanel artifacts={artifacts[analysis.id]} analysisId={analysis.id} />
             )}
 
             {/* Rapport LLM */}
@@ -703,7 +1016,7 @@ function AnalysisContent() {
             {/* Actions */}
             <div className="flex gap-3 pt-2">
               <button
-                onClick={() => { setPhase("idle"); setAnalyses([]); setElapsed(0); }}
+                onClick={() => { setPhase("idle"); setAnalyses([]); setElapsed(0); setArtifacts({}); setDemandes({}); }}
                 className="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
               >
                 Nouvelle analyse

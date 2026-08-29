@@ -73,9 +73,15 @@ export function KeycloakProvider({ children }: { children: React.ReactNode }) {
   // Refresh proactif du token toutes les 60s
   useEffect(() => {
     const iv = setInterval(() => {
-      kcRef.current?.updateToken(60)
-        .then((refreshed) => { if (refreshed) setToken(kcRef.current?.token ?? null); })
-        .catch(() => kcRef.current?.logout());
+      const kc = kcRef.current;
+      // Sans session authentifiée, `updateToken` échoue systématiquement et
+      // l'ancien code déclenchait alors `logout()`, qui redirige. Contre un Keycloak
+      // injoignable — le mode de développement décrit dans docs/comptes-de-test.md —
+      // l'application se déconnectait donc toute seule toutes les 60 secondes.
+      if (!kc?.authenticated) return;
+      kc.updateToken(60)
+        .then((refreshed) => { if (refreshed) setToken(kc.token ?? null); })
+        .catch(() => kc.logout());
     }, 60_000);
     return () => clearInterval(iv);
   }, []);

@@ -38,6 +38,52 @@ export interface StenosisResult {
 
 export type ModelVariant = "base" | "finetuned";
 
+/** Fichier produit par une analyse (masque, aperçu, rapport…).
+ *  `url` est relative à l'API : la passer par `apiUrl()` avant de la donner
+ *  à un `<img>` ou à cornerstone. */
+export interface Artifact {
+  name: string;
+  kind: "dicom_seg" | "mask" | "preview" | "profile" | "report" | string;
+  bytes: number;
+  url: string;
+}
+
+/** Une coupe d'une série, telle que l'index la décrit. */
+export interface SliceEntry {
+  name: string;
+  sop_instance_uid: string | null;
+  instance_number: number;
+  /** ImagePositionPatient[2] — la position réelle, seule base de tri fiable. */
+  z: number | null;
+}
+
+/** Index des coupes d'une série.
+ *
+ *  Le navigateur ne peut déduire NI l'ordre d'empilement (les fichiers sont nommés
+ *  `<préfixe>.<n>.dcm`, dont le tri lexicographique donne `.1, .10, .100`) NI le
+ *  SeriesInstanceUID (le nom du répertoire n'est pas le UID). D'où cet index. */
+export interface SeriesIndex {
+  series_instance_uid: string | null;
+  files_url: string;
+  sorted_by: "z" | "instance_number";
+  slices: SliceEntry[];
+}
+
+/** Série DICOM proposée à l'analyse. Renvoyée par `GET /dataset/series`
+ *  quand la route existe ; sinon le frontend retombe sur sa liste locale. */
+export interface DatasetSeries {
+  id: string;
+  label: string;
+  /** SeriesInstanceUID réel — le nom du répertoire de série en porte un autre. */
+  series_instance_uid?: string | null;
+  /** Chemin monté côté worker ML — c'est lui qu'attend `requestAnalysis`. */
+  path: string;
+  /** Préfixe d'URL des coupes, quand la source sait les servir. */
+  files_url?: string;
+  n_slices?: number;
+  desc?: string;
+}
+
 export interface AnalysisResponse {
   id: string;
   patient_id: string;
@@ -52,6 +98,14 @@ export interface AnalysisResponse {
   llm_report: string;
   created_at: string;
   completed_at: string | null;
+  // Série sur laquelle l'analyse a porté, par son SeriesInstanceUID. OPTIONNEL,
+  // comme les deux champs suivants : le backend .NET ne le renvoie pas encore.
+  source_series_uid?: string | null;
+  // Réserves émises par la chaîne de mesure. OPTIONNEL: le backend .NET actuel
+  // ne les renvoie pas encore, le worker ML et le serveur de fixtures oui.
+  warnings?: string[];
+  // Fichiers produits par l'analyse. Même réserve d'optionalité.
+  artifacts?: Artifact[];
   // Dossier chirurgical (données CHU Nice)
   intervention_date: string | null;
   surgical_technique: number | null;
@@ -70,6 +124,11 @@ export interface AnalysisResponse {
   hematoma: boolean | null;
   procedure_codes: string | null;
   surgery_comments: string | null;
+}
+
+/** Rend absolue une URL relative renvoyée par l'API (`artifact.url`, `files_url`). */
+export function apiUrl(path: string): string {
+  return path.startsWith("http") ? path : `${API_BASE}${path}`;
 }
 
 // ── Token (Keycloak JWT) ─────────────────────────────────────
@@ -145,12 +204,14 @@ export const api = {
     return fetchAPI(`/patients/${id}`, { method: "DELETE" });
   },
 
-  // DICOM upload — multipart
+  // DICOM upload — multipart. La route est celle qu'expose réellement le backend
+  // (`POST /patients/{id}/dicom/upload`) ; l'ancienne, `/images/upload/{id}`, n'a
+  // jamais existé côté serveur. DicomUploadModal appelle déjà la bonne.
   uploadDicom(patientId: string, file: File): Promise<{ path: string }> {
     const form = new FormData();
     form.append("file", file);
     const token = getToken();
-    return fetch(`${API_BASE}/images/upload/${patientId}`, {
+    return fetch(`${API_BASE}/patients/${patientId}/dicom/upload`, {
       method: "POST",
       body: form,
       headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -179,6 +240,33 @@ export const api = {
 
   getAnalysis(id: string): Promise<AnalysisResponse> {
     return fetchAPI<AnalysisResponse>(`/analysis/${id}`);
+  },
+
+  // Corpus et sorties d'analyse
+  //
+  // Ces deux routes n'existent pas encore sur le backend .NET : elles sont servies
+  // par `ml/tools/fixture_server.py` et décrites dans docs/flux-analyse.md. Les
+  // appelants doivent traiter le rejet comme « indisponible », jamais comme une
+  // erreur bloquante — c'est ce qui permet à l'application de tourner à l'identique
+  // contre le backend actuel.
+  getDatasetSeries(): Promise<DatasetSeries[]> {
+    return fetchAPI<DatasetSeries[]>("/dataset/series");
+  },
+
+  /** Coupes d'une série, dans l'ordre d'empilement. */
+  getSeriesIndex(seriesId: string): Promise<SeriesIndex> {
+    return fetchAPI<SeriesIndex>(`/dataset/series/${encodeURIComponent(seriesId)}/files`);
+  },
+
+  /** Disponibilité de la segmentation interactive (MedSAM2), relayée depuis le
+   *  worker ML. `reason` porte le motif exact quand elle ne l'est pas — c'est lui
+   *  que l'écran affiche, plutôt qu'un « indisponible » sans explication. */
+  getSegmentStatus(): Promise<{ available: boolean; reason: string; model?: string }> {
+    return fetchAPI<{ available: boolean; reason: string; model?: string }>("/segment/status");
+  },
+
+  getAnalysisArtifacts(analysisId: string): Promise<Artifact[]> {
+    return fetchAPI<Artifact[]>(`/analysis/${analysisId}/outputs`);
   },
 
   // Health
