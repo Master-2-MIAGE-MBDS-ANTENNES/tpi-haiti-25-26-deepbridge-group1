@@ -1,0 +1,102 @@
+// Primitives partagées par l'écran d'analyse et le viewer.
+//
+// Elles ne font qu'extraire des motifs déjà présents dans l'application
+// (cartes blanches arrondies de `analysis/page.tsx`, bandeau d'erreur et état
+// vide de `patients/page.tsx`) : aucune charte nouvelle n'est introduite.
+
+import type { ReactNode } from "react";
+
+/** Carte de section. `title` est rendu dans le libellé de section déjà utilisé partout. */
+export function Card({
+  title,
+  action,
+  children,
+  className = "",
+}: {
+  title?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`bg-white rounded-xl border border-gray-200 shadow-sm p-6 ${className}`}>
+      {(title || action) && (
+        <div className="flex items-start justify-between gap-4 mb-4">
+          {title && (
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{title}</p>
+          )}
+          {action}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+const TONES = {
+  neutral: "bg-gray-100 text-gray-600",
+  info:    "bg-sky-100 text-sky-700",
+  warn:    "bg-amber-100 text-amber-700",
+  danger:  "bg-red-100 text-red-700",
+  ok:      "bg-emerald-100 text-emerald-700",
+} as const;
+
+export type Tone = keyof typeof TONES;
+
+export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
+  return (
+    <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${TONES[tone]}`}>
+      {children}
+    </span>
+  );
+}
+
+export function Spinner({ className = "w-4 h-4 border-sky-500" }: { className?: string }) {
+  return <span className={`inline-block border-2 border-t-transparent rounded-full animate-spin ${className}`} />;
+}
+
+/** Absence de données — dit ce qui manque et, si possible, comment l'obtenir. */
+export function EmptyState({
+  title,
+  hint,
+  action,
+}: {
+  title: string;
+  hint?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="text-center py-10 px-4">
+      <p className="font-medium text-gray-500">{title}</p>
+      {hint && <p className="text-sm text-gray-400 mt-1.5 max-w-md mx-auto">{hint}</p>}
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+/** Erreur récupérable : le message, et le moyen de réessayer. */
+export function ErrorState({
+  message,
+  onRetry,
+  retryLabel = "Réessayer",
+}: {
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+}) {
+  return (
+    <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
+      <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+      </svg>
+      <div>
+        <p className="text-sm font-medium text-red-700">{message}</p>
+        {onRetry && (
+          <button onClick={onRetry} className="text-xs text-red-600 hover:text-red-800 underline mt-1">
+            {retryLabel}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

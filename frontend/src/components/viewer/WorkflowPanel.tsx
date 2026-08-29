@@ -1,0 +1,250 @@
+"use client";
+
+// Le parcours annoncé par le projet : modèle spécialisé → MedSAM2 → correction et
+// validation par le médecin. Chaque étape porte son état RÉEL. Une étape qu'aucun
+// service n'expose est affichée comme indisponible, pas comme un bouton inerte.
+
+import { useEffect, useState } from "react";
+import { utilities as csUtilities } from "@cornerstonejs/core";
+import { api } from "@/services/api";
+import type { AnalysisResponse, DatasetSeries } from "@/services/api";
+import type { PrimaryTool, OutilMpr } from "@/lib/cornerstone/init";
+
+type EtatEtape = "fait" | "reserve" | "indisponible" | "manuel";
+
+const PASTILLE: Record<EtatEtape, string> = {
+  fait:         "bg-emerald-500",
+  reserve:      "bg-amber-500",
+  indisponible: "bg-slate-600",
+  manuel:       "bg-sky-500",
+};
+
+export function WorkflowPanel({
+  analyse, outil, onOutil, segmentationChargee, mpr, outilMpr, onOutilMpr,
+  patientId, serieAffichee, lancement, onLancer,
+}: {
+  analyse: AnalysisResponse | null;
+  outil: PrimaryTool;
+  onOutil: (o: PrimaryTool) => void;
+  segmentationChargee: boolean;
+  /** Dossier auquel rattacher une analyse lancée d'ici. `null` = pas de dossier. */
+  patientId: string | null;
+  serieAffichee: DatasetSeries | null;
+  lancement:
+    | { phase: "repos" }
+    | { phase: "envoi" }
+    | { phase: "suivi"; secondes: number }
+    | { phase: "erreur"; message: string };
+  onLancer: () => void;
+  /** En MPR le bouton gauche pilote le curseur en croix ou la croissance de région ;
+   *  le pinceau, lui, travaille sur la pile et reste en vue axiale. */
+  mpr: boolean;
+  outilMpr: OutilMpr;
+  onOutilMpr: (o: OutilMpr) => void;
+}) {
+  const aDesReserves = (analyse?.warnings?.length ?? 0) > 0;
+
+  const etat1: EtatEtape = !analyse ? "indisponible" : aDesReserves ? "reserve" : "fait";
+  // Le serveur de fixtures ne possède qu'un seul lot : une analyse lancée depuis une
+  // autre série renvoie quand même celui-là. Le dire, plutôt que de laisser croire
+  // que le masque affiché correspond à l'image affichée.
+  const desaccordSerie = Boolean(
+    analyse?.source_series_uid
+    && serieAffichee?.series_instance_uid
+    && analyse.source_series_uid !== serieAffichee.series_instance_uid,
+  );
+  // Deux outils, deux modes : le pinceau écrit dans le masque de la PILE et vit en
+  // vue axiale ; la croissance de région travaille sur le VOLUME et n'existe donc
+  // qu'en MPR. Aucun des deux ne peut rien sans masque chargé.
+  // Sonde au chargement : un bouton qui échoue à tous les coups ne vaut pas mieux
+  // qu'aucun bouton. On affiche l'état réel, motif compris.
+  const [medsam, setMedsam] = useState<{ available: boolean; reason: string }>({
+    available: false, reason: "Vérification du service…",
+  });
+  useEffect(() => {
+    let vivant = true;
+    api.getSegmentStatus()
+      .then((r) => { if (vivant) setMedsam(r); })
+      .catch(() => {
+        if (vivant) setMedsam({ available: false, reason: "Service de segmentation interactive injoignable." });
+      });
+    return () => { vivant = false; };
+  }, []);
+
+  const retoucheManuelle = segmentationChargee && !mpr;
+  const croissancePossible = segmentationChargee && mpr;
+  const etat3: EtatEtape = (retoucheManuelle || croissancePossible) ? "manuel" : "indisponible";
+
+  return (
+    <section className="p-4 space-y-4">
+      <h2 className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+        Parcours
+      </h2>
+
+      {/* ① Modèle spécialisé */}
+      <Etape n={1} titre="Modèle spécialisé" etat={etat1}>
+        {analyse ? (
+          <>
+            <p>
+              Modèle utilisé :{" "}
+              <span className="font-mono text-slate-300">{analyse.model_variant}</span>
+            </p>
+            {aDesReserves && (
+              <ul className="mt-1.5 space-y-1">
+                {analyse.warnings?.map((w, i) => (
+                  <li key={i} className="text-amber-500/90 leading-snug">{w}</li>
+                ))}
+              </ul>
+            )}
+            {desaccordSerie && (
+              <p className="mt-2 text-amber-500/90 leading-snug">
+                L&apos;analyse porte sur une <strong>autre série</strong> que celle
+                affichée — c&apos;est le cas du serveur de fixtures, qui ne possède
+                qu&apos;un seul lot.
+              </p>
+            )}
+          </>
+        ) : (
+          <p>Aucune analyse liée à cette vue.</p>
+        )}
+
+        {/* Lancer l'analyse sans quitter le viewer. */}
+        {lancement.phase === "suivi" || lancement.phase === "envoi" ? (
+          <p className="mt-2 flex items-center gap-2 text-slate-400">
+            <span className="w-3 h-3 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
+            {lancement.phase === "envoi"
+              ? "Envoi de la demande…"
+              : `Analyse en cours — ${lancement.secondes} s`}
+          </p>
+        ) : (
+          <>
+            <button
+              onClick={onLancer}
+              disabled={!patientId || !serieAffichee}
+              title={patientId ? undefined : "Ouvrir le viewer depuis un dossier patient"}
+              className="mt-2 w-full px-3 py-1.5 text-[11px] font-medium rounded-md bg-sky-600 text-white hover:enabled:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              {analyse ? "Relancer sur la série affichée" : "Analyser cette série"}
+            </button>
+            {!patientId && (
+              <p className="mt-1.5 text-slate-500 leading-snug">
+                Aucun dossier patient : une analyse doit s&apos;y rattacher. Ouvrir le
+                viewer depuis un dossier, ou ajouter <code>?patient=…</code> à l&apos;URL.
+              </p>
+            )}
+            {lancement.phase === "erreur" && (
+              <p className="mt-1.5 text-red-400 leading-snug">{lancement.message}</p>
+            )}
+          </>
+        )}
+      </Etape>
+
+      {/* ② MedSAM2 */}
+      <Etape n={2} titre="MedSAM2" etat={medsam.available ? "manuel" : "indisponible"}>
+        <p className="leading-relaxed">
+          Reprise du masque par un modèle interactif, guidé par des points ou une boîte
+          tracés sur la coupe. Le worker expose <code>POST /segment/prompt</code> ;
+          l&apos;image y passe par référence et le masque rendu ne concerne qu&apos;une
+          coupe, SAM et ses dérivés travaillant coupe par coupe.
+        </p>
+        <p className={`mt-1.5 leading-snug ${medsam.available ? "text-emerald-400" : "text-slate-500"}`}>
+          {/* Le motif vient du worker : « poids absents », « torch non installé »,
+              « injoignable »… Un « indisponible » nu enverrait chercher. */}
+          {medsam.reason}
+        </p>
+      </Etape>
+
+      {/* ③ Correction et validation */}
+      <Etape n={3} titre="Correction et validation" etat={etat3}>
+        <p className="leading-relaxed mb-2">
+          Retoucher le masque sur la coupe affichée. La correction vit dans cette
+          session du navigateur : aucune route ne permet encore de la renvoyer au
+          serveur.
+        </p>
+
+        {/* Aide à la correction : croissance de région, en MPR. */}
+        <p className="text-slate-500 mb-1">Assistée — vue MPR</p>
+        <button
+          onClick={() => onOutilMpr(outilMpr === "region" ? "croix" : "region")}
+          disabled={!croissancePossible}
+          title={croissancePossible ? undefined
+            : segmentationChargee ? "Passer en MPR : la croissance travaille sur le volume"
+            : "Charger d'abord la segmentation"}
+          className={`w-full px-2 py-1.5 text-[11px] rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+            outilMpr === "region" && croissancePossible
+              ? "bg-sky-600 text-white"
+              : "bg-slate-800 text-slate-300 hover:enabled:bg-slate-700"
+          }`}
+        >
+          Croissance de région
+        </button>
+        <p className="mt-1 mb-3 text-[11px] text-slate-500 leading-snug">
+          Un clic dans la lumière ; l&apos;algorithme suit le contraste et s&apos;arrête
+          à la paroi. Ce n&apos;est <strong>pas</strong> MedSAM2 — c&apos;est un algorithme
+          classique, sans modèle appris, qui marche bien sur un vaisseau opacifié.
+        </p>
+
+        <p className="text-slate-500 mb-1">Manuelle — vue axiale</p>
+        <div className="flex gap-1">
+          {(["brush", "eraser"] as const).map((o) => (
+            <button
+              key={o}
+              onClick={() => onOutil(o)}
+              disabled={!retoucheManuelle}
+              title={retoucheManuelle ? undefined
+                : mpr ? "Le pinceau écrit dans le masque de la pile : repasser en vue axiale"
+                : "Charger d'abord la segmentation"}
+              className={`flex-1 px-2 py-1.5 text-[11px] rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                outil === o ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-300 hover:enabled:bg-slate-700"
+              }`}
+            >
+              {o === "brush" ? "Pinceau" : "Gomme"}
+            </button>
+          ))}
+          <button
+            onClick={annuler}
+            disabled={!retoucheManuelle}
+            className="flex-1 px-2 py-1.5 text-[11px] rounded-md bg-slate-800 text-slate-300 hover:enabled:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            Annuler
+          </button>
+        </div>
+        {!retoucheManuelle && (
+          <p className="mt-1.5 text-[11px] text-slate-500 leading-snug">
+            {mpr
+              ? "Le pinceau écrit dans le masque de la pile : repasser en vue axiale."
+              : "Charger la segmentation avant de pouvoir la corriger."}
+          </p>
+        )}
+      </Etape>
+    </section>
+  );
+}
+
+/** Annule le dernier coup de pinceau ou de gomme. Cornerstone empile les
+ *  modifications de labelmap dans son historique par défaut. */
+function annuler() {
+  csUtilities.HistoryMemo.DefaultHistoryMemo.undo();
+}
+
+function Etape({ n, titre, etat, children }: {
+  n: number; titre: string; etat: EtatEtape; children: React.ReactNode;
+}) {
+  const libelle = {
+    fait: "terminée", reserve: "avec réserves",
+    indisponible: "non disponible", manuel: "à la main",
+  }[etat];
+
+  return (
+    <div className={`rounded-lg border p-3 ${
+      etat === "indisponible" ? "border-slate-800 bg-slate-900/50" : "border-slate-700 bg-slate-800/40"
+    }`}>
+      <div className="flex items-center gap-2 mb-1.5">
+        <span className={`w-2 h-2 rounded-full shrink-0 ${PASTILLE[etat]}`} />
+        <span className="text-xs font-medium text-slate-200">{n}. {titre}</span>
+        <span className="ml-auto text-[10px] text-slate-500">{libelle}</span>
+      </div>
+      <div className="text-[11px] text-slate-400 pl-4">{children}</div>
+    </div>
+  );
+}
