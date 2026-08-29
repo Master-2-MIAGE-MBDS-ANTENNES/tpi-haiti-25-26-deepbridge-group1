@@ -310,7 +310,8 @@ recevable. Et, depuis le 20 août, côté interface :
 - [x] Les avertissements sont visibles **sans dérouler la page**.
 - [x] Les trois aperçus et le rapport sont accessibles depuis l'écran d'analyse.
 - [ ] Les mêmes écrans fonctionnent contre le backend .NET, `fixture_server.py` arrêté.
-- [ ] Aucun indicateur de remplissage n'est présenté comme un pronostic sans mention.
+- [x] Aucun indicateur de remplissage n'est présenté comme un pronostic sans mention —
+      la carte « Indicateurs pronostiques » porte un badge **valeurs de démonstration**.
 - [ ] Le médecin peut consigner un avis par côté, et cet avis est relu au chargement.
 
 ---
