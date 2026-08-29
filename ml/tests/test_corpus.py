@@ -20,7 +20,7 @@ class TestIsTsa:
     @pytest.mark.parametrize("description", [
         "Scout", "CERVEAU", "Thorax", "", None, "Topogramme",
     ])
-    def test_ecarte_le_reste(self, description):
+    def test_rejects_the_rest(self, description):
         assert not common.is_tsa(description)
 
     def test_insensible_a_la_casse(self):
@@ -36,7 +36,7 @@ class TestSeriesOf:
         """Les cab viennent de Windows ; les chemins mélangent les deux séparateurs."""
         assert common.series_of("ETUDE/1.2.840/coupe.dcm") == "1.2.840"
 
-    def test_chemin_trop_court(self):
+    def test_path_too_short(self):
         assert common.series_of("coupe.dcm") == ""
 
 

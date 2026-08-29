@@ -53,7 +53,7 @@ ANNOTATION_UIDS = {
 }
 
 # Champs de texte libre où un radiologue peut écrire une mesure.
-TEXTES = ["ImageComments", "StudyComments", "SeriesDescription", "StudyDescription",
+TEXTS = ["ImageComments", "StudyComments", "SeriesDescription", "StudyDescription",
           "AdditionalPatientHistory", "PatientComments", "AdmittingDiagnosesDescription",
           "RequestedProcedureComments", "ReasonForStudy", "DerivationDescription",
           "ImageType", "ContentDescription", "TextValue"]
@@ -80,66 +80,66 @@ def _elements(ds: pydicom.Dataset):
             continue
 
 
-def sonder(ds: pydicom.Dataset, chemin: str) -> list[dict]:
+def sonder(ds: pydicom.Dataset, path: str) -> list[dict]:
     """Toutes les traces d'annotation d'un en-tête. Une ligne par trouvaille."""
-    trouvailles = []
+    findings = []
     uid = str(getattr(ds, "SOPClassUID", "") or "")
     if uid in ANNOTATION_UIDS:
-        trouvailles.append({"type": "classe SOP d'annotation",
-                            "detail": ANNOTATION_UIDS[uid], "fichier": chemin})
+        findings.append({"type": "classe SOP d'annotation",
+                            "detail": ANNOTATION_UIDS[uid], "fichier": path})
 
     for elem in _elements(ds):
         g = elem.tag.group
         if 0x6000 <= g <= 0x601E:
-            trouvailles.append({"type": "plan d'overlay",
+            findings.append({"type": "plan d'overlay",
                                 "detail": f"({g:04x},{elem.tag.element:04x}) {elem.name}",
-                                "fichier": chemin})
+                                "fichier": path})
         elif 0x5000 <= g <= 0x501E:
-            trouvailles.append({"type": "données de courbe",
+            findings.append({"type": "données de courbe",
                                 "detail": f"({g:04x},{elem.tag.element:04x})",
-                                "fichier": chemin})
+                                "fichier": path})
 
     if str(getattr(ds, "BurnedInAnnotation", "")).upper() == "YES":
-        trouvailles.append({"type": "BurnedInAnnotation = YES",
+        findings.append({"type": "BurnedInAnnotation = YES",
                             "detail": "texte gravé déclaré dans les pixels",
-                            "fichier": chemin})
+                            "fichier": path})
 
     for champ in ("GraphicAnnotationSequence", "TextObjectSequence",
                   "ContentSequence", "MeasuredValueSequence"):
         if champ in ds:
-            trouvailles.append({"type": "séquence graphique ou de mesure",
-                                "detail": champ, "fichier": chemin})
+            findings.append({"type": "séquence graphique ou de mesure",
+                                "detail": champ, "fichier": path})
 
-    for champ in TEXTES:
+    for champ in TEXTS:
         v = getattr(ds, champ, None)
         if v is None:
             continue
-        texte = " / ".join(str(x) for x in v) if isinstance(v, pydicom.multival.MultiValue) else str(v)
-        texte = texte.strip()
-        if texte and INTERESSANT.search(texte) and not BANAL.match(texte):
-            trouvailles.append({"type": f"texte libre : {champ}",
-                                "detail": texte[:120], "fichier": chemin})
+        text = " / ".join(str(x) for x in v) if isinstance(v, pydicom.multival.MultiValue) else str(v)
+        text = text.strip()
+        if text and INTERESSANT.search(text) and not BANAL.match(text):
+            findings.append({"type": f"texte libre : {champ}",
+                                "detail": text[:120], "fichier": path})
 
     prives = [e for e in _elements(ds) if e.tag.is_private and e.VR in ("LO", "LT", "ST", "UT", "SH")]
     for e in prives:
-        texte = str(e.value).strip()
-        if texte and INTERESSANT.search(texte) and not BANAL.match(texte):
-            trouvailles.append({"type": "tag privé porteur de texte",
+        text = str(e.value).strip()
+        if text and INTERESSANT.search(text) and not BANAL.match(text):
+            findings.append({"type": "tag privé porteur de texte",
                                 "detail": f"({e.tag.group:04x},{e.tag.element:04x}) "
-                                          f"{texte[:90]}", "fichier": chemin})
-    return trouvailles
+                                          f"{text[:90]}", "fichier": path})
+    return findings
 
 
-def balayer_etude(cab_bytes: bytes, etude: str) -> tuple[list[dict], collections.Counter]:
+def scan_study(cab_bytes: bytes, study: str) -> tuple[list[dict], collections.Counter]:
     compte = collections.Counter()
-    trouvailles: list[dict] = []
+    findings: list[dict] = []
     with tempfile.TemporaryDirectory() as tmp:
         tmpdir = pathlib.Path(tmp)
         try:
             common.extract_from_cab(cab_bytes, tmpdir)
         except Exception as exc:                                    # noqa: BLE001
-            print(f"  ! {etude} : décompression impossible ({exc})", file=sys.stderr)
-            return trouvailles, compte
+            print(f"  ! {study} : décompression impossible ({exc})", file=sys.stderr)
+            return findings, compte
 
         for f in sorted(tmpdir.rglob("*")):
             if not f.is_file():
@@ -154,13 +154,13 @@ def balayer_etude(cab_bytes: bytes, etude: str) -> tuple[list[dict], collections
                     compte["non-DICOM vide"] += 1
                     continue
                 try:
-                    texte = octets.decode("latin-1")
+                    text = octets.decode("latin-1")
                 except Exception:                                   # noqa: BLE001
                     continue
-                if INTERESSANT.search(texte):
-                    trouvailles.append({"type": "fichier non-DICOM porteur de texte",
-                                        "detail": texte[:120].replace("\n", " | "),
-                                        "fichier": f"{etude}/{f.name}"})
+                if INTERESSANT.search(text):
+                    findings.append({"type": "fichier non-DICOM porteur de texte",
+                                        "detail": text[:120].replace("\n", " | "),
+                                        "fichier": f"{study}/{f.name}"})
                 continue
             try:
                 ds = pydicom.dcmread(f, stop_before_pixels=True, force=True)
@@ -169,13 +169,13 @@ def balayer_etude(cab_bytes: bytes, etude: str) -> tuple[list[dict], collections
                 continue
             compte["DICOM lus"] += 1
             try:
-                trouvailles += sonder(ds, f"{etude}/{f.name}")
+                findings += sonder(ds, f"{study}/{f.name}")
             except Exception as exc:                                # noqa: BLE001
                 compte["en-tête partiellement illisible"] += 1
-                trouvailles.append({"type": "en-tête illisible",
+                findings.append({"type": "en-tête illisible",
                                     "detail": f"{type(exc).__name__}: {exc}"[:110],
-                                    "fichier": f"{etude}/{f.name}"})
-    return trouvailles, compte
+                                    "fichier": f"{study}/{f.name}"})
+    return findings, compte
 
 
 def main() -> None:
@@ -194,13 +194,13 @@ def main() -> None:
     toutes: list[dict] = []
     global_compte = collections.Counter()
     for i, membre in enumerate(cabs, 1):
-        etude = common.study_name(membre)
-        t, c = balayer_etude(z.read(membre), etude)
+        study = common.study_name(membre)
+        t, c = scan_study(z.read(membre), study)
         toutes += t
         global_compte.update(c)
-        marque = f"  <-- {len(t)} trouvaille(s)" if t else ""
-        print(f"[{i:3d}/{len(cabs)}] {etude[-26:]} {c['DICOM lus']:5d} DICOM, "
-              f"{c['non-DICOM']:3d} autres{marque}", flush=True)
+        mark = f"  <-- {len(t)} trouvaille(s)" if t else ""
+        print(f"[{i:3d}/{len(cabs)}] {study[-26:]} {c['DICOM lus']:5d} DICOM, "
+              f"{c['non-DICOM']:3d} autres{mark}", flush=True)
 
     print("\n" + "=" * 72)
     print("COMPTES")
