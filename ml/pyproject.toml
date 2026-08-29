@@ -1,0 +1,52 @@
+# Outillage de la partie ML. Ce fichier ne remplace pas les deux `requirements.txt` :
+# ils décrivent deux environnements différents et le resteront.
+#
+#   ml/requirements.txt        le worker, dans son conteneur — trois paquets, figés
+#   ml/tools/requirements.txt  les outils de préparation du corpus, sur l'HÔTE — lourds
+#                              (pandas, scipy, TotalSegmentator en option)
+#
+# On ne les fusionne pas : mettre pandas dans l'image du worker la ferait grossir de
+# plusieurs centaines de mégaoctets pour rien.
+
+[project]
+name = "deepbridge-ml"
+version = "0.2.0"
+description = "Segmentation carotidienne, mesure de sténose et préparation du corpus"
+requires-python = ">=3.13"
+
+[project.optional-dependencies]
+# fastapi et pydantic sont ici parce que les tests importent `app/main.py` : sans eux,
+# la logique du worker — repli de modèle, disponibilité de MedSAM2, formules — ne serait
+# couverte par rien.
+test = ["pytest==8.3.4", "numpy>=1.26", "fastapi==0.115.6", "pydantic==2.10.4"]
+
+# ── Style ────────────────────────────────────────────────────────────────────
+[tool.ruff]
+line-length = 96
+target-version = "py313"
+exclude = [".venv", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+# E501 : les commentaires de ce dépôt expliquent le POURQUOI et débordent parfois ;
+# les tronquer les rendrait moins utiles que longs.
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+# `tools/` n'étant pas un paquet, ruff prendrait ces modules pour des dépendances
+# tierces et les mélangerait avec pydicom ou numpy.
+known-first-party = [
+    "common", "domain", "models", "measurement", "usecases", "analysis_bundle", "annotation_kit", "audit_annotations",
+    "carotid_measure", "centerline", "deep_scan", "dicom_metadata_xlsx",
+    "dicom_volume", "extract_studies", "feature_table", "fixture_server",
+    "inventory", "main", "mask_cache", "match_clinical", "neck_bounds",
+    "notebook_pdf", "totalseg", "yolo_dataset", "vessel_repair",
+]
+
+# ── Tests ────────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Les scripts de `tools/` s'importent avec `tools/` sur sys.path — c'est la convention
+# des notebooks et de l'exécution directe. `tests/conftest.py` fait la même chose,
+# pour qu'il n'y ait qu'une seule manière d'importer ces modules dans le dépôt.
+addopts = "-q --strict-markers"
