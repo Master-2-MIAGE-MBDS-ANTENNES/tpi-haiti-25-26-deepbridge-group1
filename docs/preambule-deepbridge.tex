@@ -1,0 +1,48 @@
+% Préambule partagé avec docs/rapport-technique.tex — mêmes couleurs, mêmes en-têtes.
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+% Pages en paysage pour les diagrammes de séquence : trop larges et trop hauts pour
+% une page portrait. `pdflscape` fait pivoter la page DANS le PDF, pas seulement le
+% contenu — le lecteur n'a pas à tourner la tête. `lscape` seul ne le ferait pas.
+\usepackage{pdflscape}
+\usepackage{titlesec}
+
+\definecolor{deepblue}{HTML}{0C4A6E}
+\definecolor{accent}{HTML}{0284C7}
+\definecolor{codegray}{HTML}{475569}
+
+\titleformat{\section}{\Large\bfseries\color{deepblue}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{accent}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\bfseries\color{codegray}}{\thesubsubsection}{0.6em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{codegray} DeepBridge 25/26}
+\fancyhead[R]{\small\color{codegray}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Le schéma de flux est dessiné avec des caractères de tracé (│ ─ ▶ ◀) absents de Latin
+% Modern : XeLaTeX les EFFACERAIT sans erreur. DejaVu Sans Mono les possède.
+\usepackage{fontspec}
+\setmonofont{DejaVuSansMono}[Extension=.ttf, BoldFont=DejaVuSansMono-Bold, Scale=0.82]
+
+% Même problème en mode texte, où l'on garde Latin Modern : on mappe les rares symboles.
+\usepackage{newunicodechar}
+\newunicodechar{→}{\ensuremath{\rightarrow}}
+\newunicodechar{↔}{\ensuremath{\leftrightarrow}}
+% Mêmes causes, mêmes effets : ces trois-là non plus ne sont pas dans Latin Modern et
+% disparaîtraient sans un mot. Vérifier une compilation en RELISANT le PDF, pas en
+% regardant le code de sortie de XeLaTeX.
+\newunicodechar{≤}{\ensuremath{\leq}}
+\newunicodechar{≥}{\ensuremath{\geq}}
+\newunicodechar{×}{\ensuremath{\times}}
+% Repérés en compilant le rapport technique : effacés en silence depuis le 21/08.
+\newunicodechar{≈}{\ensuremath{\approx}}
+\newunicodechar{ᵉ}{\textsuperscript{e}}
+% Chiffres cerclés — même piège, repéré sur frontend-viewer.md.
+\newunicodechar{①}{\ensuremath{\text{\raisebox{0.2ex}{\textcircled{\scriptsize 1}}}}}
+\newunicodechar{②}{\ensuremath{\text{\raisebox{0.2ex}{\textcircled{\scriptsize 2}}}}}
+\newunicodechar{③}{\ensuremath{\text{\raisebox{0.2ex}{\textcircled{\scriptsize 3}}}}}
+
