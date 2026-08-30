@@ -96,7 +96,7 @@ def measure_study(folder: pathlib.Path, cache: pathlib.Path, device: str,
     out["spacing_xy_mm"] = round(series_.pixel_spacing[0], 3)
     out["spacing_z_mm"] = round(abs(series_.spacing_z), 3)
 
-    z_ech, air = dv.air_profile(series_, step=max(1, len(series_) // 150))
+    z_ech, air = dv.air_profile(series_)
     bornes = dv.find_neck(z_ech, air)
     out["cou_valide"] = bool(bornes.valid)
     out["cou_hauteur_mm"] = round(bornes.height_mm, 1)

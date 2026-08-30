@@ -101,7 +101,7 @@ def exporter(dest: pathlib.Path, n: int) -> None:
             continue
 
         series_ = dv.load_series(folder)
-        z_ech, air = dv.air_profile(series_, step=max(1, len(series_) // 150))
+        z_ech, air = dv.air_profile(series_)
         bornes = dv.find_neck(z_ech, air)
         kept = dv.crop_indices(series_, bornes)
         volume = series_.volume(kept)

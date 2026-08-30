@@ -96,6 +96,7 @@ from .neck_bounds import (  # noqa: E402,F401
     AIR_HU,
     BODY_HU,
     LUNG_MM2,
+    NECK_PROFILE_SAMPLES,
     QUIET_MM2,
     NeckBounds,
     air_in_body_mm2,

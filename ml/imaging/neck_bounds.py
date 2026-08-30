@@ -55,8 +55,33 @@ def air_in_body_mm2(hu: np.ndarray, pixel_area_mm2: float) -> float:
     return float(((hu < AIR_HU) & filled).sum()) * pixel_area_mm2
 
 
-def air_profile(series: HUSlices, step: int = 1) -> tuple[np.ndarray, np.ndarray]:
-    """Profil axial de l'air intra-corporel. Retourne (z échantillonnés, mm²)."""
+# Le profil d'air est ÉCHANTILLONNÉ, pas lu coupe par coupe : environ 150 points suffisent
+# à situer les poumons et les sinus, et le pas divise d'autant le coût de décodage DICOM.
+#
+# CE NOMBRE EST PORTÉ PAR LE CACHE DE MASQUES. `find_neck` lit ses bornes sur la grille
+# échantillonnée, donc le pas quantifie le recadrage : le changer déplace les bornes, donc
+# l'empreinte de `mask_cache`, donc invalide tous les masques déjà calculés.
+NECK_PROFILE_SAMPLES = 150
+
+
+def profile_step(series: HUSlices) -> int:
+    """Pas d'échantillonnage du profil d'air, calculé à UN SEUL endroit.
+
+    Deux appelants qui divergent ici produisent deux recadrages, donc deux empreintes,
+    donc un cache purgé au lieu d'être relu. C'est arrivé : l'outillage échantillonnait à
+    `len // 150` et le worker coupe par coupe — 617 coupes retenues contre 623.
+    """
+    return max(1, len(series) // NECK_PROFILE_SAMPLES)
+
+
+def air_profile(series: HUSlices, step: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Profil axial de l'air intra-corporel. Retourne (z échantillonnés, mm²).
+
+    `step=None` applique `profile_step`. Un pas explicite reste possible pour explorer —
+    le notebook 02 compare plusieurs pas — mais tout ce qui alimente ou relit le cache
+    doit garder le défaut, sous peine de recadrer autrement.
+    """
+    step = profile_step(series) if step is None else step
     px = series.pixel_spacing[0] * series.pixel_spacing[1]
     idx = range(0, len(series), step)
     return series.z[::step], np.array([air_in_body_mm2(series.hu(i), px) for i in idx])
