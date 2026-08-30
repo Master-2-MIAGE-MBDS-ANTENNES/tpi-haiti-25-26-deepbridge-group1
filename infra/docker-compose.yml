@@ -92,6 +92,31 @@ services:
       - "1025:1025"   # SMTP
     restart: unless-stopped
 
+  # ── Approvisionnement des poids TotalSegmentator ─────────────────
+  # Les poids ne sont PAS dans l'image (docs/decisions.md §11) : le code et les poids n'ont
+  # pas le même cycle de vie, et un build qui télécharge cesse d'être reproductible. Ce
+  # service les dépose une fois sur le volume commun, puis s'arrête.
+  #
+  #   docker compose -f infra/docker-compose.yml --profile weights up ml-weights
+  #
+  # Il est le SEUL à monter /data/models en écriture : le worker reste lecteur, ce qui
+  # préserve la règle « un seul service écrit à un endroit donné » (§5).
+  ml-weights:
+    profiles: ["weights"]
+    build:
+      context: ../ml
+    environment:
+      - TOTALSEG_HOME_DIR=/data/models/totalsegmentator
+    volumes:
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/models:/data/models
+    # Les deux tâches du §2 de docs/plan-implementation-segmentation.md, et elles seules.
+    # Toutes deux sous Apache-2.0, sans clé de licence.
+    command: >
+      sh -c "totalseg_download_weights -t total &&
+             totalseg_download_weights -t headneck_bones_vessels &&
+             echo 'Poids déposés dans /data/models/totalsegmentator'"
+    restart: "no"
+
   # ── Worker ML Python (squelette — mesures simulées) ─────────────
   # FastAPI sur le port 8000: /health et /analyze. Voir ml/README.md.
   # Non publié sur l'hôte: joignable uniquement depuis le réseau Compose (http://ml:8000).
@@ -107,7 +132,7 @@ services:
       # Mêmes points de montage que l'API (cf. service api) — les droits d'écriture
       # encodent la propriété: l'API écrit les uploads, le worker écrit les masques.
       - ${DEEPBRIDGE_DATA_ROOT:-../data}/dataset:/data/dataset:ro
-      - ${DEEPBRIDGE_DATA_ROOT:-../data}/models:/data/models:ro     # poids TotalSegmentator
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/models:/data/models:ro     # poids, déposés par ml-weights
       - dicom_uploads:/data/uploads:ro
       # Bind et non volume nommé : `docker compose down -v` effacerait toutes les analyses,
       # et une analyse est un projet qu'on doit pouvoir reprendre (docs/decisions.md §12).
@@ -116,14 +141,28 @@ services:
       # recalculer, et une empreinte divergente le ferait purger. Passera en écriture quand
       # le worker saura segmenter.
       - ${DEEPBRIDGE_DATA_ROOT:-../data}/derived:/data/derived:ro
-    # Une analyse consomme ~3,1 Go de mémoire vive, et la file .NET lance les traitements
-    # sans plafond : deux analyses simultanées suffisent à faire tuer le conteneur. La
-    # limite ne corrige pas la file — elle rend la panne attribuable au lieu d'un code 137
-    # sans explication.
-    mem_limit: 6g
+    # MESURÉ le 30 août, sur une série du corpus servie par le cache :
+    #   un seul côté      4,96 Go   -> tient
+    #   les deux côtés    7,65 Go   -> le processus est tué, même à 8 Go
+    #
+    # `AnalyzeCarotid` mesure côté par côté, et `TotalSegmentatorMeasurer.measure` recharge
+    # la série et refait le recadrage à chaque appel : deux volumes cervicaux coexistent. Le
+    # diagramme du worker le notait déjà — « le port a une granularité par côté […] à
+    # replier si le temps d'analyse devient un sujet ». C'est devenu un sujet, et par la
+    # mémoire avant le temps.
+    #
+    # 8 Go est le plafond utile ici : la VM Docker n'en a que 10,4. La limite ne corrige donc
+    # NI le repliement des deux côtés, NI la file .NET qui lance sans plafond — elle rend la
+    # panne attribuable au lieu d'un code 137 muet. Les deux restent à traiter.
+    mem_limit: 8g
     # nnU-Net répartit ses chargeurs de données par mémoire partagée ; les 64 Mo par défaut
     # de Docker produisent un « Bus error » au premier entraînement.
     shm_size: 2gb
+    environment:
+      # Apple Metal n'existe pas dans un conteneur Linux — sans cette variable, la première
+      # inférence échouerait pour une raison sans rapport avec le modèle.
+      - DEEPBRIDGE_TOTALSEG_DEVICE=cpu
+      - TOTALSEG_HOME_DIR=/data/models/totalsegmentator
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s

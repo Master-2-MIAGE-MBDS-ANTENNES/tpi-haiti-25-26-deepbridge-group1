@@ -19,6 +19,10 @@ class StubMeasurer:
     def available(self) -> tuple[bool, str]:
         return True, "bouchon : valeurs fixes, aucune lecture du DICOM"
 
+    def measure_sides(self, dicom_path: str,
+                      variant: str = "base") -> dict[Side, tuple[float, float, float]]:
+        return {side: self.measure(dicom_path, side, variant) for side in ("right", "left")}
+
     def measure(self, dicom_path: str, side: Side, variant: str = "base") -> tuple[float, float, float]:
         logger.warning("Mesure par BOUCHON : le DICOM %s n'est pas lu", dicom_path)
         if variant == "finetuned":

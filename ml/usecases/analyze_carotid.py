@@ -63,15 +63,18 @@ class AnalyzeCarotid:
                 f"Série DICOM introuvable ou non lisible: {command.dicom_path}")
 
         graded: dict[Side, stenosis.StenosisAssessment] = {}
-        for side in SIDES:
-            try:
-                diameters = self.measurer.measure(command.dicom_path, side, model_used)
-                graded[side] = stenosis.assess(*diameters)
-            except ValueError as exc:
-                # Un diamètre de référence nul et un côté non mesurable lèvent tous deux
-                # `ValueError`, l'un depuis le domaine, l'autre depuis l'adaptateur. On les
-                # requalifie ici pour que l'appelant n'ait pas à distinguer les deux origines.
-                raise MeasurementRefused(str(exc)) from exc
+        try:
+            # UN seul appel pour les deux côtés : mesurer côté par côté rechargeait la série
+            # et refaisait le recadrage, ce qui doublait la trace mémoire — assez pour faire
+            # tuer le worker sur une série du corpus.
+            diameters = self.measurer.measure_sides(command.dicom_path, model_used)
+            for side in SIDES:
+                graded[side] = stenosis.assess(*diameters[side])
+        except ValueError as exc:
+            # Un diamètre de référence nul et un côté non mesurable lèvent tous deux
+            # `ValueError`, l'un depuis le domaine, l'autre depuis l'adaptateur. On les
+            # requalifie ici pour que l'appelant n'ait pas à distinguer les deux origines.
+            raise MeasurementRefused(str(exc)) from exc
 
         return CarotidAnalysis(
             analysis_id=command.analysis_id,

@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from domain import stenosis
 from measurement import resolve_measurer
+from measurement.stub import StubMeasurer
 from models import MedSAM2, registry
 from usecases import (
     AnalysisCommand,
@@ -194,7 +195,12 @@ def medsam2_pret() -> tuple[bool, str]:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "stub": True}
+    """`stub` a longtemps été codé en dur à True, hérité du worker bouchon. Il annonçait
+    des mesures simulées alors que TotalSegmentator répondait : exactement l'information
+    dont on a besoin pour ne PAS croire un résultat, rendue fausse. Elle vient désormais
+    du mesureur réellement retenu au démarrage."""
+    return {"status": "ok", "stub": MEASURER.name == StubMeasurer.name,
+            "measurer": MEASURER.name, "warnings": MEASURER_WARNINGS}
 
 
 @app.get("/segment/status")

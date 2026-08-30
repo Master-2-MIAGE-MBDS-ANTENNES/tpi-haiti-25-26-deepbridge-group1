@@ -8,9 +8,14 @@ numpy==2.2.1
 scipy==1.15.0
 pydicom==3.0.1
 
-# À installer pour que la SEGMENTATION tourne, et pas seulement la lecture et la mesure.
-# `totalseg.available()` teste `import totalsegmentator.python_api` ; `run_cli` appelle
-# ensuite l'exécutable. Le paquet tire torch et nnU-Net : compter plusieurs gigaoctets
-# d'image. Décision à prendre séparément, elle ne concerne plus le packaging de la chaîne.
-# TotalSegmentator
-# nibabel
+# La segmentation. `totalseg.available()` teste `import totalsegmentator.python_api` et
+# `run_cli` appelle ensuite l'exécutable : l'installation doit satisfaire les deux, ce que
+# fait un `pip install` classique.
+#
+# torch n'est PAS listé ici : le Dockerfile l'installe depuis l'index CPU, avant cette
+# ligne, sinon pip résoudrait la roue par défaut — plusieurs gigaoctets de CUDA inutiles.
+#
+# Les POIDS ne sont pas dans l'image (docs/decisions.md §11) : ils vivent sur le volume
+# commun, déposés par le service `ml-weights` du compose.
+TotalSegmentator==2.11.0
+nibabel==5.4.2

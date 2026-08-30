@@ -161,7 +161,7 @@ def segment(volume: np.ndarray, spacing, z0: float, cache_dir: pathlib.Path,
     cache_dir = pathlib.Path(cache_dir)
 
     fingerprint = mask_cache.fingerprint(volume, spacing, z0)
-    warnings = mask_cache.verify(cache_dir, fingerprint, TASKS, SIDES)
+    cache_utilisable, warnings = mask_cache.verify(cache_dir, fingerprint, TASKS, SIDES)
 
     sides = {c: np.zeros(volume.shape, dtype=bool) for c in SIDES}
     by_task: dict[str, dict[str, np.ndarray]] = {}
@@ -173,7 +173,10 @@ def segment(volume: np.ndarray, spacing, z0: float, cache_dir: pathlib.Path,
         dest = cache_dir / task
         files = {c: dest / f"{c}.nii.gz" for c in SIDES}
 
-        if not all(f.exists() for f in files.values()):
+        # `cache_utilisable` faux : des masques périmés subsistent faute d'avoir pu les
+        # purger. On les ignore comme s'ils n'existaient pas — mieux vaut refuser ou
+        # réinférer que servir une mesure calculée sur le mauvais recadrage.
+        if not cache_utilisable or not all(f.exists() for f in files.values()):
             if not available():
                 warnings.append("TotalSegmentator n'est pas installé, et le cache est vide.")
                 break
