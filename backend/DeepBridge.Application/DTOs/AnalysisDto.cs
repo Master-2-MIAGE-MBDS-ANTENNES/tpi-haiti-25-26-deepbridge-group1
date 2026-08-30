@@ -47,8 +47,11 @@ public record AnalysisDto(
     bool? Hematoma,
     string? ProcedureCodes,
     string? SurgeryComments,
-    // Ajouté en dernier: record positionnel, toute insertion ailleurs décalerait FromEntity
-    string ModelVariant)
+    // Ajoutés en dernier: record positionnel, toute insertion ailleurs décalerait FromEntity
+    string ModelVariant,
+    string? ModelRequested,
+    string? ModelUsed,
+    IReadOnlyList<string> Warnings)
 {
     public static AnalysisDto FromEntity(Analysis a) => new(
         a.Id.ToString(),
@@ -81,7 +84,10 @@ public record AnalysisDto(
         a.Hematoma,
         a.ProcedureCodes,
         a.SurgeryComments,
-        a.ModelVariant.ToString().ToLowerInvariant()
+        a.ModelVariant.ToString().ToLowerInvariant(),
+        a.ModelRequested,
+        a.ModelUsed,
+        a.Warnings
     );
 }
 

@@ -1,7 +1,9 @@
+using System.Text.Json;
 using DeepBridge.Domain.Entities;
 using DeepBridge.Domain.Enums;
 using DeepBridge.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace DeepBridge.Infrastructure.Persistence.Configurations;
@@ -26,6 +28,22 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         builder.Property(a => a.RecommendationRationale).HasColumnName("recommendation_rationale").HasMaxLength(1000);
         builder.Property(a => a.LlmReport).HasColumnName("llm_report");
         builder.Property(a => a.ErrorMessage).HasColumnName("error_message");
+        builder.Property(a => a.ModelRequested).HasColumnName("model_requested").HasMaxLength(20);
+        builder.Property(a => a.ModelUsed).HasColumnName("model_used").HasMaxLength(20);
+        // Même conversion que Patient.RiskFactors : une liste courte, lue en bloc, jamais
+        // filtrée en SQL — une table dédiée coûterait une jointure pour rien.
+        builder.Property(a => a.Warnings).HasColumnName("warnings")
+            .HasConversion(
+                v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>(),
+                // Sans comparateur, EF compare les RÉFÉRENCES : une liste modifiée en place
+                // ne serait jamais détectée comme sale et ne partirait pas en base. Ici la
+                // liste est toujours remplacée en bloc par Complete(), donc le défaut serait
+                // sans effet — mais il coûte trois lignes de le fermer.
+                new ValueComparer<List<string>>(
+                    (a, b) => a != null && b != null && a.SequenceEqual(b),
+                    v => v.Aggregate(0, (h, s) => HashCode.Combine(h, s.GetHashCode())),
+                    v => v.ToList()));
         builder.Property(a => a.CreatedAt).HasColumnName("created_at");
         builder.Property(a => a.CompletedAt).HasColumnName("completed_at");
 
