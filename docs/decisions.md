@@ -535,6 +535,87 @@ l'analyse durable, reprenable et révisable est ce qui permet aux trois étapes 
 rien refaire. L'étape 1 remplit déjà la révision d'un avis ; l'étape 2 y dépose un masque ;
 l'étape 3, si elle est jugée utile, ne fait que changer l'endroit où le masque est produit.
 
+### Où vivent les analyses, et sous quelle forme
+
+**Décision.** Les sorties quittent le volume Docker nommé pour un **bind hôte**, et prennent
+une hiérarchie centrée patient :
+
+```
+$DEEPBRIDGE_DATA_ROOT/outputs/
+  <patient_id>/
+    analyses/
+      <analysis_id>/
+        analysis.json          manifeste auto-descriptif
+        carotid_seg.dcm        proposition de la machine
+        carotid_seg.rev1.dcm   révision du médecin
+        …
+```
+
+**Pourquoi une hiérarchie plutôt qu'un `outputs/<analysis_id>/` plat.** La question qui
+tranche n'est pas l'esthétique du chemin, c'est **qui lit ce répertoire**.
+
+Si seule l'API le lit, l'identifiant plat et opaque est meilleur : l'adresse d'un artefact ne
+change jamais, donc aucun lien, cache ou journal ne se périme. Dès qu'un humain doit y
+naviguer, sauvegarder, transmettre ou effacer, la hiérarchie gagne. La présente décision a
+déjà tranché que l'analyse est un projet qu'on reprend : c'est le second cas.
+
+| Opération | Avec la hiérarchie |
+|---|---|
+| Voir tout ce qui existe pour un patient | `ls outputs/<patient>/analyses/` |
+| Transmettre le dossier d'un patient | copier un répertoire |
+| **Effacer un patient** | `rm -rf outputs/<patient>/` — sur des données de santé, ce n'est pas un détail |
+
+C'est le découpage qu'emploient les formats du domaine : DICOM lui-même (patient → étude →
+série), BIDS en recherche (`sub-<id>/ses-<id>/`), XNAT (projet → sujet → expérience). Aucun
+ne stocke à plat.
+
+**Le piège, et la règle qui le désamorce.** Un chemin qui contient le patient devient faux
+si le patient change. Ce corpus a précisément ce défaut : deux `PatientID` présents dans deux
+dossiers, anomalie déjà relevée et non tranchée. Fusionner deux fiches déplacerait des
+répertoires.
+
+D'où la règle, qui est le vrai enjeu de ce choix :
+
+> **Le chemin est dérivé, jamais interprété.** L'identité d'une analyse est son
+> `analysis_id`, et rien d'autre. Le chemin se calcule depuis la base ; on ne lit jamais le
+> chemin pour savoir à qui appartient un dossier.
+
+Elle ne coûte rien : `GET /analysis/{id}/outputs` charge déjà l'analyse avant de construire
+le chemin, donc le `patient_id` est à portée sans requête supplémentaire. **L'URL publique ne
+change pas** — elle reste indexée par `analysis_id`. Un répertoire déplacé n'a alors aucun
+effet sur l'API.
+
+**Corollaire obligatoire : le dossier doit être auto-descriptif.** Aujourd'hui
+`analysis.json` ne porte que `analysis_id` ; un dossier retrouvé seul n'est attribuable à
+personne. Sans manifeste, la hiérarchie deviendrait la seule trace du lien — c'est-à-dire un
+schéma de base de données déguisé en arborescence, exactement ce que la règle ci-dessus
+interdit. Le manifeste porte donc `patient_id`, `analysis_id`, la série source et
+l'horodatage. La hiérarchie est une commodité pour l'humain ; la source de vérité reste la
+base, doublée du manifeste.
+
+**Pourquoi un bind hôte et non le volume nommé actuel.** `docker compose down -v` détruit un
+volume nommé, et toutes les analyses avec — même classe de danger que la purge du cache :
+quelque chose d'irremplaçable derrière une commande d'usage courant. Un bind sous
+`DEEPBRIDGE_DATA_ROOT` les rend consultables, sauvegardables et transmissibles.
+`data/README.md` annonçait déjà `outputs/` comme le « miroir hôte du volume `ml_outputs` » :
+l'intention était écrite, le câblage manquait.
+
+**Ce que ce déplacement n'apporte PAS**, pour que personne ne le croie : ni réduction de
+l'image Docker — les sorties n'y ont jamais été, c'est un volume et non une couche — ni
+parallélisme. Les limites réelles sont ailleurs : environ **3,1 Go de mémoire par analyse**,
+et une file qui lance les traitements **sans plafond** (`_ = ProcessAsync(...)`, sans
+attente). Deux analyses simultanées suffisent à faire tuer le conteneur. Les nommer ici évite
+de croire qu'on les a traitées en déplaçant des fichiers.
+
+**Confidentialité.** Ces dossiers contiennent des masques dérivés d'un scanner : de la donnée
+patient. Sous `DEEPBRIDGE_DATA_ROOT` ils restent hors du dépôt, conformément à §5 et §10, et
+le `.gitignore` couvre déjà `/data/*`.
+
+**Condition qui ferait changer cette décision.** Un passage à un stockage objet (§3) : la
+hiérarchie deviendrait un préfixe de clé, la règle « le chemin est dérivé, jamais
+interprété » resterait la même, et c'est elle qui rendrait la migration possible sans
+réécrire les appelants.
+
 **Condition qui ferait changer cette décision.** Si l'encadrant confirme que le livrable est
 une démonstration et non un outil de relecture, la révision se réduit à un avis par côté et
 l'écriture de masques corrigés disparaît. Inversement, si l'avis montre un taux de correction
