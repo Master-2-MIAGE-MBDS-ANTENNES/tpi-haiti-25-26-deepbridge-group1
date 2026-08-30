@@ -147,6 +147,7 @@ app.UseSwaggerUi(opts =>
 app.MapHealthEndpoints();
 app.MapPatientEndpoints();
 app.MapAnalysisEndpoints();
+app.MapAnalysisOutputEndpoints();
 
 // DB Migration + Seed
 await DependencyInjection.SeedAsync(app.Services);
