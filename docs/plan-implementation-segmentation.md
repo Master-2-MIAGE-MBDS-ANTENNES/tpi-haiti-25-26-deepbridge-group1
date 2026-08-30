@@ -377,7 +377,7 @@ d'imagerie va dans un module dédié.
 | `centerline(mask)` | squelettisation 3D, plus grande composante connexe, lissage, retourne une polyligne ordonnée de la CCA vers l'ICA distale |
 | `diameter_profile(mask, line)` | pour chaque point : diamètre de la sphère inscrite via transformée de distance **interpolée** (sous-voxel, §3) |
 | `pick_diameters(profile)` | `D_distal` = médiane sur le segment ICA distal jugé sain ; `D_bulbe` = maximum dans la région de bifurcation ; `D_sténose` = minimum entre les deux |
-| `write_outputs(analysis_id, ...)` | masques `.nii.gz`, profil de diamètres `.json`, aperçus `.png` dans `/data/outputs/{analysis_id}/` |
+| `write_outputs(analysis_id, ...)` | masques `.nii.gz`, profil de diamètres `.json`, aperçus `.png` dans `/data/outputs/{patient_id}/analyses/{analysis_id}/` |
 
 > **Pas de CLAHE, pas de correction gamma, pas de normalisation min/max par coupe.** Ce sont
 > des rehaussements de contraste *relatifs*, hérités de l'imagerie sans unité. En scanner,
@@ -605,7 +605,7 @@ Ces points sont réels et déjà recensés dans [`rapport-technique.md`](rapport
 - [ ] Dépendances, torch CPU, poids pré-téléchargés au build
 - [ ] `segmentation.py` : chargement (HU), `crop_neck`, `total` + `headneck_bones_vessels`, fusion, ligne centrale, diamètres sous-voxel
 - [ ] `measure_diameters` élargi (`None` + `warnings` autorisés)
-- [ ] Masques et profil écrits dans `/data/outputs/{analysis_id}/`
+- [ ] Masques et profil écrits dans `/data/outputs/{patient_id}/analyses/{analysis_id}/`
 - [ ] 4 séries passent ; **durée mesurée** ; orientation G/D vérifiée ; contrôle visuel encadrant sur 3 cas
 
 **Phase 4 — restitution**

@@ -155,8 +155,21 @@ composants d'infrastructure.
 |---|---|---|---|---|
 | `/data/dataset` | bind hôte | lecture | lecture | — (corpus en entrée) |
 | `/data/uploads` | volume `dicom_uploads` | **écriture** | lecture | api |
-| `/data/outputs` | volume `ml_outputs` | lecture | **écriture** | ml |
-| `/data/models` | bind hôte | — | lecture | ml |
+| `/data/outputs` | **bind hôte** | lecture | **écriture** | ml |
+| `/data/derived` | bind hôte | — | lecture | outillage de l'hôte |
+| `/data/models` | bind hôte | — | lecture | service d'approvisionnement |
+
+Trois lignes ont changé le 30 août 2026, chacune pour une raison écrite ailleurs dans ce
+document :
+
+- **`/data/outputs` passe du volume nommé au bind hôte** (§12). Un volume nommé disparaît
+  avec `docker compose down -v`, et une analyse qu'on doit pouvoir reprendre ne peut pas
+  dépendre de ça. Son arborescence devient `<patient_id>/analyses/<analysis_id>/`.
+- **`/data/derived` apparaît** : le cache de masques, jusque-là écrit par l'outillage de
+  l'hôte et invisible du worker. Monté en **lecture seule** tant que le pas d'échantillonnage
+  du recadrage vit à deux endroits — en écriture, une empreinte divergente le ferait purger.
+- **`/data/models` change de propriétaire** : les poids de TotalSegmentator y sont déposés
+  par un service d'approvisionnement distinct (§11), pas par le worker, qui reste lecteur.
 
 La racine hôte est configurable par `DEEPBRIDGE_DATA_ROOT` (défaut : `data/` à la racine du
 dépôt, jamais versionné). Elle est volontairement **hors de `backend/`** : ce dossier
@@ -562,7 +575,7 @@ mesurable la question qu'on ne sait pas trancher : à quelle fréquence le pipel
 
 | Besoin | Acquis | Manque |
 |---|---|---|
-| Stocker les sorties | `/data/outputs/{analysis_id}/`, routes `GET /analysis/{id}/outputs` avec authentification, liste blanche et compression | le worker ne les écrit pas encore |
+| Stocker les sorties | routes `GET /analysis/{id}/outputs` avec authentification, liste blanche et compression | le worker ne les écrit pas encore, et l'emplacement reste un volume nommé plat |
 | Reprendre sans tout refaire | le cache de masques par étude, avec empreinte de recadrage : une reprise ne resegmente pas | rien ne relie une analyse à son cache côté API |
 | Tracer ce qui s'est passé | `warnings`, `model_requested`, `model_used`, `error_message` remontent jusqu'au client | ni auteur, ni horodatage de relecture |
 | Corriger | `POST /segment/prompt` déclaré, visionneuse capable de charger un DICOM SEG | aucune écriture de révision ; poids MedSAM2 absents |

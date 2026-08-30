@@ -13,10 +13,17 @@ data/
     manifest.csv                    inventaire des 195 séries (généré)
     join_report.csv                 test de jointure clinique (généré)
     scan/<étude>/<série>/*.dcm      séries DICOM extraites
-  models/     poids TotalSegmentator
+  derived/    cache de masques par étude — produit par ml/tools/, lu par le worker
+    <étude>/crop.json               empreinte du recadrage : si elle diverge, le cache est purgé
+    <étude>/<tâche>/{right,left}.nii.gz
+  models/     poids des modèles — déposés par le service d'approvisionnement, jamais versionnés
+    totalsegmentator/               poids nnU-Net des deux tâches (TOTALSEG_HOME_DIR)
+    medsam2.pt                      segmentation interactive (à déposer)
     totalseg_chu_nice.pt            checkpoint finetuné (à produire)
-  outputs/    sorties d'analyse — miroir hôte du volume Docker `ml_outputs`
-    <analysis_id>/                  masques, aperçus, profil, rapport, analysis.json
+  outputs/    sorties d'analyse — bind hôte, plus un volume Docker
+    <patient_id>/analyses/<analysis_id>/
+                                    masques, aperçus, profil, rapport, analysis.json,
+                                    et les révisions du médecin (carotid_seg.revN.dcm)
 ```
 
 `manifest.csv`, `join_report.csv` et `scan/` sont produits par les outils de
@@ -45,9 +52,16 @@ conteneurs** — c'est la règle à ne pas casser : un chemin stocké en base
 | `/data/dataset` | lecture | lecture |
 | `/data/uploads` | **écriture** | lecture |
 | `/data/outputs` | lecture | **écriture** |
+| `/data/derived` | — | lecture |
 | `/data/models` | — | lecture |
 
-`uploads` et `outputs` sont des volumes Docker nommés, pas des sous-dossiers d'ici.
+`uploads` est un volume Docker nommé. **`outputs` ne l'est plus** : c'est un dossier d'ici,
+monté en bind — une analyse doit survivre à `docker compose down -v` (voir
+[`../docs/decisions.md`](../docs/decisions.md) §12).
+
+Le chemin `<patient_id>/analyses/<analysis_id>/` est une **commodité pour l'humain** : il rend
+`ls` et `rm -rf` utiles sur un patient. Il n'est jamais interprété par le code — l'identité
+d'une analyse est son `analysis_id`, et le chemin se calcule depuis la base.
 
 ## Mettre les données ailleurs
 
