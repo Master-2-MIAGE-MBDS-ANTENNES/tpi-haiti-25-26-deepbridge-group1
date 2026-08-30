@@ -109,11 +109,25 @@ def diameter_profile(side_mask, spacing, edge_margin_mm: float = 3.0):
     """
     if not side_mask.any():
         return np.full(side_mask.shape[0], np.nan)
-    edt = ndimage.distance_transform_edt(side_mask, sampling=spacing)
     out = np.full(side_mask.shape[0], np.nan)
-    for k in range(side_mask.shape[0]):
-        if side_mask[k].any():
-            out[k] = 2.0 * float(edt[k].max())
+
+    # La transformée rend un float64 de la TAILLE DU MASQUE : sur un volume cervical de
+    # 617 coupes, 1,3 Go pour une carotide qui en occupe moins d'un centième — de quoi
+    # faire tuer le conteneur. Elle est donc calculée sur la boîte englobante du masque,
+    # bordée d'une couche de fond. Cette couche suffit à garantir un résultat IDENTIQUE :
+    # le fond le plus proche d'un voxel du vaisseau est forcément atteint avant de sortir
+    # de la boîte, puisqu'il faudrait traverser cette couche pour en sortir. Là où la
+    # boîte touche le bord du volume, il n'y a pas de bordure à ajouter — le volume entier
+    # se comportait déjà ainsi.
+    box = tuple(slice(max(int(i[0]) - 1, 0), int(i[-1]) + 2)
+                for i in (np.nonzero(side_mask.any(axis=(1, 2)))[0],
+                          np.nonzero(side_mask.any(axis=(0, 2)))[0],
+                          np.nonzero(side_mask.any(axis=(0, 1)))[0]))
+    edt = ndimage.distance_transform_edt(side_mask[box], sampling=spacing)
+    for k in range(edt.shape[0]):
+        if edt[k].any():
+            out[box[0].start + k] = 2.0 * float(edt[k].max())
+    del edt
 
     # La sphère inscrite est calculée en 3D : près d'un bord du masque en z, son rayon est
     # limité par le BORD, pas par le vaisseau. C'est ce qui produisait un « diamètre » de
