@@ -56,7 +56,9 @@ def build(analysis_id, patient, series_, kept, volume, spacing, seg, dest_root,
          "url": f"/analysis/{analysis_id}/outputs/{f.name}"}
         for f in sorted(files)
     ]
-    result_payload = payload(analysis_id, patient, measurements, seg, artefacts, model_label=model_label)
+    result_payload = payload(analysis_id, patient, measurements, seg, artefacts,
+                             model_label=model_label,
+                             series_uid=getattr(series_, "series_uid", None) or None)
     f_json = dest / "analysis.json"
     f_json.write_text(json.dumps(result_payload, ensure_ascii=False, indent=1))
 

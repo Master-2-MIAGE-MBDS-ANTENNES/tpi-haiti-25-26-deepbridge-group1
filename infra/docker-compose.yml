@@ -26,7 +26,7 @@ services:
       # (analyses.dicom_path) doit se résoudre à l'identique dans les deux conteneurs.
       - ${DEEPBRIDGE_DATA_ROOT:-../data}/dataset:/data/dataset:ro   # corpus CHU Nice
       - dicom_uploads:/data/uploads                                 # écrit par l'API
-      - ml_outputs:/data/outputs:ro                                 # masques produits par ml
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/outputs:/data/outputs:ro   # analyses produites par ml
       - api_logs:/app/logs
     depends_on:
       postgres:
@@ -109,7 +109,21 @@ services:
       - ${DEEPBRIDGE_DATA_ROOT:-../data}/dataset:/data/dataset:ro
       - ${DEEPBRIDGE_DATA_ROOT:-../data}/models:/data/models:ro     # poids TotalSegmentator
       - dicom_uploads:/data/uploads:ro
-      - ml_outputs:/data/outputs
+      # Bind et non volume nommé : `docker compose down -v` effacerait toutes les analyses,
+      # et une analyse est un projet qu'on doit pouvoir reprendre (docs/decisions.md §12).
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/outputs:/data/outputs
+      # Cache de masques par étude. En LECTURE SEULE : le conteneur n'a pas de quoi le
+      # recalculer, et une empreinte divergente le ferait purger. Passera en écriture quand
+      # le worker saura segmenter.
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/derived:/data/derived:ro
+    # Une analyse consomme ~3,1 Go de mémoire vive, et la file .NET lance les traitements
+    # sans plafond : deux analyses simultanées suffisent à faire tuer le conteneur. La
+    # limite ne corrige pas la file — elle rend la panne attribuable au lieu d'un code 137
+    # sans explication.
+    mem_limit: 6g
+    # nnU-Net répartit ses chargeurs de données par mémoire partagée ; les 64 Mo par défaut
+    # de Docker produisent un « Bus error » au premier entraînement.
+    shm_size: 2gb
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -121,5 +135,6 @@ services:
 volumes:
   postgres_data:
   dicom_uploads:
-  ml_outputs:
   api_logs:
+  # `ml_outputs` a disparu : les analyses vivent désormais sous
+  # $DEEPBRIDGE_DATA_ROOT/outputs, en bind. Le volume était vide au moment de la bascule.

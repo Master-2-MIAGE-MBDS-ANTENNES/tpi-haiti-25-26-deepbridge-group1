@@ -1,3 +1,4 @@
+using DeepBridge.Domain.Entities;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using Microsoft.AspNetCore.Mvc;
@@ -57,10 +58,10 @@ public static partial class AnalysisOutputEndpoints
             IConfiguration config,
             CancellationToken ct) =>
         {
-            if (await analyses.GetByIdAsync(id, ct) is null)
+            if (await analyses.GetByIdAsync(id, ct) is not { } analysis)
                 return Results.NotFound(ApiResponse<object>.NotFound("Analyse non trouvée"));
 
-            var directory = OutputDirectory(config, id);
+            var directory = OutputDirectory(config, analysis);
             if (!Directory.Exists(directory))
                 return Results.Ok(ApiResponse<IReadOnlyList<ArtifactDto>>.OkList(
                     [], "Aucune sortie pour cette analyse", 0, 0, 0));
@@ -80,10 +81,10 @@ public static partial class AnalysisOutputEndpoints
             HttpContext http,
             CancellationToken ct) =>
         {
-            if (await analyses.GetByIdAsync(id, ct) is null)
+            if (await analyses.GetByIdAsync(id, ct) is not { } analysis)
                 return Results.NotFound(ApiResponse<object>.NotFound("Analyse non trouvée"));
 
-            var directory = OutputDirectory(config, id);
+            var directory = OutputDirectory(config, analysis);
 
             // Le nom demandé doit correspondre à une entrée RÉELLEMENT listée : la
             // traversée de répertoire est donc structurellement impossible, il n'y a pas de
@@ -121,8 +122,17 @@ public static partial class AnalysisOutputEndpoints
         .WithTags("Analyses");
     }
 
-    private static string OutputDirectory(IConfiguration config, Guid id) =>
-        Path.Combine(config["Storage:OutputsBasePath"] ?? "/data/outputs", id.ToString());
+    /// <summary>
+    /// Le chemin est DÉRIVÉ, jamais interprété (docs/decisions.md §12). L'identité d'une
+    /// analyse est son <c>Id</c> ; le patient vient de la base, et l'URL publique ne le
+    /// mentionne pas. Un dossier déplacé n'a donc aucun effet sur cette route.
+    ///
+    /// La hiérarchie existe pour l'humain : elle rend `ls` et `rm -rf` utiles sur un
+    /// patient — ce dernier point n'est pas un confort sur des données de santé.
+    /// </summary>
+    private static string OutputDirectory(IConfiguration config, Analysis analysis) =>
+        Path.Combine(config["Storage:OutputsBasePath"] ?? "/data/outputs",
+                     analysis.PatientId.ToString(), "analyses", analysis.Id.ToString());
 
     private static List<ArtifactDto> Artifacts(string directory, Guid id) =>
         [.. new DirectoryInfo(directory).EnumerateFiles()

@@ -30,6 +30,10 @@ class Series:
     pixel_spacing: tuple[float, float]
     description: str
     patient_left_is_image_right: bool
+    # Lu à la validation puis conservé : c'est l'identifiant STABLE de la série. Le nom du
+    # répertoire en porte un autre, et un lot d'analyse qui ne le consigne pas ne peut plus
+    # être rattaché à son DICOM une fois sorti de son contexte.
+    series_uid: str = ""
 
     def __len__(self) -> int:
         return len(self.z)
@@ -85,6 +89,7 @@ def load_series(directory: str | pathlib.Path) -> Series:
         # Convention radiologique : x du patient croît vers sa GAUCHE quand orient[0] < 0.
         # C'est ce qui fait que la gauche du patient apparaît à DROITE de l'image.
         patient_left_is_image_right=orient[0] > 0,
+        series_uid=next(iter(uids)),
     )
 
 

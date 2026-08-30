@@ -4,11 +4,14 @@ Isolé parce qu'il change avec le contrat inter-services, pas avec la méthode d
 
 from __future__ import annotations
 
+import datetime
+
 from .measurement import stenosis_result
 
 
 def payload(analysis_id, patient, measurements, seg, artefacts, model_requested="base",
-            model_used="base", model_label="TotalSegmentator (base)") -> dict:
+            model_used="base", model_label="TotalSegmentator (base)",
+            series_uid=None, generated_at=None) -> dict:
     """Le JSON que le worker rendra au backend — forme de `AnalysisResult` (ml/app/main.py).
 
     `artifacts` est une **proposition** : le contrat actuel n'a pas ce bloc, et sans lui le
@@ -32,6 +35,13 @@ def payload(analysis_id, patient, measurements, seg, artefacts, model_requested=
 
     return {
         "analysis_id": analysis_id,
+        # Le lot doit se suffire à lui-même. Le chemin qui le contient porte le patient
+        # (decisions.md §12), mais un chemin n'est jamais interprété : sans ces trois
+        # champs, un dossier retrouvé seul n'est rattachable ni à un patient ni à une série,
+        # et l'arborescence deviendrait la seule trace du lien — un schéma de base déguisé.
+        "patient": patient,
+        "series_instance_uid": series_uid,
+        "generated_at": generated_at or datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
         "model_requested": model_requested,
         "model_used": model_used,
         "warnings": warnings_list,
