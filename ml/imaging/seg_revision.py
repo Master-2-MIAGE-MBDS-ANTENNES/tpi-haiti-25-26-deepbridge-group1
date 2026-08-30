@@ -36,6 +36,40 @@ def source_uids(series, kept) -> list[str]:
             for i in kept]
 
 
+def segment_numbers(seg) -> dict[str, int]:
+    """Numéro de segment par côté, lu DANS le fichier plutôt que supposé.
+
+    Le SEG du lot numérote 1 la droite et 2 la gauche. Celui que produit le navigateur ne
+    reprend pas forcément cette numérotation : il n'écrit que les segments non vides, et
+    les renumérote. Supposer 1 et 2 faisait échouer la relecture sur « Segment numbers
+    array contains invalid values » — et, dans le pire des cas, aurait pu mesurer la
+    gauche en croyant lire la droite.
+
+    On se rattache donc au LIBELLÉ, qui est le seul identifiant stable entre les deux
+    écrivains, et on retombe sur la numérotation par défaut s'il est absent.
+    """
+    presents = {int(n) for n in getattr(seg, "segment_numbers", []) or []}
+    par_libelle: dict[str, int] = {}
+    for numero in presents:
+        try:
+            libelle = (seg.get_segment_description(numero).segment_label or "").lower()
+        except Exception:                                    # noqa: BLE001
+            continue
+        for side in SEGMENT_NUMBERS:
+            if side in libelle:
+                par_libelle[side] = numero
+
+    out: dict[str, int] = {}
+    for side, defaut in SEGMENT_NUMBERS.items():
+        numero = par_libelle.get(side, defaut)
+        if numero in presents:
+            out[side] = numero
+        else:
+            logger.warning("Aucun segment pour le côté %s dans la révision "
+                           "(segments présents : %s)", side, sorted(presents))
+    return out
+
+
 def masks_from_seg(seg_bytes: bytes, series, kept) -> dict[str, np.ndarray]:
     """Un masque booléen par côté, dans le repère du volume recadré.
 
@@ -46,13 +80,22 @@ def masks_from_seg(seg_bytes: bytes, series, kept) -> dict[str, np.ndarray]:
 
     seg = hd.seg.segread(io.BytesIO(seg_bytes))
     uids = source_uids(series, kept)
-    masks: dict[str, np.ndarray] = {}
-    for side, number in SEGMENT_NUMBERS.items():
+    vide = np.zeros((len(kept), *series.hu(kept[0]).shape), dtype=bool)
+    masks: dict[str, np.ndarray] = {side: vide.copy() for side in SEGMENT_NUMBERS}
+    for side, number in segment_numbers(seg).items():
         pixels = seg.get_pixels_by_source_instance(
             source_sop_instance_uids=uids,
             segment_numbers=[number],
             combine_segments=False,
             assert_missing_frames_are_empty=True,
+            # Le SEG écrit par le NAVIGATEUR ne déclare pas `SpatialLocationsPreserved`,
+            # attribut que highdicom exige avant d'indexer par coupe source. Celui du lot,
+            # écrit par highdicom, le déclare — d'où une erreur qui n'apparaît que sur les
+            # révisions. Le passer outre est ici justifié et non commode : le masque du
+            # navigateur est dessiné SUR les coupes sources, sans rééchantillonnage ni
+            # recalage, donc les positions sont préservées par construction. Le
+            # rattachement reste fait par SOPInstanceUID, jamais par indice de trame.
+            ignore_spatial_locations=True,
         )
         masks[side] = np.asarray(pixels)[..., 0].astype(bool)
     return masks

@@ -383,9 +383,37 @@ Le premier essai est l'invariant qui compte : renvoyer le masque de la machine d
 redonner **exactement** son chiffre. Un décalage de trame ou un recadrage divergent aurait
 rendu un NASCET plausible, donc invérifiable à l'œil.
 
-**Reste à confirmer au navigateur.** Le volet serveur est prouvé de bout en bout, mais la
-branche export — `generateSegmentation` sur un labelmap réellement retouché à la souris —
-ne s'exécute que dans un navigateur, et la vérification s'y arrête à l'écran Keycloak.
+### Ce que l'essai au navigateur a donné — **l'export est FAUX, et refuse désormais**
+
+Éprouvé le 30 août, connecté, masque chargé. Quatre défauts se sont succédé, chacun
+invisible au typecheck :
+
+- [x] `generateLabelMaps2DFrom3D` attend un labelmap de **volume** (`scalarData`,
+      `dimensions`) ; on lui passait un labelmap de **pile**. Signature déclarée `any`,
+      donc rien ne le signalait. Corrigé via `convertStackToVolumeLabelmap`.
+- [x] dcmjs exige `SegmentedPropertyCategoryCodeSequence`, `SegmentedPropertyTypeCodeSequence`,
+      `SegmentLabel` et `SegmentAlgorithmType`. Les codes SNOMED posés sont ceux de
+      `analysis_bundle/masks.py` — une révision décrite autrement que son original ne se
+      comparerait plus.
+- [x] `datasetToBuffer` prend le dataset **naturalisé** : le dénaturaliser d'abord
+      supprimait `_meta` et l'export mourait sur `TransferSyntaxUID`.
+- [x] Le SEG du navigateur ne déclare pas `SpatialLocationsPreserved`, que highdicom
+      exige. Passé outre côté worker — le masque est dessiné SUR les coupes sources, sans
+      rééchantillonnage, donc les positions sont préservées par construction.
+
+- [ ] **CE QUI RESTE, ET QUI BLOQUE.** L'export ne rend qu'**un seul segment**, étiqueté
+      « Left carotid artery », contenant les **deux** carotides fusionnées. Le worker a donc
+      mesuré deux fois le même masque : diamètres presque doublés (3,05 → 5,90 mm) et
+      valeurs identiques des deux côtés, là où l'analyse machine donne 12 % à droite et
+      rien d'exploitable à gauche.
+
+      Cause probable : la conversion pile → volume aplatit les valeurs de segment. À
+      vérifier **en exécutant**, pas en lisant — c'est ce qui a déjà démasqué les quatre
+      défauts ci-dessus.
+
+      En attendant, `exportLabelmapAsSeg` **refuse** dès que le nombre de segments diffère
+      de deux. Un NASCET faux présenté comme une correction de médecin est la pire
+      défaillance possible de ce projet ; un bouton qui refuse vaut mieux.
 
 ---
 

@@ -10,7 +10,6 @@ declare module "dcmjs" {
     };
     DicomMetaDictionary: {
       naturalizeDataset(dict: Record<string, unknown>): Record<string, unknown>;
-      denaturalizeDataset(dataset: Record<string, unknown>): Record<string, unknown>;
     };
     datasetToBuffer(dataset: Record<string, unknown>): ArrayBuffer;
   };

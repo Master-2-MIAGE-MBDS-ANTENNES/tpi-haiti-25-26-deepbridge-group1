@@ -31,11 +31,15 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import io
 import json
 import mimetypes
 import os
 import pathlib
 import re
+import urllib.error
+import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import common
@@ -176,6 +180,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0].rstrip("/") or "/"
         taille = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(taille) if taille else b"{}"
+        m = re.fullmatch(r"/analysis/([^/]+)/outputs/revision", path)
+        if m:
+            return self._revision(m.group(1), body)
         if path != "/analysis":
             return self._json(None, 404, f"Route inconnue : {path}")
         payloads = self._payloads()
@@ -315,6 +322,63 @@ class Handler(BaseHTTPRequestHandler):
                 uid = None
         _UID[rel] = uid
         return uid
+
+    def _revision(self, analysis_id: str, body: bytes):
+        """Relaie une révision de masque au worker, comme le fait l'API .NET.
+
+        Ce serveur existe pour que le frontend s'éprouve sans la pile .NET. Le volet
+        navigateur de B2 — dessiner puis exporter — n'a pas d'autre banc d'essai : c'est
+        d'ici que viennent les coupes de la visionneuse.
+
+        La série n'est PAS devinée : elle est lue dans le SEG lui-même, qui référence son
+        `SeriesInstanceUID`. Choisir « la série la plus probable » mesurerait le masque
+        d'un examen sur les coupes d'un autre, et rendrait un NASCET plausible.
+        """
+        import email.parser
+        import email.policy
+
+        entete = f'Content-Type: {self.headers.get("Content-Type", "")}\r\n\r\n'.encode()
+        message = email.parser.BytesParser(policy=email.policy.default).parsebytes(entete + body)
+        seg_bytes = next((part.get_payload(decode=True) for part in message.iter_parts()
+                          if part.get_param("name", header="content-disposition") == "seg"), None)
+        if not seg_bytes:
+            return self._json(None, 422, "Aucun masque dans la requête (champ `seg`).")
+
+        try:
+            import pydicom
+            entetes = pydicom.dcmread(io.BytesIO(seg_bytes), stop_before_pixels=True)
+            uid = str(entetes.ReferencedSeriesSequence[0].SeriesInstanceUID)
+        except Exception as exc:
+            return self._json(None, 422, f"Révision illisible : {type(exc).__name__} — {exc}")
+
+        serie = next((s for s in self._series() if s["series_instance_uid"] == uid), None)
+        if serie is None:
+            return self._json(None, 422, f"Aucune série extraite ne porte l'UID {uid}.")
+
+        boundary = "----fixture" + uuid.uuid4().hex
+        champs = {"analysis_id": analysis_id, "patient_id": self.patient["id"],
+                  "dicom_path": serie["path"], "author": "fixture-server"}
+        corps = b""
+        for nom, valeur in champs.items():
+            corps += (f"--{boundary}\r\nContent-Disposition: form-data; "
+                      f'name="{nom}"\r\n\r\n{valeur}\r\n').encode()
+        corps += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"seg\"; "
+                  f'filename="carotid_seg.revision.dcm"\r\n'
+                  f"Content-Type: application/dicom\r\n\r\n").encode()
+        corps += seg_bytes + b"\r\n" + f"--{boundary}--\r\n".encode()
+
+        base = os.environ.get("DEEPBRIDGE_ML_URL", "http://127.0.0.1:8001")
+        requete = urllib.request.Request(
+            base + "/segment/revision", data=corps, method="POST",
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            with urllib.request.urlopen(requete, timeout=180) as r:
+                return self._json(json.loads(r.read()))
+        except urllib.error.HTTPError as e:
+            detail = json.loads(e.read() or b"{}").get("detail", f"HTTP {e.code}")
+            return self._json(None, e.code, detail)
+        except Exception as e:
+            return self._json(None, 502, f"worker ML injoignable sur {base} ({type(e).__name__})")
 
     def _series_index(self, series_id: str):
         """Index des coupes d'une série : nom de fichier, SOP UID, position z.
