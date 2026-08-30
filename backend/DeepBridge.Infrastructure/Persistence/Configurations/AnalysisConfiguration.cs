@@ -35,7 +35,13 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         builder.Property(a => a.Warnings).HasColumnName("warnings")
             .HasConversion(
                 v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
-                v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>(),
+                // Une chaîne vide N'EST PAS du JSON : Deserialize lève dessus. Les lignes
+                // antérieures à la migration valent '' (défaut de la colonne ajoutée), donc
+                // sans cette garde toute lecture d'une analyse ancienne part en 500 — y
+                // compris GET /analysis/{id} et /analysis/patient/{id}.
+                v => string.IsNullOrWhiteSpace(v)
+                    ? new List<string>()
+                    : JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>(),
                 // Sans comparateur, EF compare les RÉFÉRENCES : une liste modifiée en place
                 // ne serait jamais détectée comme sale et ne partirait pas en base. Ici la
                 // liste est toujours remplacée en bloc par Complete(), donc le défaut serait

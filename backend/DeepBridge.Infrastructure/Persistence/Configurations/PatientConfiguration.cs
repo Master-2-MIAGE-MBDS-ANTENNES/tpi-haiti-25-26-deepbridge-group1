@@ -22,7 +22,12 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
         builder.Property(p => p.RiskFactors).HasColumnName("risk_factors")
             .HasConversion(
                 v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
-                v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>());
+                // Même garde que sur Analysis.Warnings : une chaîne vide fait lever
+                // Deserialize. Le défaut n'a jamais été déclenché ici, il n'attendait qu'une
+                // ligne écrite hors EF.
+                v => string.IsNullOrWhiteSpace(v)
+                    ? new List<string>()
+                    : JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>());
         builder.Property(p => p.Notes).HasColumnName("notes").HasMaxLength(2000);
         builder.Property(p => p.Email).HasColumnName("email").HasMaxLength(254);
         builder.Property(p => p.CreatedAt).HasColumnName("created_at");
