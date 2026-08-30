@@ -98,6 +98,11 @@ export interface AnalysisResponse {
   llm_report: string;
   created_at: string;
   completed_at: string | null;
+  // Motif d'un échec, écrit par `AnalysisProcessorService` via `Fail(ex.Message)`.
+  // Il remontait jusqu'ici sans être jamais lu : l'écran affichait « Analyse échouée,
+  // veuillez réessayer » — un conseil faux quand la cause est un côté non mesurable,
+  // qui redonnera le même résultat au deuxième essai.
+  error_message?: string | null;
   // Série sur laquelle l'analyse a porté, par son SeriesInstanceUID. OPTIONNEL,
   // comme les deux champs suivants : le backend .NET ne le renvoie pas encore.
   source_series_uid?: string | null;
