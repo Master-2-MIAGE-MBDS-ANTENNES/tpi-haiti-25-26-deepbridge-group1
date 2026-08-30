@@ -5,8 +5,12 @@ série DICOM entre la requête et les trois diamètres. Le second prend de la ha
 frontend, backend, worker, et le découpage Docker qui les sépare.
 
 Les sources sont des fichiers PlantUML versionnés dans [`diagrammes/`](diagrammes/) ; les
-PNG et SVG en sont dérivés. **Modifier les images à la main les ferait diverger du code
-qu'elles décrivent.**
+PNG et SVG en sont dérivés (`cd docs && make diagrammes`). **Modifier les images à la main
+les ferait diverger du code qu'elles décrivent.**
+
+Ces diagrammes décrivent le comportement **visé**. L'écart entre eux et le code est mesuré
+et suivi dans [`todo-diagrammes-sequence.md`](todo-diagrammes-sequence.md) — cinq écarts au
+30 août 2026, dont deux verrous.
 
 ---
 
