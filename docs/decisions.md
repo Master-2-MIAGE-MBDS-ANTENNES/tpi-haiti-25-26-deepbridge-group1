@@ -459,6 +459,21 @@ au premier démarrage :
 - **`/dev/shm`.** Les chargeurs de données de nnU-Net dépassent les 64 Mo par défaut de
   Docker : `shm_size` est à relever sur le service `ml`.
 
+**Danger à traiter AVANT de monter le cache de masques.** Le worker et l'outillage ne
+calculent pas le même recadrage : `ml/tools/feature_table.py` échantillonne le profil d'air
+à `len(série) // 150`, `ml/measurement/totalseg_adapter.py` le fait à `1`. Mesuré sur une
+étude du corpus, les deux ne retiennent pas le même nombre de coupes — 617 contre 623 — donc
+**les empreintes de recadrage diffèrent**. Or `mask_cache.verify()` ne se contente pas
+d'avertir sur une empreinte qui ne correspond pas : il **purge**. Monter
+`$DEEPBRIDGE_DATA_ROOT/derived` en écriture dans le worker, en l'état, détruirait donc
+3,3 Go de masques représentant une douzaine d'heures de calcul, à la première analyse.
+
+Deux conséquences, dans cet ordre : le pas d'échantillonnage doit vivre à **un seul
+endroit** et être partagé par les deux appelants ; et tant que ce n'est pas fait, le cache se
+monte en **lecture seule**. Ce n'est pas une précaution théorique — c'est la seule chose qui
+sépare une reprise d'analyse d'une perte de données irrécupérable depuis le conteneur, qui
+n'a pas de quoi les recalculer.
+
 **Condition qui ferait changer cette décision.** Une livraison hors ligne chez le CHU, sans
 volume préparable : il faudrait alors une image auto-suffisante, et le coût de build
 redeviendrait acceptable puisqu'il serait payé une fois, pour une livraison.
