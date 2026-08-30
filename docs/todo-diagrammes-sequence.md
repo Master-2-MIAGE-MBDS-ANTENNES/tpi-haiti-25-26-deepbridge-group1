@@ -14,9 +14,12 @@ pas d'une lecture d'intention.
 > exactement le cas de `analysis_bundle` et de `OUTPUT_ROOT`. Le présent document couvre ce
 > que ce test ne peut pas voir.
 
-**État au 30 août 2026** — **4 écarts restants sur 5**, dont 2 verrous dont tout le reste
-dépend. A4 est fait : `warnings` et `model_used` remontent jusqu'à la réponse de l'API.
-Le contrôle d'intégration est passé de 12/19 à **13/19**.
+**État au 30 août 2026** — **3 écarts restants sur 5**. A4 et A5 sont faits : les
+avertissements remontent jusqu'à la réponse de l'API, et les deux routes `/outputs` sont
+servies. Le contrôle d'intégration est passé de 12/19 à **14/19**.
+
+Ce qui reste tient en une phrase : **A3 et A2 sont bloqués par A1**, et A1 est une décision
+de packaging, pas du code à écrire.
 
 ---
 
@@ -55,9 +58,9 @@ atteignable nulle part en conteneur.
 | `Job` → `DB` : `Completed` ou `Failed` + motif | ✅ | `Fail(ex.Message)` écrit bien la raison |
 | Sondage `GET /analysis/{id}` → statut | ✅ | |
 | `GET /analysis/{id}` → 200 résultat + `warnings` | ✅ | **A4 fait** — vérifié en exécution : `model_used: base` pour une demande `finetuned`, avec la raison |
-| **`GET /analysis/{id}/outputs`** → liste | ❌ | **A5** — route absente (404) |
-| **`GET …/outputs/carotid_seg.dcm`** → gzip | ❌ | **A5** — route absente |
-| auth + liste blanche + compression sur ces routes | ❌ | **A5** |
+| `GET /analysis/{id}/outputs` → liste | ✅ | **A5 fait** — 9 artefacts servis, `kind` conforme au contrat des fixtures |
+| `GET …/outputs/carotid_seg.dcm` → gzip | ✅ | **A5 fait** — 34,33 Mo → 0,073 Mo, facteur **467** |
+| auth + liste blanche + compression sur ces routes | ✅ | 401 sans jeton ; `analysis.json` et `../../../etc/passwd` → 404 |
 
 ---
 
@@ -106,8 +109,24 @@ Le diagramme montre `ML -> VOL : écrit /data/outputs/{analysis_id}/`. Cela n'ar
 `analysis_bundle` est complet mais n'est appelé nulle part depuis `/analyze`, et
 `OUTPUT_ROOT` est une constante morte — une seule occurrence dans tout `ml/`.
 
-- [ ] Appeler `analysis_bundle.build(...)` depuis `/analyze` et écrire sous
-      `/data/outputs/{analysis_id}/`.
+**Bloqué par A1, et pour deux raisons distinctes** — constaté le 30 août en préparant ce
+chantier, pas supposé :
+
+1. **Rien n'est importable.** Dans le conteneur, `numpy`, `matplotlib`, `pydicom`, `nibabel`,
+   `carotid_measure` et `analysis_bundle` sont tous absents. `build()` ne peut pas être
+   appelé.
+2. **Le port ne rend pas de quoi construire un lot.** `build(analysis_id, patient, series_,
+   kept, volume, spacing, seg, ...)` exige le volume recadré et la segmentation. Or
+   `DiameterMeasurer.measure()` rend **trois flottants**, et rien d'autre. Le bouchon, lui,
+   ne produit aucune segmentation.
+
+Le second point est le plus structurant : A3 demande une **décision de conception sur le
+port**, pas seulement un appel de fonction. Soit le port rend un objet plus riche, soit le
+cas d'usage obtient la segmentation autrement.
+
+- [ ] Trancher A1 d'abord — sans quoi rien de ceci n'est exécutable en conteneur.
+- [ ] Décider ce que le port de mesure rend : trois flottants, ou de quoi écrire un lot.
+- [ ] Appeler `analysis_bundle.build(...)` depuis `/analyze`.
 - [ ] Prévoir la purge de `/data/outputs` : rien ne l'efface aujourd'hui.
 
 *Fin :* après une analyse, `/data/outputs/{id}/` contient les masques, les aperçus, le
@@ -141,19 +160,37 @@ mesure de bouchon de passer pour une mesure** — la garde compte d'autant plus.
 > compilateur l'a signalé par un doublon. La raison remonte jusqu'au client ; c'est le
 > **frontend** qui ne la lit pas. L'écart existe, il est côté interface (voir B1).
 
-### A5 — Servir les sorties
+### A5 — Servir les sorties — **FAIT le 30 août**
 
-Deux routes du diagramme n'existent pas. Le volume `ml_outputs` est **déjà monté en lecture
-seule** dans le conteneur `api` : il ne manque que du code, aucun changement d'infra.
+- [x] `GET /analysis/{id}/outputs` — la liste `{name, kind, bytes, url}`.
+- [x] `GET /analysis/{id}/outputs/{fichier}` — le fichier lui-même.
+- [x] Les trois exigences que le diagramme porte en note.
 
-- [ ] `GET /analysis/{id}/outputs` — la liste `{name, kind, bytes, url}`.
-- [ ] `GET /analysis/{id}/outputs/{fichier}` — le fichier lui-même.
-- [ ] Les trois exigences que le diagramme porte en note : **authentification**, **liste
-      blanche** de noms de fichiers, **compression** (le DICOM SEG passe de 34 Mo à ~0,08 Mo,
-      facteur 300).
+*Constaté*, sur un lot réel déposé dans le volume :
 
-*Fin :* `…/carotid_seg.dcm` se télécharge compressé sous authentification, et un nom hors
-liste blanche est refusé.
+| Exigence | Résultat |
+|---|---|
+| authentification | 401 sans jeton |
+| liste blanche | `analysis.json` → 404, `../../../etc/passwd` → 404, `report.md` → 200 |
+| compression | 34,33 Mo → **0,073 Mo**, facteur **467** |
+
+La liste est construite en **lisant le répertoire**, pas en croyant le bloc `artifacts`
+d'`analysis.json`. La liste blanche est donc la même pour les deux routes — elles ne peuvent
+pas diverger — et le nom demandé doit correspondre à une entrée réellement listée : il n'y a
+nulle part de concaténation d'un chemin fourni par l'appelant.
+
+Sur une analyse existante dont le worker n'a rien écrit, la route rend une **liste vide**, pas
+un 404 : « analyse inconnue » et « pas encore de sorties » ne sont pas la même chose. **Tant
+que A3 n'est pas fait, c'est le cas nominal de toute analyse réelle.**
+
+> **Une régression trouvée par un cas limite de ce chantier.** En demandant `/outputs` sur une
+> analyse *antérieure* à la migration de A4, on obtenait un 500 : la colonne `warnings` avait
+> été créée avec un défaut de chaîne vide, qui n'est pas du JSON. Les 369 analyses existantes
+> étaient devenues illisibles, `GET /analysis/{id}` compris. Corrigé.
+>
+> **Leçon à retenir pour les migrations :** une colonne non-nullable avec conversion doit être
+> éprouvée sur une ligne **antérieure**. Aucun de nos contrôles ne le fait — `integration_check.py`
+> crée toujours ses propres données, donc toujours neuves.
 
 ### B1 — Réparer l'appel d'upload côté frontend
 
@@ -191,9 +228,8 @@ Corriger le diagramme fait aussi tomber une incohérence de lecture : le groupe
 ## Ordre recommandé
 
 1. ~~**A4**~~ — fait le 30 août.
-2. **A5** — rend utilisable la visionneuse déjà écrite, aucun changement d'infra. À faire
-   avec **A3** ou juste après : sans les sorties écrites, ces routes serviraient un dossier
-   vide.
+2. ~~**A5**~~ — fait le 30 août. Les routes servent un dossier vide tant que A3 n'est pas
+   fait : c'est attendu, et c'est ce qui rend A1 urgent.
 3. **B1** — sans quoi un dépôt depuis l'interface ne mène nulle part. Y ajouter l'affichage
    d'`error_message`, qui remonte déjà de l'API.
 4. **A1** — le verrou ; il conditionne A2 et la valeur clinique de tout le reste.
