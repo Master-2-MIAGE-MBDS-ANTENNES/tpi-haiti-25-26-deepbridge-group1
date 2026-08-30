@@ -56,7 +56,10 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
                 result.ComplicationRisk,
                 result.Recommendation,
                 result.RecommendationRationale,
-                result.LlmReport);
+                result.LlmReport,
+                result.ModelRequested,
+                result.ModelUsed,
+                result.Warnings);
 
             await cmdRepo.UpdateAsync(analysis, ct);
             logger.LogInformation("Analysis {Id} completed", analysisId);

@@ -21,6 +21,14 @@ public class Analysis
     public string? LlmReport { get; private set; }
     public string? ErrorMessage { get; private set; }
 
+    // Ce que le moteur a RÉELLEMENT fait, par opposition à ce qu'on lui a demandé.
+    // `ModelUsed` différent de `ModelRequested` signale un repli ; `Warnings` en donne la
+    // raison. Sans ces trois champs, une analyse servie par un bouchon est indiscernable
+    // d'une mesure.
+    public string? ModelRequested { get; private set; }
+    public string? ModelUsed { get; private set; }
+    public List<string> Warnings { get; private set; } = [];
+
     // Surgical record (from CHU Nice dataset)
     public DateOnly? InterventionDate { get; private set; }
     public int? SurgicalTechnique { get; private set; }   // 1 = patch, 2 = eversion
@@ -73,7 +81,10 @@ public class Analysis
         double complicationRisk,
         string recommendation,
         string recommendationRationale,
-        string llmReport)
+        string llmReport,
+        string? modelRequested = null,
+        string? modelUsed = null,
+        IReadOnlyList<string>? warnings = null)
     {
         Status = AnalysisStatus.Completed;
         RightCarotid = rightCarotid;
@@ -83,6 +94,9 @@ public class Analysis
         Recommendation = recommendation;
         RecommendationRationale = recommendationRationale;
         LlmReport = llmReport;
+        ModelRequested = modelRequested;
+        ModelUsed = modelUsed;
+        Warnings = warnings is null ? [] : [.. warnings];
         CompletedAt = DateTime.UtcNow;
     }
 

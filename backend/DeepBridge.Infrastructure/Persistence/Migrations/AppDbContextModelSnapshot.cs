@@ -92,6 +92,16 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("llm_report");
 
+                    b.Property<string>("ModelRequested")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("model_requested");
+
+                    b.Property<string>("ModelUsed")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("model_used");
+
                     b.Property<string>("ModelVariant")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -154,6 +164,11 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                     b.Property<int?>("SurgicalTechnique")
                         .HasColumnType("integer")
                         .HasColumnName("surgical_technique");
+
+                    b.Property<string>("Warnings")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("warnings");
 
                     b.HasKey("Id");
 

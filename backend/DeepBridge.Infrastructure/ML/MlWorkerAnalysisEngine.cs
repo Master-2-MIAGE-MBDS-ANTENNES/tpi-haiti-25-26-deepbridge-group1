@@ -68,7 +68,10 @@ public class MlWorkerAnalysisEngine : IAnalysisEngine
             ComplicationRisk: result.ComplicationRisk,
             Recommendation: result.Recommendation,
             RecommendationRationale: result.RecommendationRationale,
-            LlmReport: result.LlmReport);
+            LlmReport: result.LlmReport,
+            ModelRequested: result.ModelRequested,
+            ModelUsed: result.ModelUsed,
+            Warnings: result.Warnings);
     }
 
     private static StenosisResult? MapStenosis(MlStenosisResult? r) =>

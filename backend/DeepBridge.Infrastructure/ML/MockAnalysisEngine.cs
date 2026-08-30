@@ -43,6 +43,9 @@ public class MockAnalysisEngine : IAnalysisEngine
             RecommendationRationale:
                 $"Sténose {right.Severity} à {right.NascetPercent}% (NASCET) sur la carotide droite, "
                 + $"chirurgie recommandée. Modèle {label}.",
+            ModelRequested: isFineTuned ? "finetuned" : "base",
+            ModelUsed: isFineTuned ? "finetuned" : "base",
+            Warnings: ["Moteur de démonstration : les diamètres ne proviennent pas du DICOM."],
             LlmReport:
                 $"## Rapport\n\n- Carotide droite : {right.NascetPercent}% NASCET ({right.Severity})\n"
                 + $"- Carotide gauche : {left.NascetPercent}% NASCET ({left.Severity})\n\n"
