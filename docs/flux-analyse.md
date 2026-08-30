@@ -303,6 +303,15 @@ C'est l'ajout le moins cher du lot : trois champs et une route.
 
 ### 5.2 Corriger : oui, mais pas en peignant dans le navigateur d'abord
 
+> **Renversé le 30 août 2026 — voir [`decisions.md`](decisions.md) §12.** L'ordre posé
+> ci-dessous reste juste sur le fond, mais son estimation de coût était fausse pour ce
+> dépôt : `BrushTool`, `EraserTool` et `RegionSegmentPlusTool` sont déjà enregistrés dans le
+> viewer, la bibliothèque livre le reste, et la lecture d'un DICOM SEG est déjà écrite.
+> L'étape 3 ne demande donc pas des semaines — il manque l'export du masque corrigé, une
+> route de dépôt, et la re-mesure. Elle est décidée. Le second argument de cette section,
+> lui, tient toujours : personne ne connaît le taux de correction — et c'est précisément
+> l'édition qui le mesurera.
+
 L'outil de correction est **déjà tranché** : 3D Slicer ou ITK-SNAP (§5.5 du plan
 d'implémentation), pas un éditeur maison. Reconstruire un pinceau 3D, l'annulation et la
 propagation entre coupes dans cornerstone3d représente des semaines de travail, pour un

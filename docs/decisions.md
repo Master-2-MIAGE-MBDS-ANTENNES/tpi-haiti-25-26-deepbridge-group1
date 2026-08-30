@@ -576,6 +576,54 @@ remplacement.
 outil de dessin. Toute révision **re-déclenche la mesure** et affiche l'écart avec la mesure
 machine : c'est cet écart qui a une valeur clinique, et c'est lui qui alimente le §9.
 
+### Corriger dans le navigateur — §5.2 renversé le 30 août 2026
+
+**Décision.** L'édition du masque se fait **dans la visionneuse**, et maintenant. C'est
+l'étape 3 de [`flux-analyse.md`](flux-analyse.md) §5.2, qui la plaçait en dernier et sous
+condition.
+
+**Ce qui renverse l'argument.** §5.2 écartait l'éditeur intégré au motif que « reconstruire
+un pinceau 3D, l'annulation et la propagation entre coupes représente des semaines de
+travail ». Ce motif ne tient pas pour ce dépôt : rien de tout cela n'est à reconstruire.
+
+| Ce que §5.2 supposait à écrire | État réel, vérifié |
+|---|---|
+| un pinceau 3D | `BrushTool` et `EraserTool` sont **déjà enregistrés** dans le viewer |
+| la propagation entre coupes | `RegionSegmentPlusTool` déjà enregistré ; `PaintFillTool`, `CircleScissorsTool`, `RectangleScissorsTool`, `LabelmapEditWithContour` livrés par la bibliothèque |
+| l'annulation | `createLabelmapMemo` fournit le mécanisme de mémo sur lequel elle se construit |
+| lire un masque DICOM SEG | **déjà fait** — `adaptersSEG.Cornerstone3D.Segmentation.createFromDICOMSegBuffer` |
+
+L'estimation de §5.2 valait pour un éditeur écrit de zéro. Elle ne vaut pas pour une pile où
+cornerstone3d 5.8 et `@cornerstonejs/adapters` sont installés et où la moitié des outils sont
+déjà branchés.
+
+**Ce qui reste réellement à faire**, et c'est court :
+
+| # | Travail | Où |
+|---|---|---|
+| 1 | Exporter le labelmap corrigé en DICOM SEG — le **symétrique exact** de la lecture déjà écrite | `generateSegmentation` d'`@cornerstonejs/adapters`, dans `SegmentationPanel.tsx` |
+| 2 | Une route **POST** pour déposer une révision | `AnalysisOutputEndpoints.cs` n'a aujourd'hui aucun `MapPost` |
+| 3 | Re-déclencher la mesure sur le masque corrigé | règle déjà posée plus haut dans ce §12 |
+
+**Ce qui ne change pas.** 3D Slicer reste le bon outil pour l'**annotation de fond** —
+produire les 20 à 30 cas d'entraînement où l'on ajoute la carotide externe, absente de
+TotalSegmentator. Le navigateur sert la **retouche d'une lumière sur une coupe**, dans le fil
+de la lecture. Les deux gestes sont différents, et §12 les traite pareil : chacun produit une
+révision, avec sa provenance.
+
+**Ce que cette décision coûte, et qu'il faut regarder en face.** §5.2 avançait un second
+argument, celui-là intact : *personne ne connaît le taux de correction*. Ouvrir l'édition
+avant de le mesurer, c'est risquer de construire pour un besoin rare. Le contre-argument
+retenu est que l'édition **est** l'instrument de mesure — chaque révision enregistrée donne
+un point, et §12 en fait la seule source d'annotations que ce projet produira. On accepte
+donc de construire l'outil qui produit le chiffre, faute d'un autre dispositif qui le
+fournirait.
+
+**Condition qui ferait changer cette décision.** Si les révisions montrent que la
+segmentation est jugée juste dans l'immense majorité des cas, l'édition redevient un confort
+et l'effort se reporte sur ce que les corrections désignent — vraisemblablement la
+bifurcation, déjà identifiée comme le point de rupture.
+
 **La tension à trancher — corriger *où*.** `flux-analyse.md` §5.2 a déjà écarté l'éditeur
 intégré au navigateur, avec un argument qui tient : reconstruire un pinceau 3D, l'annulation
 et la propagation entre coupes représente des semaines de travail pour un résultat inférieur
