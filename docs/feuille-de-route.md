@@ -86,14 +86,25 @@ chemins identiques dans tous les conteneurs, contrat de sortie d'analyse
 lecture seule dans le conteneur `api` : servir les sorties ne demande **aucun changement
 d'infra**, seulement du code.
 
+**Acquis depuis le 29 août, et vérifié en marche, pas en lecture.** `MlWorkerAnalysisEngine`
+remplace `MockAnalysisEngine` ; une analyse lancée depuis l'API est réellement calculée par
+le worker, qui journalise l'appel avec le chemin de la série. La colonne de raison d'échec
+existe (`AddAnalysisErrorMessage`).
+
+Il a fallu deux correctifs pour y arriver, et aucun des deux ne se voyait sans faire tourner
+les services ensemble — `dotnet build` passait, les 112 tests Python passaient :
+
+| Défaut | Effet | Correctif |
+|---|---|---|
+| `ExistsAsync` n'appelait que `File.Exists`, faux pour un **répertoire** | tout `POST /analysis` sur une série du corpus rendait **404** | `\|\| Directory.Exists(...)` |
+| `AddScoped<IAnalysisEngine, MlWorkerAnalysisEngine>` **reconstruisait** le client typé, sans son `BaseAddress` | **125 analyses en `failed`**, « An invalid request URI was provided » | résolution depuis le client typé |
+
 **Reste.**
 
 | Tâche | Où | Note |
 |---|---|---|
-| Élargir le contrat .NET aux champs que le worker rend déjà : `model_requested`, `model_used`, `warnings` | `AnalysisEngineResult.cs`, entité `Analysis`, `AnalysisDto.cs` + **migration EF** | le frontend les type déjà en optionnel avec la mention « le backend ne les renvoie pas encore » |
-| Enregistrer la **raison** d'un échec — `Analysis.Fail()` n'en stocke aucune, alors que le worker refuse en 422 avec un motif métier | `Analysis.cs`, migration, DTO | sans cela, le critère de refus de l'item 5 est inatteignable |
-| `HttpAnalysisEngine` à la place de `MockAnalysisEngine` | `DependencyInjection.cs:35` | **pas « une ligne »** : dépend des deux tâches ci-dessus |
-| Upload rangé `patient/étude/série` — aujourd'hui un **fichier** `{patientId}/{guid}_{nom}`, alors que le worker exige un **répertoire** (`series_exists=os.path.isdir`) | `LocalFileStorageService.cs:15` | tout `POST /analysis` sur un chemin d'upload part en 422 |
+| Remonter `warnings` jusqu'à la réponse de l'API — le worker les produit, le backend ne les transmet pas | `AnalysisEngineResult.cs`, entité `Analysis`, `AnalysisDto.cs` + **migration EF** | sans eux, un repli sur le bouchon est **invisible à l'écran**. Le frontend les type déjà en optionnel |
+| Upload rangé `patient/étude/série` — l'upload produit un **fichier** `{patientId}/{guid}_{nom}`, là où une analyse porte sur un **répertoire** de série | `LocalFileStorageService.cs` | le chemin rendu par l'upload n'est pas utilisable tel quel |
 | Écrire réellement les sorties : `analysis_bundle.build` n'est **jamais appelé** depuis `/analyze`, et `OUTPUT_ROOT` est une constante morte | `ml/app/main.py` | le lot de sorties existe et est complet, il n'est pas branché |
 | Routes `GET /analysis/{id}/outputs[/{fichier}]` — auth, liste blanche, compression | `AnalysisEndpoints.cs` | |
 | `GET /dataset/series` et `/dataset/series/{id}/files` (remplacent `DICOM_SERIES` en dur) | API + `analysis/page.tsx:244` | servies aujourd'hui par `fixture_server.py` seul |
@@ -106,7 +117,9 @@ d'infra**, seulement du code.
 **Definition of done.**
 
 - [ ] Un `POST /analysis` sur une série du corpus aboutit à `Completed` avec des mesures
-      **issues du DICOM** ; `MockAnalysisEngine` n'est plus référencé dans le code.
+      **issues du DICOM**. La moitié est acquise : `MockAnalysisEngine` n'est plus
+      référencé et l'analyse atteint `Completed` en passant par le worker ; les diamètres
+      restent ceux du bouchon tant que `ml/tools/` n'est pas dans l'image.
 - [ ] La réponse `GET /analysis/{id}` porte `warnings`, `model_requested` et `model_used`.
       Une analyse repliée sur le bouchon le **dit** jusqu'à l'écran.
 - [ ] Une analyse échouée porte sa **raison** en base et à l'écran, pas seulement
@@ -123,7 +136,7 @@ d'infra**, seulement du code.
       `Running`.
 - [ ] **`python3 ml/tools/integration_check.py` passe ses 19 contrôles.** C'est la forme
       exécutable des critères ci-dessus : quand il rend 0, l'item 1 est fait.
-      **11/19 au 29 août 2026.**
+      **12/19 au 29 août 2026**, après les deux correctifs ci-dessus.
 
 ---
 
@@ -297,7 +310,8 @@ recevable. Et, depuis le 20 août, côté interface :
 - [x] Les avertissements sont visibles **sans dérouler la page**.
 - [x] Les trois aperçus et le rapport sont accessibles depuis l'écran d'analyse.
 - [ ] Les mêmes écrans fonctionnent contre le backend .NET, `fixture_server.py` arrêté.
-- [ ] Aucun indicateur de remplissage n'est présenté comme un pronostic sans mention.
+- [x] Aucun indicateur de remplissage n'est présenté comme un pronostic sans mention —
+      la carte « Indicateurs pronostiques » porte un badge **valeurs de démonstration**.
 - [ ] Le médecin peut consigner un avis par côté, et cet avis est relu au chargement.
 
 ---
@@ -311,7 +325,7 @@ recevable. Et, depuis le 20 août, côté interface :
 | `pytest ml/tests -q` | le code ML, sans réseau ni disque | **112 passent** |
 | `ruff check ml` | style Python | propre |
 | `dotnet build` | compilation .NET | **0 erreur**, 11 avertissements |
-| `python3 ml/tools/integration_check.py` | **les services entre eux**, stack en marche | **11/19** |
+| `python3 ml/tools/integration_check.py` | **les services entre eux**, stack en marche | **12/19** |
 
 Les trois premiers ne voient pas ce que voit le quatrième : un chemin monté au mauvais
 endroit, une route absente ou un adaptateur jamais branché passent tous les tests
@@ -321,26 +335,29 @@ unitaires du monde. Ce que le contrôle d'intégration établit, mesuré le 29 a
 |---|---|
 | **les chemins `/data` sont bien identiques** dans `api` et `ml` | le pari d'architecture central tient |
 | le worker **refuse** un chemin inexistant (422) et **annonce** son repli de modèle | conforme |
-| l'API **n'appelle jamais** le worker | 0 occurrence de l'`analysis_id` dans les logs de `ml` ; `/data/outputs` reste vide |
-| l'API rend un **NASCET sur un chemin inexistant** | `completed`, 60 %, « chirurgie recommandée ». Le bouchon n'est pas neutre : il fabrique un avis là où la chaîne réelle refuserait |
+| l'API **appelle bien le worker** | acquis le 29 août après deux correctifs ; le worker journalise l'`analysis_id` reçu avec le chemin de la série |
+| les diamètres **ne viennent pas du DICOM** | le worker le dit dans ses `warnings` — il ne laisse pas croire à une mesure |
+| l'API **ne transmet pas** ces `warnings` | le repli sur le bouchon est donc invisible à l'écran : c'est le prochain maillon |
 | `/dataset/series`, `/segment/status`, `/analysis/{id}/outputs` | **404** — le DNS `ml` résout pourtant depuis `api`, il ne manque que du code |
 
 **Reste.**
 
 | Tâche | Note |
 |---|---|
-| **Vider les sorties des notebooks avant commit** — ils sont indexés avec leurs sorties, dont **26 images** (jusqu'à 3,1 Mo pour le notebook 02) | ce sont des coupes de scanner : c'est aussi le critère « aucune donnée patient dans le dépôt » qui tombe |
 | 3 paquets NuGet en vulnérabilité haute : `System.IO.Packaging` 6.0.0, `Microsoft.OpenApi` 2.0.0 | `NU1903` au build |
 | `CS8625` dans `PatientEndpoints.cs:93` | littéral `null` sur un type non-nullable |
-| **Reconstruire les images avant de conclure quoi que ce soit côté API** | le conteneur `api` en service date du 24 août, le dernier commit du 27 : ce qui tourne n'est pas ce qui est dans git (l'analyse se termine en 1,1 s alors que le `MockAnalysisEngine` du dépôt attend 8 s) |
+| **Reconstruire les images avant de conclure quoi que ce soit** | un conteneur qui date d'avant le dernier commit fait mesurer autre chose que le dépôt. Les deux défauts du 29 août sont restés invisibles tant que l'image de l'API datait du 24 |
+| `GET /patients/` sans paramètres rend **400** : `skip` et `limit` sont des `int` non-nullables sans valeur par défaut | le corps de la route prévoit pourtant un défaut, devenu du code mort. Le frontend passe toujours les deux, ce qui masque le défaut |
 
 **Definition of done.**
 
 - [ ] Aucune affirmation non mesurée dans les documents : chaque chiffre renvoie à un
       notebook ou à un script qui le reproduit.
-- [ ] Les notebooks sont committés **sorties vidées** (`nbconvert --clear-output`).
-- [ ] Aucune donnée patient dans le dépôt — ni image, ni masque, ni PDF de rapport.
-      **Non tenu aujourd'hui** : voir la ligne « vider les sorties » ci-dessus.
+- [x] Les notebooks sont committés **sorties vidées** (`nbconvert --clear-output`).
+- [x] Aucune donnée patient dans le dépôt — ni image, ni masque, ni PDF de rapport. Les
+      26 images des notebooks ont été retirées avant versement, et les PDF qui embarquent
+      des figures de notebooks ne sont plus versionnés du tout (`docs/Makefile` les
+      régénère).
 - [ ] Le build .NET ne signale plus de vulnérabilité de sévérité haute.
 - [ ] Les conteneurs en service sont construits depuis le dernier commit — un contrôle
       d'intégration exécuté contre une image périmée ne prouve rien.
