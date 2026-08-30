@@ -114,7 +114,14 @@ est supprimé. Pic disque ~1 Go quel que soit `--limit`. Écrit dans
 `$DEEPBRIDGE_DATA_ROOT/dataset/scan/<étude>/`, que `api` et `ml` voient tous deux sous
 `/data/dataset/scan/`.
 
-## 5. La chaîne de mesure : `dicom_volume.py`, `neck_bounds.py`, `totalseg.py`, `mask_cache.py`, `carotid_measure.py`
+## 5. La chaîne de mesure — déplacée dans [`ml/imaging/`](../imaging/)
+
+> **Depuis le 30 août, ces modules ne sont plus ici.** Ils forment le cœur du service, pas
+> de l'outillage d'atelier : tant qu'ils vivaient dans `ml/tools/`, que le `Dockerfile` ne
+> copie pas, le worker repliait toujours sur le bouchon. Ils sont dans `ml/imaging/`, copié
+> par l'image. Les appelants écrivent `from imaging import dicom_volume`.
+>
+> La description ci-dessous reste valable — seul le chemin a changé.
 
 Ce ne sont pas des scripts mais des **modules**, appelés par
 [`ml/notebooks/02-segmentation-et-mesure.ipynb`](../notebooks/README.md) et préfigurant

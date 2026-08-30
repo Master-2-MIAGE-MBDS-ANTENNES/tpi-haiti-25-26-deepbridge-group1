@@ -41,7 +41,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-import mask_cache
+from . import mask_cache
 
 # {tâche: {côté: classe TotalSegmentator}}. `total` = carotide primitive,
 # `headneck_bones_vessels` = carotide interne. Les deux sont gratuites (pas de licence).

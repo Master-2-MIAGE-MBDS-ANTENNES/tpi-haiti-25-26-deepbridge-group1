@@ -4,11 +4,10 @@ Il ne réimplémente rien. La chaîne existe déjà et a été éprouvée dans l
 04 ; cet adaptateur l'appelle dans l'ordre — lecture de la série, bornage du cou,
 segmentation, profil de diamètre, choix des trois points.
 
-Limite de packaging, à trancher : ces modules vivent dans `ml/tools/`, que le Dockerfile
-ne copie pas dans l'image du worker. L'adaptateur importe donc tardivement et se déclare
-indisponible en nommant ce qui manque, plutôt que de faire échouer le worker au démarrage.
-Le rendre utilisable en conteneur demande de déplacer la chaîne dans un paquet copié par
-l'image, ou de publier `tools` comme dépendance installable.
+La chaîne vit dans `ml/imaging/`, copié par l'image depuis le 30 août. L'import reste
+tardif : `totalsegmentator` n'est pas installé par défaut — il tire torch et nnU-Net — donc
+l'adaptateur se déclare indisponible en nommant ce qui manque, plutôt que de faire échouer
+le worker au démarrage.
 """
 
 from __future__ import annotations
@@ -34,17 +33,15 @@ class TotalSegmentatorMeasurer:
 
     def _chain(self):
         """Import tardif : l'absence des dépendances ne doit pas empêcher le worker de démarrer."""
-        import carotid_measure
-        import dicom_volume
-        import neck_bounds
+        from imaging import carotid_measure, dicom_volume, neck_bounds
         return dicom_volume, neck_bounds, carotid_measure
 
     def available(self) -> tuple[bool, str]:
         try:
             self._chain()
         except ImportError as exc:
-            return False, (f"chaîne de mesure non importable ({exc.name} absent) : "
-                           f"`ml/tools/` n'est pas dans l'image du worker")
+            return False, (f"chaîne de mesure non importable : {exc.name} absent de "
+                           f"l'environnement du worker")
         ready, reason = self.segmenter.available()
         if not ready:
             return False, reason

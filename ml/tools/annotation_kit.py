@@ -34,8 +34,8 @@ import numpy as np
 import pandas as pd
 
 import common
-import dicom_volume as dv
-import totalseg as ts
+from imaging import dicom_volume as dv
+from imaging import totalseg as ts
 
 # Six classes, et non deux. L'absence de classe pour la carotide EXTERNE est ce qui fait
 # décrocher le modèle de base à la bifurcation (docs/continuite-masque.md §1) : si nos

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-import carotid_measure as cm
+from imaging import carotid_measure as cm
 
 
 def measure(seg, spacing, z) -> dict:

@@ -36,7 +36,7 @@ ignore = ["E501"]
 # `tools/` n'étant pas un paquet, ruff prendrait ces modules pour des dépendances
 # tierces et les mélangerait avec pydicom ou numpy.
 known-first-party = [
-    "common", "domain", "models", "measurement", "usecases", "analysis_bundle", "annotation_kit", "audit_annotations",
+    "common", "domain", "imaging", "models", "measurement", "usecases", "analysis_bundle", "annotation_kit", "audit_annotations",
     "carotid_measure", "centerline", "deep_scan", "dicom_metadata_xlsx",
     "dicom_volume", "extract_studies", "feature_table", "fixture_server",
     "inventory", "main", "mask_cache", "match_clinical", "neck_bounds",

@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # `from domain import stenosis`, `from models import ...`, `from measurement import ...`, `from usecases import ...`.
 COPY domain/ ./domain/
 COPY models/ ./models/
+COPY imaging/ ./imaging/
 COPY measurement/ ./measurement/
 COPY usecases/ ./usecases/
 COPY app/ ./app/

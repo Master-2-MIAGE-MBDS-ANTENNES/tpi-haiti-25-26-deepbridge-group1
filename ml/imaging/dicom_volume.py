@@ -92,7 +92,7 @@ def load_series(directory: str | pathlib.Path) -> Series:
 # Ré-export : le bornage cervical vit désormais dans `neck_bounds.py` (une responsabilité
 # par module). Ces noms restent accessibles via `dicom_volume` — les notebooks 01 à 07
 # appellent `dv.find_neck`, `dv.air_profile`, `dv.crop_indices`, `dv.LUNG_MM2`.
-from neck_bounds import (  # noqa: E402,F401
+from .neck_bounds import (  # noqa: E402,F401
     AIR_HU,
     BODY_HU,
     LUNG_MM2,

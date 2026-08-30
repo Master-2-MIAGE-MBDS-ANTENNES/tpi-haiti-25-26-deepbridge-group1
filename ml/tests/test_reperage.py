@@ -8,8 +8,8 @@ réintroduisant l'erreur.
 import numpy as np
 import pytest
 
-import dicom_volume as dv
 import vessel_repair as vr
+from imaging import dicom_volume as dv
 
 
 def _profil(z_pas=1.0, **runs):

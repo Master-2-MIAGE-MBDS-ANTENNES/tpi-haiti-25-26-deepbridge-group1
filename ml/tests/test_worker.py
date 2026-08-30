@@ -9,9 +9,9 @@ désormais, ce sont les FRONTIÈRES des seuils, aux valeurs où la gradation bas
 
 import pytest
 
-import carotid_measure as cm
 import main as worker
 from domain import decision, stenosis
+from imaging import carotid_measure as cm
 
 
 class TestResolveModel:

@@ -62,7 +62,7 @@ def test_eca_n_est_jamais_bootstrappable():
 
 def test_tasks_follow_totalseg():
     """Une divergence ferait chercher des masques dans un dossier que le cache n'écrit pas."""
-    import totalseg as ts
+    from imaging import totalseg as ts
     assert set(yd.FROM_MASK) == set(ts.TASKS)
 
 

@@ -2,7 +2,15 @@ fastapi==0.115.6
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
 
-# À ajouter par l'équipe ML quand TotalSegmentator sera branché :
+# La chaîne d'imagerie (ml/imaging/) : lecture DICOM, bornage cervical, mesure.
+# Ces trois paquets pèsent ~120 Mo — c'est le prix d'une mesure qui lit vraiment le DICOM.
+numpy==2.2.1
+scipy==1.15.0
+pydicom==3.0.1
+
+# À installer pour que la SEGMENTATION tourne, et pas seulement la lecture et la mesure.
+# `totalseg.available()` teste `import totalsegmentator.python_api` ; `run_cli` appelle
+# ensuite l'exécutable. Le paquet tire torch et nnU-Net : compter plusieurs gigaoctets
+# d'image. Décision à prendre séparément, elle ne concerne plus le packaging de la chaîne.
 # TotalSegmentator
 # nibabel
-# pydicom
