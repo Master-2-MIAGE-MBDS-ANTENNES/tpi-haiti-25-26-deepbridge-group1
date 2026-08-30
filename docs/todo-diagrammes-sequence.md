@@ -14,12 +14,13 @@ pas d'une lecture d'intention.
 > exactement le cas de `analysis_bundle` et de `OUTPUT_ROOT`. Le présent document couvre ce
 > que ce test ne peut pas voir.
 
-**État au 30 août 2026** — **3 écarts restants sur 5**. A4 et A5 sont faits : les
-avertissements remontent jusqu'à la réponse de l'API, et les deux routes `/outputs` sont
-servies. Le contrôle d'intégration est passé de 12/19 à **14/19**.
+**État au 30 août 2026** — **3 écarts restants sur 5**, dont un à moitié franchi. A4 et A5
+sont faits ; A1 a réglé sa partie structurelle. Le contrôle d'intégration est à **14/19**.
 
-Ce qui reste tient en une phrase : **A3 et A2 sont bloqués par A1**, et A1 est une décision
-de packaging, pas du code à écrire.
+Ce qui reste tient en une phrase : **une seule installation sépare le worker d'une mesure
+réelle**. La chaîne est dans l'image depuis le 30 août ; il manque TotalSegmentator, qui
+tire torch et nnU-Net. C'est une décision de coût, plus un problème de structure — et A2 et
+A3 en dépendent tous les deux.
 
 ---
 
@@ -30,8 +31,8 @@ de packaging, pas du code à écrire.
 | `POST /analyze` → `AnalysisCommand` | ✅ | |
 | `resolve_model`, repli annoncé dans `warnings` | ✅ | vérifié en exécution : `model_used` ≠ `model_requested` |
 | série absente → `SeriesUnavailable` → **422** | ✅ | vérifié : 422 rendu sur un chemin inexistant |
-| boucle par côté → `Adapter.measure(...)` | ❌ | **A1** — en conteneur, c'est `StubMeasurer` qui répond |
-| `load_series`, `find_neck`, `segment`, `pick_diameters` | ❌ | **A1** — la chaîne existe mais n'est pas dans l'image |
+| boucle par côté → `Adapter.measure(...)` | ❌ | **A1** — c'est encore `StubMeasurer` qui répond, faute de TotalSegmentator installé |
+| `load_series`, `find_neck`, `segment`, `pick_diameters` | ⚠️ | **A1 à moitié** — la chaîne est dans l'image depuis le 30 août ; la segmentation n'y tourne pas encore |
 | `find_neck` invalide → `ValueError` → refus | ⚠️ | écrit, jamais exercé (**A2**) |
 | minimum au plancher → côté non recevable | ⚠️ | idem (**A2**) |
 | `domain.assess`, `domain.recommend` | ✅ | |
@@ -66,25 +67,40 @@ atteignable nulle part en conteneur.
 
 ## Ce qu'il reste à faire
 
-### A1 — Mettre la chaîne de mesure dans l'image du worker
+### A1 — Mettre la chaîne de mesure dans l'image du worker — **à moitié fait**
 
-**Le verrou.** `ml/measurement/totalseg_adapter.py` importe `dicom_volume`, `neck_bounds` et
-`carotid_measure`, qui vivent dans `ml/tools/` — dossier que le `Dockerfile` ne copie pas, et
-dont les dépendances (pydicom, scipy, TotalSegmentator) sont en commentaire dans
-`ml/requirements.txt`.
+La chaîne vivait dans `ml/tools/`, que le `Dockerfile` ne copie pas : en conteneur,
+`available()` était faux, `resolve_measurer()` retombait sur le bouchon, et **six flèches du
+diagramme 1 n'étaient jamais parcourues**.
 
-Conséquence : en conteneur, `available()` est faux, `resolve_measurer()` retombe sur le
-bouchon, et **six flèches du diagramme 1 ne sont jamais parcourues**. Le worker le dit dans
-ses `warnings` — il ne ment pas — mais le diagramme n'est pas tenu.
-
-- [ ] Trancher : déplacer la chaîne dans un paquet copié par l'image, **ou** publier `tools`
-      comme dépendance installable. Les deux font grossir l'image ; c'est le prix d'une
-      mesure réelle en conteneur.
-- [ ] Ajouter les dépendances correspondantes à `ml/requirements.txt`.
+- [x] Déplacer la chaîne dans un paquet copié par l'image : cinq modules passent de
+      `ml/tools/` à **`ml/imaging/`**, à côté de `domain/`, `models/` et `measurement/`.
+- [x] Ajouter les dépendances correspondantes — numpy, scipy, pydicom. Image du worker :
+      **594 Mo**.
+- [ ] **Installer TotalSegmentator dans l'image.** `totalseg.available()` teste
+      `import totalsegmentator.python_api`, et `run_cli` appelle ensuite l'exécutable. Le
+      paquet tire torch et nnU-Net : plusieurs gigaoctets. C'est une décision de coût, plus
+      un problème de structure.
+- [ ] Passer le `device` par défaut de `run_cli` de `mps` à `cpu` côté worker. `mps` est
+      Apple Metal ; il n'existe pas dans un conteneur Linux.
 - [ ] Monter `/data/derived` en écriture pour le worker, **ou** faire écrire le cache de
-      masques sous `/data/outputs`. `derived_root` désigne aujourd'hui un chemin que
+      masques sous `/data/outputs`. `derived_root` désigne un chemin que
       `infra/docker-compose.yml` ne monte pas — l'écriture partirait dans la couche du
       conteneur.
+
+*Mesure du progrès* — le motif d'indisponibilité a changé de nature, ce qui vaut mieux
+qu'un compteur :
+
+| Avant | Après le déplacement |
+|---|---|
+| « chaîne non importable : `ml/tools/` n'est pas dans l'image du worker » | « **TotalSegmentator n'est pas installé dans cet environnement** » |
+
+Le problème de structure est réglé ; il reste un problème d'installation.
+
+> **Un piège rencontré, à ne pas reproduire.** Ruff classait `imaging` en dépendance tierce
+> et le triait donc **avant** `import common`, qui pose la racine `sys.path` — les cinq
+> outils de l'hôte ne démarraient plus, alors que `ruff check` était vert. Il a fallu les
+> **lancer** pour s'en apercevoir. `imaging` est désormais déclaré première partie.
 
 *Fin :* `DEEPBRIDGE_MEASURER=totalsegmentator` démarre sans lever, et le contrôle
 d'intégration ne rapporte plus « Repli sur le BOUCHON ».
@@ -112,9 +128,9 @@ Le diagramme montre `ML -> VOL : écrit /data/outputs/{analysis_id}/`. Cela n'ar
 **Bloqué par A1, et pour deux raisons distinctes** — constaté le 30 août en préparant ce
 chantier, pas supposé :
 
-1. **Rien n'est importable.** Dans le conteneur, `numpy`, `matplotlib`, `pydicom`, `nibabel`,
-   `carotid_measure` et `analysis_bundle` sont tous absents. `build()` ne peut pas être
-   appelé.
+1. **`analysis_bundle` n'est toujours pas importable.** Le déplacement de A1 a fait entrer la
+   chaîne de mesure dans l'image, mais pas le lot de sorties : `analysis_bundle` est resté
+   dans `ml/tools/`, et il tire matplotlib et nibabel. À déplacer à son tour, ou à découper.
 2. **Le port ne rend pas de quoi construire un lot.** `build(analysis_id, patient, series_,
    kept, volume, spacing, seg, ...)` exige le volume recadré et la segmentation. Or
    `DiameterMeasurer.measure()` rend **trois flottants**, et rien d'autre. Le bouchon, lui,
@@ -124,7 +140,7 @@ Le second point est le plus structurant : A3 demande une **décision de concepti
 port**, pas seulement un appel de fonction. Soit le port rend un objet plus riche, soit le
 cas d'usage obtient la segmentation autrement.
 
-- [ ] Trancher A1 d'abord — sans quoi rien de ceci n'est exécutable en conteneur.
+- [ ] Faire entrer `analysis_bundle` dans l'image, comme la chaîne de mesure l'a été.
 - [ ] Décider ce que le port de mesure rend : trois flottants, ou de quoi écrire un lot.
 - [ ] Appeler `analysis_bundle.build(...)` depuis `/analyze`.
 - [ ] Prévoir la purge de `/data/outputs` : rien ne l'efface aujourd'hui.
@@ -227,14 +243,25 @@ Corriger le diagramme fait aussi tomber une incohérence de lecture : le groupe
 
 ## Ordre recommandé
 
-1. ~~**A4**~~ — fait le 30 août.
-2. ~~**A5**~~ — fait le 30 août. Les routes servent un dossier vide tant que A3 n'est pas
-   fait : c'est attendu, et c'est ce qui rend A1 urgent.
-3. **B1** — sans quoi un dépôt depuis l'interface ne mène nulle part. Y ajouter l'affichage
-   d'`error_message`, qui remonte déjà de l'API.
-4. **A1** — le verrou ; il conditionne A2 et la valeur clinique de tout le reste.
-5. **A3** puis **A2** — les sorties, puis la démonstration que la chaîne complète tient.
-6. Mettre le diagramme à jour, une fois A1 et A3 acquis.
+**Faits.** A4 (les avertissements remontent), A5 (les sorties sont servies), et la partie
+structurelle de A1 — la chaîne d'imagerie est dans l'image.
+
+**Reste, par ordre de dépendance :**
+
+1. **Installer TotalSegmentator dans l'image** — dernier reliquat de A1, et le point qui
+   commande tout le reste. Décision de coût : plusieurs gigaoctets. À faire avec le passage
+   du `device` de `mps` à `cpu` et le montage de `/data/derived`.
+2. **A2** — exercer la composition de l'adaptateur réel, qui n'a jamais tourné de bout en
+   bout. Immédiatement possible une fois le point 1 acquis, et c'est lui qui prouve que la
+   chaîne tient.
+3. **A3** — écrire les sorties. Demande d'abord de faire entrer `analysis_bundle` dans
+   l'image, puis de trancher ce que rend le port de mesure.
+4. **B1** — l'upload depuis l'interface, indépendant de tout ce qui précède. Y ajouter
+   l'affichage d'`error_message`, qui remonte déjà de l'API.
+5. Mettre le diagramme à jour, une fois les points 1 à 3 acquis.
+
+Le point 4 ne dépend de rien : à prendre en parallèle si quelqu'un d'autre travaille sur le
+frontend.
 
 Les écarts sont suivis en parallèle dans
 [`feuille-de-route.md`](feuille-de-route.md), item 1. Ce document-ci les regarde par le
