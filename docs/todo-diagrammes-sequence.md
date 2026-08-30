@@ -14,7 +14,9 @@ pas d'une lecture d'intention.
 > exactement le cas de `analysis_bundle` et de `OUTPUT_ROOT`. Le présent document couvre ce
 > que ce test ne peut pas voir.
 
-**État au 30 août 2026** — 5 écarts, dont 2 verrous dont tout le reste dépend.
+**État au 30 août 2026** — **4 écarts restants sur 5**, dont 2 verrous dont tout le reste
+dépend. A4 est fait : `warnings` et `model_used` remontent jusqu'à la réponse de l'API.
+Le contrôle d'intégration est passé de 12/19 à **13/19**.
 
 ---
 
@@ -52,7 +54,7 @@ atteignable nulle part en conteneur.
 | `ML` → `Job` : 200 `{carotides, warnings, recommendation}` | ✅ | |
 | `Job` → `DB` : `Completed` ou `Failed` + motif | ✅ | `Fail(ex.Message)` écrit bien la raison |
 | Sondage `GET /analysis/{id}` → statut | ✅ | |
-| **`GET /analysis/{id}` → 200 résultat + `warnings`** | ❌ | **A4** — `AnalysisDto` ne porte ni `warnings`, ni `model_used` |
+| `GET /analysis/{id}` → 200 résultat + `warnings` | ✅ | **A4 fait** — vérifié en exécution : `model_used: base` pour une demande `finetuned`, avec la raison |
 | **`GET /analysis/{id}/outputs`** → liste | ❌ | **A5** — route absente (404) |
 | **`GET …/outputs/carotid_seg.dcm`** → gzip | ❌ | **A5** — route absente |
 | auth + liste blanche + compression sur ces routes | ❌ | **A5** |
@@ -111,18 +113,33 @@ Le diagramme montre `ML -> VOL : écrit /data/outputs/{analysis_id}/`. Cela n'ar
 *Fin :* après une analyse, `/data/outputs/{id}/` contient les masques, les aperçus, le
 profil, le rapport et le payload.
 
-### A4 — Remonter `warnings` jusqu'à la réponse de l'API
+### A4 — Remonter `warnings` jusqu'à la réponse de l'API — **FAIT le 30 août**
 
-Le diagramme fait remonter `warnings` du worker jusqu'au frontend. Le worker les produit,
-`AnalysisEngineResult` ne les porte pas, `AnalysisDto` non plus. **Un repli sur le bouchon
-est donc invisible à l'écran** — c'est le seul écart du lot qui touche à l'honnêteté de ce
-qui est montré au médecin.
+Le diagramme fait remonter `warnings` du worker jusqu'au frontend. L'adaptateur HTTP les
+**lisait déjà** et les journalisait, puis les jetait en construisant `AnalysisEngineResult`,
+qui ne portait pas ces champs : l'information mourait à un maillon de sa destination.
 
-- [ ] Ajouter `warnings`, `model_requested` et `model_used` à `AnalysisEngineResult`, à
-      l'entité `Analysis`, au DTO, plus la migration EF.
-- [ ] Le frontend les type déjà en optionnel : rien à changer côté client.
+- [x] `warnings`, `model_requested` et `model_used` traversent `AnalysisEngineResult`,
+      l'entité `Analysis`, la base et le DTO. Migration `AddAnalysisWarningsAndModelUsed`.
+- [x] Rien à changer côté client : le frontend les typait déjà en optionnel et
+      `WarningsPanel` sait les afficher.
 
-*Fin :* une analyse repliée sur le bouchon l'affiche.
+*Constaté* — une analyse demandée en `finetuned`, sur une série réelle du corpus :
+
+```
+model_requested : finetuned
+model_used      : base
+warnings        : « Repli sur le BOUCHON : les diamètres servis ne proviennent pas du DICOM »
+                  « Poids introuvables pour la variante 'finetuned' »
+```
+
+Un repli n'est donc plus invisible. **Tant que A1 n'est pas fait, c'est ce qui empêche une
+mesure de bouchon de passer pour une mesure** — la garde compte d'autant plus.
+
+> **Précision apportée par ce chantier.** Ce document affirmait que la raison d'un échec ne
+> remontait pas. C'est faux : `ErrorMessage` était **déjà** dans `AnalysisDto` — le
+> compilateur l'a signalé par un doublon. La raison remonte jusqu'au client ; c'est le
+> **frontend** qui ne la lit pas. L'écart existe, il est côté interface (voir B1).
 
 ### A5 — Servir les sorties
 
@@ -173,13 +190,16 @@ Corriger le diagramme fait aussi tomber une incohérence de lecture : le groupe
 
 ## Ordre recommandé
 
-1. **A4** — le moins coûteux, et le seul qui touche à ce que le médecin voit.
-2. **A5** — rend utilisable la visionneuse déjà écrite, aucun changement d'infra.
-3. **B1** — sans quoi un dépôt depuis l'interface ne mène nulle part.
+1. ~~**A4**~~ — fait le 30 août.
+2. **A5** — rend utilisable la visionneuse déjà écrite, aucun changement d'infra. À faire
+   avec **A3** ou juste après : sans les sorties écrites, ces routes serviraient un dossier
+   vide.
+3. **B1** — sans quoi un dépôt depuis l'interface ne mène nulle part. Y ajouter l'affichage
+   d'`error_message`, qui remonte déjà de l'API.
 4. **A1** — le verrou ; il conditionne A2 et la valeur clinique de tout le reste.
 5. **A3** puis **A2** — les sorties, puis la démonstration que la chaîne complète tient.
 6. Mettre le diagramme à jour, une fois A1 et A3 acquis.
 
-Les cinq écarts sont suivis en parallèle dans
+Les écarts sont suivis en parallèle dans
 [`feuille-de-route.md`](feuille-de-route.md), item 1. Ce document-ci les regarde par le
 diagramme ; celui-là les regarde par les items du sujet.

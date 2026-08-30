@@ -9,8 +9,8 @@ PNG et SVG en sont dérivés (`cd docs && make diagrammes`). **Modifier les imag
 les ferait diverger du code qu'elles décrivent.**
 
 Ces diagrammes décrivent le comportement **visé**. L'écart entre eux et le code est mesuré
-et suivi dans [`todo-diagrammes-sequence.md`](todo-diagrammes-sequence.md) — cinq écarts au
-30 août 2026, dont deux verrous.
+et suivi dans [`todo-diagrammes-sequence.md`](todo-diagrammes-sequence.md), qui porte le
+décompte à jour — inutile de le recopier ici, il deviendrait faux.
 
 ---
 
