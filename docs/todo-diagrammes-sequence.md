@@ -54,7 +54,7 @@ seule, donc le worker ne sait pas *inférer* en conteneur : il sert des masques 
 | Interaction du diagramme | État | Écart |
 |---|---|---|
 | OIDC Keycloak, jeton | ✅ | 401 sans jeton, 200 avec |
-| `POST /patients/{id}/dicom/upload` → écrit `/data/uploads` → 201 | ⚠️ | la route marche ; **B1** l'appel du frontend est cassé |
+| `POST /patients/{id}/dicom/upload` → écrit `/data/uploads` → 201 | ✅ | **B1 fait** — un dépôt rend un répertoire de série, analysable tel quel |
 | `POST /analysis` → `INSERT Pending` → `Enqueue` → 201 | ✅ | |
 | `Job` → `MarkRunning` | ✅ | |
 | `Job` résout `IAnalysisEngine` | ✅ | |
@@ -236,6 +236,9 @@ mesure de bouchon de passer pour une mesure** — la garde compte d'autant plus.
 > remontait pas. C'est faux : `ErrorMessage` était **déjà** dans `AnalysisDto` — le
 > compilateur l'a signalé par un doublon. La raison remonte jusqu'au client ; c'est le
 > **frontend** qui ne la lit pas. L'écart existe, il est côté interface (voir B1).
+>
+> *Refermé le 30 août avec B1* : le frontend déclare et affiche `error_message`, et l'API
+> ne l'enrobe plus de JSON avant de le lui rendre.
 
 ### A5 — Servir les sorties — **FAIT le 30 août**
 
@@ -364,21 +367,38 @@ le NASCET affiché change.
 
 ---
 
-### B1 — Réparer l'appel d'upload côté frontend
+### B1 — Réparer l'appel d'upload côté frontend — **FAIT le 30 août**
 
-Le diagramme montre un dépôt de série qui aboutit. La route backend fonctionne, mais l'appel
-du frontend ne peut pas réussir :
+> **Rectification.** Les deux versions précédentes de cette section décrivaient l'appel du
+> frontend comme cassé — champ `files` contre `file`, jeton absent. C'était **faux** : le
+> constat portait sur une copie de travail périmée, et la PR #42 avait déjà tout corrigé.
+> Établi cette fois **en exécutant** : un dépôt de deux coupes réelles rend
+> `{"dicom_path": "/data/uploads/dicom/{patient}/serie_…", "series_ref": …, "file_count": 2}`.
+> La leçon vaut d'être écrite, c'est la deuxième fois dans ce chantier qu'une lecture
+> remplace mal une exécution.
 
-- [ ] `DicomUploadModal` **n'utilise pas `api.uploadDicom`**, qui est pourtant correct
-      (champ `file`, en-tête `Authorization`) : il refait un `fetch` à la main, envoie le
-      champ **`files`** là où l'endpoint attend **`file`**, et **sans jeton**. Le corriger,
-      c'est passer par le client d'API plutôt que réparer le `fetch` en double.
-- [ ] L'upload produit un **fichier** (`{patientId}/{guid}_{nom}`) là où une analyse porte
-      sur un **répertoire** de série : le chemin rendu n'est pas utilisable tel quel par
-      `POST /analysis`. À ranger en `patient/étude/série`.
+- [x] `DicomUploadModal` passe par `api.uploadDicomBatch` : en-tête `Authorization`, champ
+      `files`, et `seriesRef` transmis pour que les lots successifs retombent dans le même
+      dossier.
+- [x] L'upload produit un **répertoire** de série, accepté tel quel par `POST /analysis`.
+- [x] **Afficher `error_message`.** Il remontait jusqu'à l'écran sans jamais être lu :
+      `page.tsx` affichait « Analyse échouée. Veuillez réessayer. » — un conseil FAUX dans
+      le cas le plus fréquent, un côté non mesurable ou un bornage impossible redonnant le
+      même résultat au deuxième essai. Le champ est déclaré dans `AnalysisResponse` et rendu
+      tel quel ; plusieurs analyses échouées listent leurs motifs distincts.
+- [x] **Déballer le motif du worker côté API.** `MlWorkerAnalysisEngine` enrobait l'erreur en
+      `ML Worker error 422: {"detail":"…"}`, et ce texte finit sous les yeux d'un médecin. Le
+      `detail` de FastAPI est extrait ; un corps qui n'a pas cette forme retombe sur une
+      phrase, jamais sur du JSON.
 
-*Fin :* un dépôt depuis l'interface produit un dossier par série, et le chemin rendu est
-accepté par `POST /analysis`.
+*Constaté après correction*, sur une série de deux coupes non mesurable :
+
+```
+statut        : failed
+error_message : Bornage cervical impossible : Aucun poumon détecté (air intra-corporel
+                max 85 mm² < 5000). Le repérage automatique ne s'applique pas à cette
+                série : fournir des bornes manuelles.
+```
 
 ---
 
@@ -435,15 +455,16 @@ d'intégration est à **19/19**.
 6. **B2 — corriger dans le navigateur.** Dépend de A6 (où déposer la révision) et d'une route
    POST ; le reste est déjà installé. `/segment/status` répond désormais, donc l'écran sait
    dire pourquoi MedSAM2 est indisponible au lieu de proposer un bouton mort.
-7. **B1** — l'upload depuis l'interface. Y ajouter l'affichage d'`error_message`, qui remonte
-   déjà de l'API.
+7. ~~**B1 — l'upload depuis l'interface**~~ — fait le 30 août. Le dépôt lui-même l'était
+   depuis la PR #42 ; restaient l'affichage d'`error_message`, qui remontait de l'API sans
+   être lu, et le déballage du motif du worker côté .NET.
 8. **Basculer `/data/derived` en écriture** — le pas d'échantillonnage étant unifié, la
    raison de le garder en lecture seule a disparu. Tant que ce n'est pas fait, le worker ne
    sait pas inférer en conteneur : il sert des masques pré-calculés par l'outillage hôte.
    La bascule redonne à `verify()` le pouvoir de purger, d'où une décision explicite.
 9. Mettre le diagramme à jour, une fois les points 2 à 4 acquis.
 
-**B1 ne dépend de rien** : à prendre en parallèle si quelqu'un travaille sur le frontend.
+**B2 est le seul chantier d'interface qui reste.**
 **Plus aucune flèche des deux diagrammes n'est rouge.** Ce qui reste tient à un montage
 (`/data/derived` en lecture seule, donc pas d'inférence en conteneur), à l'interface (B1,
 B2), et à la purge de `/data/outputs`, que rien n'efface encore.
