@@ -195,5 +195,4 @@ def pick_diameters(profile, z, distal_fraction=0.25, floor_mm=None) -> Diameters
 # NASCET, ECST et la gradation vivent dans `ml/domain/` : ce module mesure des
 # diamètres, il ne détient pas les règles cliniques. Ré-exportés ici pour que
 # `cm.nascet(...)` continue de fonctionner dans les notebooks.
-import common  # noqa: E402,F401  — pose la racine d'import de ml/ (voir common.py)
 from domain.stenosis import ecst, nascet, severity  # noqa: E402,F401

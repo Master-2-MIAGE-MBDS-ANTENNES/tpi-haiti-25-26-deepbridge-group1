@@ -1,6 +1,6 @@
 @startuml worker-serie-dicom
 ' Traitement d'une série DICOM dans le worker ML.
-' Source de vérité : ml/app/main.py, ml/usecases/, ml/measurement/, ml/tools/.
+' Source de vérité : ml/app/main.py, ml/usecases/, ml/measurement/, ml/imaging/.
 ' Rendu : plantuml -tpng docs/diagrammes/worker-serie-dicom.puml
 
 skinparam backgroundColor #FEFEFE
@@ -36,7 +36,7 @@ box "models  —  les modèles" #EAF3EE
   participant "Segmenter\n(TotalSegmentator)" as Model
 end box
 
-box "ml/tools  —  la chaîne" #EEF3F8
+box "ml/imaging  —  la chaîne" #EEF3F8
   participant "dicom_volume\nneck_bounds" as Vol
   participant "totalseg\nmask_cache" as Seg
   participant "carotid_measure" as Mes

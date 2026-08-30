@@ -41,8 +41,8 @@ import numpy as np
 from scipy import ndimage
 
 import common
-import dicom_volume as dv
-import totalseg as ts
+from imaging import dicom_volume as dv
+from imaging import totalseg as ts
 
 # Six classes, dans l'ordre exact d'`annotation_kit.CLASSES` moins le fond : le jeu de
 # détection et le jeu de segmentation doivent nommer les mêmes objets, sinon corriger

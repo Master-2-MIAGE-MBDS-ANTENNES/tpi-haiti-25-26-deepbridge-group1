@@ -32,10 +32,10 @@ import time
 
 import pandas as pd
 
-import carotid_measure as cm
 import common
-import dicom_volume as dv
-import totalseg as ts
+from imaging import carotid_measure as cm
+from imaging import dicom_volume as dv
+from imaging import totalseg as ts
 
 # Colonnes cliniques reprises telles quelles, avec un nom lisible.
 CLINICAL = {

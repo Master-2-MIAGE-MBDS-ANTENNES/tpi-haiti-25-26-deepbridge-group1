@@ -7,7 +7,7 @@ les deux rendent un pourcentage plausible.
 
 import pytest
 
-import carotid_measure as cm
+from imaging import carotid_measure as cm
 
 
 class TestNascet:

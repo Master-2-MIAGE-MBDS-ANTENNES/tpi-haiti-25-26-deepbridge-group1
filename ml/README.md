@@ -33,6 +33,7 @@ ml/
 ├─ domain/            règles cliniques (NASCET, ECST, gradation, indication) — stdlib seulement
 ├─ models/            registre des modèles, ports Segmenter/Detector/Trainer/WeightStore,
 │                    adaptateurs — voir models/README.md
+├─ imaging/           la chaîne : lecture DICOM, bornage cervical, segmentation, mesure
 ├─ measurement/       port `DiameterMeasurer` + adaptateurs (bouchon, TotalSegmentator)
 ├─ usecases/          `AnalyzeCarotid` — l'enchaînement, sans HTTP ni disque
 ├─ app/main.py        le service FastAPI
@@ -168,11 +169,16 @@ recommandation chirurgicale (actuellement NASCET ≥ 50 %).
 Le détail, les dépendances entre ces tâches et leurs critères de fin sont dans
 [../docs/feuille-de-route.md](../docs/feuille-de-route.md). Résumé côté worker :
 
-- [ ] **Faire entrer la chaîne de mesure dans l'image.** `TotalSegmentatorMeasurer`
-      importe `dicom_volume`, `neck_bounds` et `carotid_measure` depuis `ml/tools/`, que le
-      `Dockerfile` ne copie pas et dont les dépendances (pydicom, scipy, TotalSegmentator)
-      sont en commentaire dans `requirements.txt`. En conteneur, le repli sur le bouchon est
-      donc *inévitable* aujourd'hui — c'est le verrou qui commande tous les autres.
+- [x] ~~Faire entrer la chaîne de mesure dans l'image.~~ Fait le 30 août : la chaîne est
+      passée de `ml/tools/` à `ml/imaging/`, copié par le `Dockerfile`, avec numpy, scipy et
+      pydicom. Image du worker : **594 Mo**.
+- [ ] **Installer TotalSegmentator dans l'image** pour que la SEGMENTATION tourne, et pas
+      seulement la lecture et la mesure. `totalseg.available()` teste
+      `import totalsegmentator.python_api` ; le paquet tire torch et nnU-Net, donc plusieurs
+      gigaoctets. C'est désormais le seul obstacle à une mesure réelle en conteneur, et
+      c'est une décision de coût, plus un problème de structure.
+- [ ] Le `device` par défaut de `run_cli` est `mps` — Apple Metal, qui n'existe pas dans un
+      conteneur Linux. À passer à `cpu` côté worker.
 - [ ] Monter `/data/derived` en écriture pour le worker, ou faire écrire le cache de masques
       sous `/data/outputs` : `derived_root` désigne un chemin que le compose ne monte pas.
 - [ ] Écrire réellement les sorties dans `/data/outputs/{analysis_id}/` — `analysis_bundle`
