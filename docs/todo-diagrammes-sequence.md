@@ -14,7 +14,7 @@ pas d'une lecture d'intention.
 > exactement le cas de `analysis_bundle` et de `OUTPUT_ROOT`. Le présent document couvre ce
 > que ce test ne peut pas voir.
 
-**État au 30 août 2026.** A4 et A5 sont faits, A1 a réglé sa partie structurelle. Le contrôle
+**État au 30 août 2026.** A2, A4 et A5 sont faits, A1 a réglé sa partie structurelle. Le contrôle
 d'intégration est à **14/19**.
 
 Deux entrées ont été ajoutées depuis, à la suite des décisions §§11-12 de
@@ -119,17 +119,35 @@ Le problème de structure est réglé ; il reste un problème d'installation.
 *Fin :* `DEEPBRIDGE_MEASURER=totalsegmentator` démarre sans lever, et le contrôle
 d'intégration ne rapporte plus « Repli sur le BOUCHON ».
 
-### A2 — Exercer la composition de l'adaptateur réel
+### A2 — Exercer la composition de l'adaptateur réel — **FAIT le 30 août**
 
 Les fonctions de la chaîne sont éprouvées une par une dans les notebooks 02 et 04. **Leur
 enchaînement par `TotalSegmentatorMeasurer.measure()` n'a jamais tourné de bout en bout**
 (`pipeline-analyse.md` §11). Les deux points de refus du diagramme — bornage impossible,
 minimum au plancher — sont écrits mais jamais déclenchés en conditions réelles.
 
-- [ ] Faire tourner l'adaptateur sur une série du corpus, hors conteneur, et consigner le
-      résultat.
-- [ ] Faire tourner l'adaptateur sur la série au champ de vue serré, celle que `find_neck`
-      refuse, et vérifier que le refus remonte bien en 422 plutôt qu'en 500.
+- [x] Faire tourner l'adaptateur sur une série du corpus, hors conteneur, et consigner le
+      résultat. Étude `…20210118174910223_CT`, masques relus depuis le cache, **~75 s par
+      côté** :
+
+      | Côté | d_sténose | d_distal | d_bulbe | NASCET |
+      |---|---|---|---|---|
+      | droite | 3,05 mm | 3,44 mm | 7,71 mm | 11 % |
+      | gauche | 1,63 mm | 3,93 mm | 7,99 mm | 59 % |
+
+      **Identiques au chiffre près** à ce que `feature_table.py` avait mesuré et consigné
+      dans `features.csv` (11,3 % et 58,6 %). Le worker et l'outillage calculent enfin la
+      même chose — c'est ce que le point 0 visait, vérifié par la composition et non par
+      comparaison d'empreintes.
+- [x] Faire tourner l'adaptateur sur la série au champ de vue serré, celle que `find_neck`
+      refuse, et vérifier que le refus remonte bien en 422 plutôt qu'en 500. Étude
+      `…20210119121245201_CT` : `ValueError` en 6 s, requalifiée en `MeasurementRefused` par
+      le cas d'usage — donc **422**, avec un motif lisible : « Bornage cervical impossible :
+      Plage cervicale suspecte (57 mm < 60 mm) ».
+
+*Dépend de* [#39](https://github.com/Master-2-MIAGE-MBDS-ANTENNES/tpi-haiti-25-26-deepbridge-group1/pull/39) :
+sans l'unification du pas d'échantillonnage, l'adaptateur n'aurait pas trouvé le cache — il
+aurait déclenché une inférence complète, ou purgé.
 
 *Fin :* les deux branches `alt` de refus du diagramme 1 sont observées au moins une fois.
 
