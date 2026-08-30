@@ -1,0 +1,13 @@
+# Le contexte de build est envoyé au démon Docker EN ENTIER, même si le Dockerfile ne copie
+# que six dossiers. Sans ce fichier, chaque build expédie 2,6 Go — dont l'environnement
+# virtuel de l'outillage, qui contient déjà torch.
+tools/.venv/
+tools/.ruff_cache/
+.ruff_cache/
+.pytest_cache/
+**/__pycache__/
+
+# Ni les notebooks ni les tests ne sont copiés dans l'image ; les envoyer au démon ne sert
+# qu'à ralentir chaque build.
+notebooks/
+tests/

@@ -13,6 +13,7 @@ le worker au démarrage.
 from __future__ import annotations
 
 import logging
+import os
 
 from models import TotalSegmentatorSegmenter
 
@@ -27,9 +28,15 @@ class TotalSegmentatorMeasurer:
     name = "totalsegmentator"
 
     def __init__(self, derived_root: str = "/data/derived",
-                 segmenter: TotalSegmentatorSegmenter | None = None) -> None:
+                 segmenter: TotalSegmentatorSegmenter | None = None,
+                 device: str | None = None) -> None:
         self.derived_root = derived_root
         self.segmenter = segmenter or TotalSegmentatorSegmenter()
+        # `ml/imaging/totalseg.py` prend `mps` par défaut : c'est juste sur le poste de
+        # développement, et faux dans un conteneur Linux, où Apple Metal n'existe pas. Le
+        # choix se fait donc ICI, à la composition, plutôt que d'être figé dans la chaîne —
+        # les notebooks continuent d'utiliser `mps` sans rien passer.
+        self.device = device or os.environ.get("DEEPBRIDGE_TOTALSEG_DEVICE", "cpu")
 
     def _chain(self):
         """Import tardif : l'absence des dépendances ne doit pas empêcher le worker de démarrer."""
@@ -47,7 +54,17 @@ class TotalSegmentatorMeasurer:
             return False, reason
         return True, f"{reason}, puis sphère inscrite sur le volume cervical"
 
-    def measure(self, dicom_path: str, side: Side, variant: str = "base") -> tuple[float, float, float]:
+    def measure_sides(self, dicom_path: str,
+                      variant: str = "base") -> dict[Side, tuple[float, float, float]]:
+        """Les DEUX côtés en UNE passe. C'est le chemin normal d'une analyse.
+
+        Mesurer côté par côté rechargeait la série et refaisait le recadrage à chaque appel,
+        donc deux volumes cervicaux coexistaient : mesuré à 7,65 Go pour une analyse
+        complète, contre 4,96 Go pour un seul côté — assez pour faire tuer le worker. Le
+        diagramme l'annonçait comme « à replier si le temps d'analyse devient un sujet » ;
+        c'est devenu un sujet, et par la mémoire avant le temps.
+        """
+        import gc
         import pathlib
 
         dicom_volume, neck_bounds, carotid_measure = self._chain()
@@ -65,14 +82,30 @@ class TotalSegmentatorMeasurer:
         # de série. Sinon une inférence lancée ici ne réutiliserait pas les masques déjà
         # calculés par l'outillage, et réciproquement.
         cache = pathlib.Path(self.derived_root) / pathlib.Path(dicom_path).parent.name
-        seg = self.segmenter.segment(volume, spacing, float(series.z[kept[0]]), cache)
+        seg = self.segmenter.segment(volume, spacing, float(series.z[kept[0]]), cache,
+                                     device=self.device)
         if seg is None:
             raise ValueError("Segmentation indisponible : ni inférence ni cache exploitable")
         for w in seg.warnings:
-            logger.warning("Mesure %s (%s) : %s", dicom_path, side, w)
+            logger.warning("Mesure %s : %s", dicom_path, w)
 
-        profile = carotid_measure.diameter_profile(seg.sides[side], spacing)
-        d = carotid_measure.pick_diameters(profile, series.z[kept], floor_mm=2 * spacing[1])
-        if not (d.d_stenosis and d.d_distal and d.d_bulb):
-            raise ValueError(f"Côté {side} non mesurable : " + " | ".join(d.warnings))
-        return float(d.d_stenosis), float(d.d_distal), float(d.d_bulb)
+        # Le volume cervical ne sert plus : les profils travaillent sur les masques. Le
+        # relâcher ici, avant les transformées de distance, retire le plus gros bloc de la
+        # trace mémoire au moment où elle culmine.
+        z_kept = series.z[kept]
+        del volume
+        gc.collect()
+
+        results: dict[Side, tuple[float, float, float]] = {}
+        for side in ("right", "left"):
+            profile = carotid_measure.diameter_profile(seg.sides[side], spacing)
+            d = carotid_measure.pick_diameters(profile, z_kept, floor_mm=2 * spacing[1])
+            if not (d.d_stenosis and d.d_distal and d.d_bulb):
+                raise ValueError(f"Côté {side} non mesurable : " + " | ".join(d.warnings))
+            results[side] = (float(d.d_stenosis), float(d.d_distal), float(d.d_bulb))
+        return results
+
+    def measure(self, dicom_path: str, side: Side, variant: str = "base") -> tuple[float, float, float]:
+        """Un seul côté. Conservé pour les appelants existants et les tests ; une analyse
+        complète passe par `measure_sides`, qui ne paie la lecture qu'une fois."""
+        return self.measure_sides(dicom_path, variant)[side]

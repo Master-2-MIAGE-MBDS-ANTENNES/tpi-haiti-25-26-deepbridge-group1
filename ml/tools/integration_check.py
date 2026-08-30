@@ -241,16 +241,22 @@ def check_end_to_end(report: Report, api: str, token: str | None, series_path: s
     if not report.check(analysis_id is not None, "POST /analysis accepté", f"HTTP {code}"):
         return
 
+    # Une analyse réelle tient environ trois minutes : segmentation TotalSegmentator sur
+    # les deux carotides. Attendre 60 s sortait de la boucle sur `running`, et le contrôle
+    # ci-dessous passait alors À VIDE — un rapport encore vide ne contient pas « simulés ».
+    # La marge reste sous le `client.Timeout` de 10 min du MlWorkerAnalysisEngine.
     analysis: dict = {}
-    for _ in range(60):
+    limite = time.monotonic() + 400
+    while time.monotonic() < limite:
         analysis = json.loads(http(api, f"/analysis/{analysis_id}", token)[1])["data"]
         if analysis["status"] in ("completed", "failed"):
             break
-        time.sleep(1)
+        time.sleep(5)
 
     # `MockAnalysisEngine` signe son rapport ; c'est le seul discriminant fiable, les
     # valeurs du bouchon .NET et celles du bouchon Python étant volontairement proches.
-    report.check("simulés" not in (analysis.get("llm_report") or ""),
+    report.check(analysis.get("status") == "completed"
+                 and "simulés" not in (analysis.get("llm_report") or ""),
                  "le résultat vient du worker ML, pas de MockAnalysisEngine",
                  f"statut {analysis.get('status')}")
     report.check("warnings" in analysis,

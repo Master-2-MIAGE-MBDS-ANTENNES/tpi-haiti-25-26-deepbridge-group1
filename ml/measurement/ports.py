@@ -24,3 +24,13 @@ class DiameterMeasurer(Protocol):
 
     def measure(self, dicom_path: str, side: Side, variant: str = "base") -> tuple[float, float, float]:
         ...
+
+    def measure_sides(self, dicom_path: str,
+                      variant: str = "base") -> dict[Side, tuple[float, float, float]]:
+        """Les deux côtés en une passe — le chemin d'une analyse complète.
+
+        Séparé de `measure` parce que la granularité par côté coûte cher : la lecture de la
+        série et le recadrage se refont à chaque appel. Mesuré sur le corpus, une analyse en
+        deux appels culmine à 7,65 Go contre 4,96 pour un seul côté.
+        """
+        ...
