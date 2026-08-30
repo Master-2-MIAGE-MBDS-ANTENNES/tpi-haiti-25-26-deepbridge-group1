@@ -84,6 +84,28 @@ export interface DatasetSeries {
   desc?: string;
 }
 
+/** Mesure refaite sur un masque corrigé au navigateur. Un côté que le médecin a laissé
+ *  vide est rendu NON mesurable avec son motif, et non recopié depuis la mesure machine :
+ *  recopier ferait passer une correction pour une confirmation. */
+export interface MaskRevisionSide {
+  measurable: boolean;
+  reason?: string;
+  d_stenosis?: number;
+  d_distal?: number;
+  d_bulb?: number;
+  nascet_percent?: number;
+  ecst_percent?: number;
+  severity?: string;
+}
+
+export interface MaskRevision {
+  revision: number;
+  file: string;
+  author: string;
+  created_at: string;
+  measurements: Record<"right" | "left", MaskRevisionSide>;
+}
+
 export interface AnalysisResponse {
   id: string;
   patient_id: string;
@@ -281,6 +303,29 @@ export const api = {
    *  que l'écran affiche, plutôt qu'un « indisponible » sans explication. */
   getSegmentStatus(): Promise<{ available: boolean; reason: string; model?: string }> {
     return fetchAPI<{ available: boolean; reason: string; model?: string }>("/segment/status");
+  },
+
+  /** Dépose un masque corrigé par le médecin et rend la mesure REFAITE dessus.
+   *
+   *  La révision s'ajoute, elle ne remplace pas : le fichier machine reste, et c'est lui
+   *  qui sert de référence pour dire ce que la correction a changé. Le serveur numérote,
+   *  pas le client — deux onglets ouverts sur la même analyse ne doivent pas se donner le
+   *  même numéro. */
+  async postMaskRevision(analysisId: string, seg: Blob): Promise<MaskRevision> {
+    const token = getToken();
+    const form = new FormData();
+    form.append("seg", seg, "carotid_seg.revision.dcm");
+    const res = await fetch(`${API_BASE}/analysis/${analysisId}/outputs/revision`, {
+      method: "POST",
+      body: form,
+      // Pas de Content-Type : le navigateur pose lui-même la frontière multipart.
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(body?.message ?? `Révision refusée (HTTP ${res.status}).`);
+    }
+    return body.data as MaskRevision;
   },
 
   getAnalysisArtifacts(analysisId: string): Promise<Artifact[]> {
