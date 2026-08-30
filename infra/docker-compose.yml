@@ -16,6 +16,8 @@ services:
       - Cors__AllowedOrigins__0=${FRONTEND_URL}
       - Storage__DicomBasePath=/data/uploads/dicom
       - Dataset__ExcelPath=/data/dataset/BaseCarotideAnonymisee.xlsx
+      # Racine du corpus, lue par `ManifestDatasetCatalog` pour servir /dataset/series.
+      - Dataset__Root=/data/dataset
       - Email__Host=mailpit
       - Email__Port=1025
       - Email__From=deepbridge@deepbridge.local

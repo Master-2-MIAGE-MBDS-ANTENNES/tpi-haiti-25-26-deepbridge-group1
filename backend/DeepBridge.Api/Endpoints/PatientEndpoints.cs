@@ -13,11 +13,14 @@ public static class PatientEndpoints
         var group = app.MapGroup("/patients").RequireAuthorization();
 
         group.MapGet("/", async (
+            GetPatientsUseCase useCase,
             [FromQuery] string? search,
-            [FromQuery] int skip,
-            [FromQuery] int limit,
-            GetPatientsUseCase useCase) =>
+            [FromQuery] int skip = 0,
+            [FromQuery] int limit = 20) =>
         {
+            // Sans ces valeurs par défaut, `skip` et `limit` étant non nullables, une
+            // requête qui les omet est rejetée en 400 AVANT d'entrer ici — et le garde-fou
+            // ci-dessous n'était donc jamais atteint. Il reste utile pour un `limit` négatif.
             if (limit <= 0) limit = 20;
             var patients = await useCase.ExecuteAsync(search, skip, limit);
             var response = ApiResponse<IReadOnlyList<PatientDto>>.OkList(
