@@ -392,3 +392,135 @@ la donnée qui nous manque le plus — n'a pas été enregistrée, seule sa proj
 Reproductible : [`ml/notebooks/05-annotations-radiologue.ipynb`](../ml/notebooks/README.md).
 
 ---
+
+---
+
+## 11. TotalSegmentator : le code dans l'image, les poids sur le volume
+
+**Décision.** Séparer ce que `pip` installe de ce que le modèle télécharge.
+
+| Quoi | Où | Quand |
+|---|---|---|
+| Paquet `TotalSegmentator`, `nibabel`, torch **CPU** | dans l'image, `ml/requirements.txt` | au `docker build` |
+| Poids nnU-Net des deux tâches | sur le volume commun, `/data/models/totalsegmentator/` | par une étape d'approvisionnement, **pas** au build |
+
+`TOTALSEG_HOME_DIR` pointe vers l'emplacement du volume. Le worker lit ; un service Compose
+distinct, sous profil, écrit une fois puis s'arrête.
+
+**Pourquoi cette frontière-là.** Le code et les poids n'ont pas le même cycle de vie, et
+c'est le seul critère qui tranche. Le code change quand une dépendance change — un rebuild
+est alors le geste juste. Les poids changent quand le modèle change : reconstruire et
+redistribuer une image de plusieurs gigaoctets pour remplacer un fichier de poids est
+disproportionné, et impose à toute l'équipe de la retélécharger.
+
+C'est la pratique courante en apprentissage automatique : **les poids sont de la donnée, pas
+du code.** Ils se traitent comme le corpus — montés, versionnés à part, jamais enfermés dans
+l'artefact de build. Les variables `TOTALSEG_HOME_DIR`, `HF_HOME`, `TORCH_HOME` et
+`nnUNet_results` existent exactement pour ça.
+
+**Faut-il télécharger les poids au `docker build` ? Non — sauf un cas.**
+
+| Ce que le build perd | Effet ici |
+|---|---|
+| **Sa reproductibilité** | le build dépend d'un serveur distant à l'instant où il tourne. Deux builds à deux dates peuvent produire deux images différentes sans qu'une ligne du `Dockerfile` ait bougé. TotalSegmentator ne publie pas d'empreinte de ses poids : rien ne permet de vérifier qu'on a reçu ce qu'on attendait — alors que `ml/models/store.py` refuse déjà un téléchargement dont la taille ne correspond pas |
+| **Sa robustesse** | plusieurs centaines de mégaoctets à chaque invalidation de couche, et un build qui échoue dès que le réseau manque |
+| **Sa légèreté** | l'image passe de 594 Mo à plusieurs gigaoctets, et chaque poste la retire. La machine de développement de l'équipe a 30 Gio libres, avec déjà 39 Go d'images Docker |
+
+Le cas où c'est justifié est le déploiement **hermétique** : une image qui doit démarrer sans
+réseau *et* sans volume préparé, livrée telle quelle. Ce n'est pas notre situation — le
+worker monte déjà un volume commun, et c'est là que vivent le corpus et les poids MedSAM2.
+
+**Ce que cela change dans les montages.** `/data/models` est monté en lecture seule dans
+`ml` (§5), et cela reste juste : le worker consomme les poids, il ne les fabrique pas. Le
+téléchargement est donc le fait d'un **autre service**, qui monte le même chemin en écriture
+et ne tourne qu'à la demande. La règle « un seul service écrit à un endroit donné » est
+préservée — l'écrivain est le service d'approvisionnement, pas le worker.
+
+**Ce que cette décision corrige.** `plan-implementation-segmentation.md` §5.3.1 prescrivait
+l'inverse : `TOTALSEG_HOME_DIR` **dans l'image** et `totalseg_download_weights` **au build**,
+avec la mention « ne pas viser `/data/models`, monté en lecture seule ». Le constat était
+juste — on n'écrit pas dans un montage en lecture seule — mais la conclusion ne l'était pas :
+la réponse n'est pas de mettre les poids dans l'image, c'est de donner un écrivain au volume.
+§5.3.1 est à corriger.
+
+**Alternative écartée : installer aussi le paquet Python sur le volume.** Un `pip install`
+dans un dossier monté rendrait l'image non fonctionnelle seule et ferait dépendre
+l'environnement d'exécution d'un état extérieur non versionné — l'inverse de ce qu'on
+cherche. La frontière tient en une phrase : *ce que `pip` installe va dans l'image, ce que le
+modèle télécharge va sur le volume.*
+
+**Trois pièges à traiter en même temps**, sans lien avec l'emplacement des poids mais fatals
+au premier démarrage :
+
+- **torch CPU.** Installer depuis l'index CPU (`--index-url .../whl/cpu`) : la roue CUDA par
+  défaut ajoute plusieurs gigaoctets pour rien sur cette machine.
+- **`device`.** `run_cli` vaut `mps` par défaut — Apple Metal n'existe pas dans un conteneur
+  Linux. À passer à `cpu`.
+- **`/dev/shm`.** Les chargeurs de données de nnU-Net dépassent les 64 Mo par défaut de
+  Docker : `shm_size` est à relever sur le service `ml`.
+
+**Condition qui ferait changer cette décision.** Une livraison hors ligne chez le CHU, sans
+volume préparable : il faudrait alors une image auto-suffisante, et le coût de build
+redeviendrait acceptable puisqu'il serait payé une fois, pour une livraison.
+
+---
+
+## 12. Une analyse est un projet reprenable, pas un résultat jetable
+
+**Décision.** Une analyse est un objet **durable, reprenable et révisable**. Elle est
+stockée, on y revient, et une correction du médecin ne détruit jamais ce que la machine avait
+proposé.
+
+Trois règles :
+
+1. **La sortie de la machine est immuable.** Une correction ne l'écrase pas, elle ajoute une
+   **révision**.
+2. **Chaque révision porte sa provenance** : qui, quand, sur quelle base.
+3. **L'état distingue « calculée » de « relue ».** Aujourd'hui un résultat non recevable et
+   un résultat relu puis approuvé sont indiscernables en base (`flux-analyse.md` §5.1).
+
+**Pourquoi l'immuabilité, et pas une simple mise à jour.** En imagerie médicale, ce qu'on
+doit pouvoir établir n'est pas seulement la mesure finale : c'est **ce que la machine avait
+proposé et ce que l'humain a changé**. Écraser le masque d'origine détruit précisément
+l'information qui permet de répondre à cette question.
+
+Elle a une seconde valeur, propre à ce projet. Le corpus ne contient **aucune annotation**
+(§9) : ni Dice calculable, ni NASCET de référence. Les corrections du médecin sont donc la
+**seule source d'annotations que ce projet produira jamais**. Les conserver appariées à la
+proposition machine, c'est constituer le jeu de validation qui manque — et c'est ce qui rend
+mesurable la question qu'on ne sait pas trancher : à quelle fréquence le pipeline se trompe.
+
+**Ce qui existe déjà, et ce qui manque.**
+
+| Besoin | Acquis | Manque |
+|---|---|---|
+| Stocker les sorties | `/data/outputs/{analysis_id}/`, routes `GET /analysis/{id}/outputs` avec authentification, liste blanche et compression | le worker ne les écrit pas encore |
+| Reprendre sans tout refaire | le cache de masques par étude, avec empreinte de recadrage : une reprise ne resegmente pas | rien ne relie une analyse à son cache côté API |
+| Tracer ce qui s'est passé | `warnings`, `model_requested`, `model_used`, `error_message` remontent jusqu'au client | ni auteur, ni horodatage de relecture |
+| Corriger | `POST /segment/prompt` déclaré, visionneuse capable de charger un DICOM SEG | aucune écriture de révision ; poids MedSAM2 absents |
+
+**Le format d'une révision.** DICOM SEG, comme la sortie machine : il référence chaque frame
+par le `SOPInstanceUID` de sa coupe source, donc une révision reste alignée sans recalcul.
+Chaque révision est un **fichier de plus** dans le dossier de l'analyse, jamais un
+remplacement.
+
+**Ce que la révision doit déclencher.** Une correction qui ne change aucun chiffre est un
+outil de dessin. Toute révision **re-déclenche la mesure** et affiche l'écart avec la mesure
+machine : c'est cet écart qui a une valeur clinique, et c'est lui qui alimente le §9.
+
+**La tension à trancher — corriger *où*.** `flux-analyse.md` §5.2 a déjà écarté l'éditeur
+intégré au navigateur, avec un argument qui tient : reconstruire un pinceau 3D, l'annulation
+et la propagation entre coupes représente des semaines de travail pour un résultat inférieur
+à 3D Slicer, que les radiologues utilisent déjà. Il pose un ordre : **l'avis d'abord**
+(un formulaire), **l'import d'un masque corrigé** ensuite, **l'édition en ligne en dernier**
+— et seulement si l'avis montre qu'on corrige souvent.
+
+La présente décision **ne renverse pas cet ordre** : elle en fournit le socle. Rendre
+l'analyse durable, reprenable et révisable est ce qui permet aux trois étapes d'exister sans
+rien refaire. L'étape 1 remplit déjà la révision d'un avis ; l'étape 2 y dépose un masque ;
+l'étape 3, si elle est jugée utile, ne fait que changer l'endroit où le masque est produit.
+
+**Condition qui ferait changer cette décision.** Si l'encadrant confirme que le livrable est
+une démonstration et non un outil de relecture, la révision se réduit à un avis par côté et
+l'écriture de masques corrigés disparaît. Inversement, si l'avis montre un taux de correction
+élevé, l'édition en ligne cesse d'être un confort et devient le cœur du produit.

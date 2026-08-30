@@ -347,6 +347,13 @@ numpy
 
 1. **torch CPU.** Installer depuis l'index CPU (`--index-url .../whl/cpu`) : la roue CUDA
    par défaut ajoute plusieurs gigaoctets à l'image pour rien sur cette machine.
+> **Corrigé par [`decisions.md`](decisions.md) §11.** Le point 2 ci-dessous prescrit de
+> mettre les poids **dans l'image**, au build. La décision retenue est l'inverse : le paquet
+> Python va dans l'image, les **poids vont sur le volume commun**, déposés par un service
+> d'approvisionnement. Le constat du point 2 reste juste — on n'écrit pas dans un montage en
+> lecture seule — mais la conclusion ne l'était pas : il fallait donner un écrivain au
+> volume, pas enfermer 1,7 Go dans chaque image. Les points 1 et 3 sont inchangés.
+
 2. **Poids pré-téléchargés au build.** Par défaut TotalSegmentator télécharge ses poids au
    premier appel, dans `~/.totalsegmentator/nnunet/results`. Dans le conteneur, la première
    analyse deviendrait un téléchargement de plusieurs centaines de Mo — lent, et cassé si le
