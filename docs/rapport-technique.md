@@ -16,12 +16,22 @@ et surtout **les raisons** de chaque choix. Trois axes :
 2. **Choix du modèle de segmentation à l'analyse** — TotalSegmentator de base, finetuné,
    ou comparaison des deux côte à côte.
 3. **Analyse du corpus CHU Nice** — inventaire complet, et deux constats qui conditionnent
-   la suite du projet : l'absence totale d'annotations, et l'impossibilité de relier les
-   images aux données cliniques.
+   la suite du projet : l'absence totale d'annotations, et la façon dont les images se
+   relient aux données cliniques.
 
-Le résultat le plus important de ce rapport est un **résultat négatif mesuré** : la
-correspondance entre les 150 études d'imagerie et les 651 lignes cliniques ne peut pas être
-reconstituée par inférence. Elle doit être demandée au CHU.
+Deux résultats structurent ce rapport, et tous deux sont **mesurés**.
+
+Le premier est négatif et ne bougera pas : le corpus **ne contient aucune annotation** —
+138 008 en-têtes DICOM lus, zéro objet de mesure ou de segmentation. Il n'existe donc ni
+Dice calculable, ni NASCET de radiologue pour valider une mesure. Tout finetuning supervisé
+devra commencer par produire les étiquettes.
+
+Le second était négatif et ne l'est plus. La correspondance entre les 150 études d'imagerie
+et les 651 lignes cliniques semblait irrécupérable par inférence, et le rapport a longtemps
+conclu qu'il fallait la demander au CHU. Elle a finalement été trouvée dans les données
+elles-mêmes : la colonne `CODES` de l'Excel porte la date d'intervention, ce qui relie
+**149 études sur 150**, vérifié par deux signaux indépendants (§5.4). C'est ce qui rend
+l'étude morphologie / complications possible.
 
 ---
 
@@ -432,7 +442,7 @@ fabrique pas. Préparer les données est une tâche humaine ponctuelle ; la fair
 | `match_clinical.py` | mesure le taux d'unicité de la jointure clinique → `join_report.csv` |
 | `extract_studies.py` | extrait un échantillon, en ne gardant que la série TSA |
 
-15 études ont été extraites (7 Go), visibles à l'identique dans les deux conteneurs sous
+134 des 135 études TSA ont depuis été extraites et mesurées ; les 15 premières, visibles à l'identique dans les deux conteneurs sous
 `/data/dataset/scan/<étude>/<série>/`. Le chemin descend **jusqu'au niveau série** : un
 dossier contient exactement une série, sans ambiguïté pour `dicom_path`.
 
@@ -440,39 +450,81 @@ dossier contient exactement une série, sans ambiguïté pour `dicom_path`.
 
 ## 7. État actuel et suites
 
-### Vérifié
+**Mesuré le 30 août 2026**, stack reconstruite depuis le dernier commit. Les chiffres de
+cette section sont ceux d'une exécution, pas d'une lecture du code : la distinction a son
+importance, comme le montre le premier point ci-dessous.
 
-- Les conteneurs `api` et `ml` voient les 15 mêmes études et comptent 1 230 coupes
-  identiques sur la même série.
-- `POST /analyze` renvoie 422 sur un chemin absent, 200 sur une série réelle.
-- Le repli finetuné → base est explicite (`model_used`, `warnings`).
-- Migration appliquée sans perte : les 365 analyses existantes valent `base`.
-- `model_variant: "gpt"` est refusé en 422 ; `base` et `finetuned` acceptés.
-- Compilation .NET locale et Docker sans erreur.
+### Ce qui fonctionne de bout en bout
 
-### Reste à faire
+`ml/tools/integration_check.py` exerce les services entre eux une fois la stack debout —
+19 contrôles, code de retour non nul si l'un échoue. **12 passent.**
+
+- Une série DICOM porte **le même chemin dans `api` et dans `ml`**. C'est le pari
+  d'architecture central — un `dicom_path` écrit par l'API doit se résoudre à l'identique
+  dans le worker — et il tient.
+- Un `POST /analysis` sur une série du corpus aboutit à `Completed`, **et c'est le worker
+  ML qui calcule**, pas un bouchon .NET. Le worker journalise l'appel reçu avec le chemin
+  de la série.
+- Le worker **refuse** un chemin inexistant (422) au lieu de rendre un résultat.
+- Le repli finetuné → base est **annoncé** : `model_used` diffère de `model_requested`, et
+  la raison figure dans `warnings`.
+- Keycloak protège les routes : 401 sans jeton, 200 avec.
+
+### Deux défauts qui ont empêché ce résultat jusqu'au 30 août
+
+Ils méritent d'être rapportés parce qu'ils illustrent la limite des contrôles statiques :
+`dotnet build` passait, les 112 tests Python passaient, et le code se relisait bien.
+
+| Défaut | Effet constaté | Correctif |
+|---|---|---|
+| `ExistsAsync` n'appelait que `File.Exists`, qui rend faux pour un **répertoire** | tout `POST /analysis` sur une série du corpus rendait **404** | `\|\| Directory.Exists(...)` |
+| `AddScoped<IAnalysisEngine, MlWorkerAnalysisEngine>` **reconstruisait** le client typé sans son `BaseAddress` | **125 analyses en `failed`** — « An invalid request URI was provided » | résolution depuis le client typé |
+
+Le branchement du worker était écrit, relu et fusionné depuis plusieurs jours. Il n'avait
+jamais fonctionné. C'est la raison d'être du contrôle d'intégration.
+
+### Ce qui reste
 
 | Sujet | État |
 |---|---|
-| Test bout en bout dans le navigateur | jamais exécuté — `npm install` requis (`keycloak-js` absent) |
-| Re-seed pour appliquer la correction du sexe | décision de reset de données à prendre |
-| Table de correspondance clinique | **trouvée** — colonne `CODES` de l'Excel (§5.4) |
-| Adaptateur HTTP .NET → worker ML | `MockAnalysisEngine` toujours branché |
-| Implémentation de `measure_diameters` | TotalSegmentator à brancher |
-| Annotations pour le finetuning | à produire — aucune n'existe |
-| Extension à l'ensemble des 135 séries TSA | ~60 Go : passera par la conversion NIfTI |
+| Chaîne de mesure dans l'image du worker | **le verrou principal.** `ml/measurement/` importe `ml/tools/`, que le `Dockerfile` ne copie pas : en conteneur, seul le bouchon est atteignable. Les diamètres servis ne proviennent pas du DICOM, et le worker le dit dans ses `warnings` |
+| `warnings` remontés jusqu'à l'API | le worker les produit, le backend ne les transmet pas — un repli sur le bouchon est donc **invisible à l'écran** |
+| Routes `/dataset/series`, `/segment/status`, `/analysis/{id}/outputs` | absentes du backend (404). Servies aujourd'hui par `ml/tools/fixture_server.py` seul |
+| Écriture des sorties par le worker | `analysis_bundle` est complet mais n'est **jamais appelé** depuis `/analyze` ; `OUTPUT_ROOT` est une constante morte |
+| `/data/derived` | non monté dans le service `ml` — le cache de masques de l'adaptateur réel n'a pas d'emplacement |
+| Parallélisme des analyses | non borné : `_ = ProcessAsync(...)` est un *fire-and-forget*, et la file en mémoire perd ses travaux au redémarrage |
+| Re-seed après la correction du sexe | non fait — les **365 patients valent encore `M`** en base |
+| Modèle de prédiction des complications | non commencé. `success_probability` et `complication_risk` restent en dur ; l'interface les affiche sous un badge « valeurs de démonstration » |
+| Annotations pour le finetuning | à produire — **aucune n'existe dans le corpus**, 138 008 en-têtes lus |
+| Test bout en bout dans le navigateur | jamais exécuté |
 
-### Défauts préexistants identifiés, non corrigés
+### Ce qui a été achevé depuis la version précédente de cette section
 
-- `GET /patients/` sans paramètres renvoie 400 : `[FromQuery] int skip` et `int limit`
-  n'ont pas de valeur par défaut, donc le binding échoue avant la ligne
-  `if (limit <= 0) limit = 20;` prévue pour ça. Le frontend passe toujours les deux.
-- `NU1903` : `System.IO.Packaging` 6.0.0 (via ClosedXML) présente une vulnérabilité de
-  sévérité haute.
-- `frontend/src/services/api.ts` poste vers `/images/upload/{id}`, route inexistante :
-  le chemin d'upload n'est pas branché.
+- **Le corpus est mesuré.** `features.csv` couvre **134 des 135 études TSA** : 122 mesurées,
+  11 en « recadrage refusé », 1 sans côté recevable. La section précédente annonçait
+  15 séries.
+- La jointure clinique est établie et vérifiée par deux signaux indépendants.
+- Les notebooks sont versés **sorties vidées** : les 26 images qu'ils portaient sont des
+  coupes de scanner de patients.
+- Les `.tex` et les `.pdf` ne sont plus versionnés — `docs/Makefile` les régénère. Le `.tex`
+  qui traînait dans le dépôt avait 29 lignes de préambule de retard.
+
+### Défauts identifiés, non corrigés
+
+- `GET /patients/` sans paramètres renvoie **400** : `[FromQuery] int skip` et `int limit`
+  n'ont pas de valeur par défaut, donc la liaison échoue avant la ligne
+  `if (limit <= 0) limit = 20;` prévue pour ça. Le frontend passe toujours les deux, ce qui
+  masque le défaut.
+- **20 avertissements `NU1903`** au build : `System.IO.Packaging` 6.0.0 (via ClosedXML) et
+  `Microsoft.OpenApi` 2.0.0 présentent des vulnérabilités de sévérité haute.
 - `DicomUploadModal` envoie le champ `files` là où l'endpoint attend `file`, et sans
   en-tête `Authorization`.
+- L'upload produit un **fichier** (`{patientId}/{guid}_{nom}`) là où une analyse porte sur
+  un **répertoire** de série : le chemin rendu par l'upload n'est pas utilisable tel quel
+  par `POST /analysis`.
+- Le sens `0 = femme, 1 = homme` retenu au *seeding* est une **inférence** — ordre de
+  l'intitulé de la colonne et ratio observé de 71 % — et non une donnée documentée. À faire
+  confirmer par le médecin en charge du projet.
 
 ---
 
