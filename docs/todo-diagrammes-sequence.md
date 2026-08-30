@@ -14,7 +14,7 @@ pas d'une lecture d'intention.
 > exactement le cas de `analysis_bundle` et de `OUTPUT_ROOT`. Le présent document couvre ce
 > que ce test ne peut pas voir.
 
-**État au 30 août 2026.** A2, A4 et A5 sont faits, A1 a réglé sa partie structurelle. Le contrôle
+**État au 30 août 2026.** A2, A4, A5 et A6 sont faits, A1 a réglé sa partie structurelle. Le contrôle
 d'intégration est à **14/19**.
 
 Deux entrées ont été ajoutées depuis, à la suite des décisions §§11-12 de
@@ -242,27 +242,37 @@ que A3 n'est pas fait, c'est le cas nominal de toute analyse réelle.**
 > éprouvée sur une ligne **antérieure**. Aucun de nos contrôles ne le fait — `integration_check.py`
 > crée toujours ses propres données, donc toujours neuves.
 
-### A6 — Poser les emplacements décidés
+### A6 — Poser les emplacements décidés — **FAIT le 30 août**
 
-Trois décisions de [`decisions.md`](decisions.md) §§11-12 n'ont pas encore d'existence dans
-`infra/docker-compose.yml`. Aucune n'est difficile ; ensemble elles conditionnent la
-durabilité des analyses.
+- [x] `/data/outputs` passe du volume nommé `ml_outputs` à un **bind hôte**. Le volume était
+      **vide** au moment de la bascule : rien à migrer, sa déclaration est retirée.
+- [x] Arborescence `<patient_id>/analyses/<analysis_id>/`. N'a rien coûté : la route
+      chargeait déjà l'analyse avant de construire le chemin. **L'URL servie ne mentionne
+      pas le patient** — `/analysis/{id}/outputs/{fichier}` — donc un dossier déplacé n'a
+      aucun effet sur l'API.
+- [x] Dossier **auto-descriptif** : `payload()` recevait `patient` sans jamais s'en servir.
+      Le manifeste porte maintenant `patient`, `series_instance_uid` et `generated_at`.
+- [x] `shm_size: 2gb` et `mem_limit: 6g` sur le service `ml`.
 
-- [ ] `/data/outputs` passe du volume nommé `ml_outputs` à un **bind hôte** sous
-      `$DEEPBRIDGE_DATA_ROOT/outputs`. En l'état, `docker compose down -v` efface toutes les
-      analyses — inacceptable pour un objet qu'on doit pouvoir reprendre.
-- [ ] Arborescence `<patient_id>/analyses/<analysis_id>/`, avec la règle qui la rend sûre :
-      **le chemin est dérivé, jamais interprété**. La route charge déjà l'analyse avant de
-      construire le chemin, donc le `patient_id` est à portée sans requête de plus.
-- [ ] Rendre le dossier **auto-descriptif** : `analysis.json` ne porte aujourd'hui que
-      `analysis_id`. Sans `patient_id`, série source et horodatage, un dossier retrouvé seul
-      n'est attribuable à personne — et l'arborescence deviendrait un schéma de base déguisé.
-- [ ] `shm_size` et une limite mémoire sur le service `ml` : une analyse consomme ~3,1 Go, et
-      la file .NET lance les traitements **sans plafond** (`_ = ProcessAsync(...)`). Deux
-      analyses simultanées suffisent à faire tuer le conteneur.
+*Constaté après déploiement* :
 
-*Fin :* `docker compose down -v` ne détruit plus aucune analyse, et `ls outputs/<patient>/analyses/`
-répond sans requête SQL.
+```
+bind  /data/outputs  rw=true    écriture OK
+bind  /data/derived  rw=false   136 études visibles, écriture refusée
+mem_limit 6 Go       shm_size 2 Go
+```
+
+Le contrôle d'intégration passe de **14/19 à 15/19**.
+
+> **Un effet de bord qui n'en est pas un.** `Series` lisait le `SeriesInstanceUID` pour
+> valider qu'un dossier ne contient qu'une série, puis le **jetait**. Il est conservé : sur
+> l'étude testée, le nom du répertoire porte `1.2.840.113619…` et l'UID réel
+> `2.16.840.1.113669…`. Sans lui, un lot sorti de son contexte ne se rattache plus à son
+> DICOM.
+
+> **Ce que `mem_limit` ne fait pas.** Il ne corrige pas la file : `AnalysisProcessorService`
+> lance toujours les traitements sans plafond (`_ = ProcessAsync(...)`). La limite rend la
+> panne **attribuable** au lieu d'un code 137 muet. Borner la file reste à faire.
 
 ---
 
@@ -328,11 +338,9 @@ structurelle de A1 — la chaîne d'imagerie est dans l'image.
 
 **Reste, par ordre de dépendance :**
 
-0. **Unifier le pas d'échantillonnage du recadrage.** Prérequis de tout ce qui touche au
-   cache, et prévention d'une perte de données. Quelques lignes.
-1. **A6 — poser les emplacements.** Le bind hôte, la hiérarchie patient, le manifeste
-   auto-descriptif, les limites mémoire. Rien de difficile, et ça rend les analyses durables
-   avant qu'on en produise beaucoup — plus tard, il faudra migrer l'existant.
+0. ~~**Unifier le pas d'échantillonnage du recadrage**~~ — fait le 30 août (PR #39). C'est
+   ce qui a rendu A2 et A6 possibles sans risque.
+1. ~~**A6 — poser les emplacements**~~ — fait le 30 août.
 2. **Installer TotalSegmentator** — paquet dans l'image, **poids sur le volume** (§11). À
    faire avec le passage du `device` de `mps` à `cpu`. C'est ce qui débloque A2 et A3.
 3. **A2** — exercer la composition de l'adaptateur réel, qui n'a jamais tourné de bout en
