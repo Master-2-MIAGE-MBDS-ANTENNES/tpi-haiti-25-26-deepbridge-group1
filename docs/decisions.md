@@ -73,6 +73,59 @@ opaque** (`storageRef`), pas un chemin. Aujourd'hui c'est un chemin disque, dema
 pourrait être une clé d'objet : seul l'adaptateur l'interprète. Le basculement est une
 classe et une ligne de DI.
 
+### Réexaminé le 30 août 2026 — la cible devient un serveur
+
+Le contexte a changé : le déploiement visé n'est plus la machine de développement mais un
+**serveur**, la machine locale ne servant plus qu'à essayer quelques cas. **La décision ne
+change pas**, et le critère écrit plus haut dit pourquoi.
+
+**MinIO et HDS ne sont pas deux options du même axe**, et les confondre fait choisir dans le
+mauvais ordre :
+
+| | Ce que c'est |
+|---|---|
+| **MinIO** | une **technologie** — un logiciel de stockage objet compatible S3, à installer et à exploiter |
+| **HDS** | une **certification de l'hébergeur**, au sens du Code de la santé publique. Elle porte sur *qui héberge et sous quel contrat*, pas sur le moteur de stockage |
+
+On peut faire tourner MinIO **sur** un hébergeur HDS, comme on peut y faire tourner un
+système de fichiers. Ce sont deux décisions indépendantes, et la seconde commande la
+première.
+
+**L'axe juridique domine, et il n'est pas tranché.** §10 a établi que le corpus **n'est pas
+entièrement anonymisé** — nom, date de naissance et établissement gravés dans les pixels — et
+pseudonymisé n'est pas anonymisé. Si des données identifiantes sont hébergées pour le compte
+d'un établissement français, la certification HDS est une contrainte sur l'hébergeur, quel
+que soit le moteur. Aucun choix technique ne la contourne, et elle détermine **sur quel
+serveur** on déploie. C'est la seule question de ce dossier qui ait un **délai d'obtention** :
+à poser à l'encadrant avant de retenir une cible.
+
+**L'axe technique : le système de fichiers gagne ici.** Le critère de cette décision — le
+stockage objet gagne quand le système de fichiers est éphémère — répond directement pour un
+serveur à disque persistant. Ajouter MinIO serait un démon de plus à installer, patcher,
+sauvegarder et superviser, pour aucun gain présent. Et si le stockage objet devenait
+nécessaire, la réponse reste celle écrite plus haut : un **service managé compatible S3**,
+pas MinIO.
+
+**Ce qui inverserait la décision, réévalué pour un serveur :**
+
+- le système de fichiers de la cible est **éphémère** — conteneurs sans volume persistant, PaaS ;
+- **plusieurs nœuds** doivent lire les mêmes artefacts ;
+- il faut servir les téléchargements volumineux **sans passer par l'API** — URL pré-signées ;
+- l'hébergeur HDS retenu propose **S3 mais pas de disque persistant**. Cas réel : la réponse
+  est alors *son* S3, et toujours pas MinIO.
+
+**Second pilier de réversibilité.** §12 pose que *le chemin est dérivé, jamais interprété* :
+c'est la même règle que la référence opaque ci-dessus, appliquée aux sorties d'analyse.
+Ensemble, elles font du basculement vers S3 un adaptateur et une ligne de DI — à condition
+que personne n'écrive jamais un chemin en dur, ce qui est exactement ce que ces deux règles
+interdisent.
+
+**Un levier qui reste valable sur un serveur.** Le coût de stockage n'est pas dans le choix
+du moteur mais dans la taille de l'artefact : sur un lot d'analyse mesuré, `carotid_seg.dcm`
+pèse **34,3 Mo sur 36,4**, soit 94 %, et se compresse au facteur **451**. Stocké compressé au
+repos, 365 analyses passent de **13,3 Go à 0,72 Go**. La route qui les sert gzippe déjà à la
+volée : le fichier stocké compressé la rend simple passe-plat.
+
 ---
 
 ## 4. Portabilité de la base de données
