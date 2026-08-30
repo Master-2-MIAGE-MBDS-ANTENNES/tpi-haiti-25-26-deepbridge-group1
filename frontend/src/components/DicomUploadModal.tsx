@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { api } from "@/services/api";
 
 interface Props {
   patientId: string;
@@ -10,7 +11,6 @@ interface Props {
   onSuccess: () => void;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const MAX_FILES = 20;
 
 function formatSize(bytes: number) {
@@ -59,29 +59,29 @@ export function DicomUploadModal({ patientId, patientName, onClose, onSuccess }:
     if (files.length === 0) return;
     setUploading(true); setError(null); setProgress(0);
 
-    // Simulated progress — increments until fetch resolves
-    const iv = setInterval(() => {
-      setProgress((p) => (p < 88 ? p + Math.random() * 12 : p));
-    }, 180);
-
     try {
-      // Batch: max 20 files per request
+      // Les lots retombent dans le MÊME dossier : le premier ouvre la série, les suivants
+      // la complètent en renvoyant la référence rendue. Une analyse porte sur un
+      // répertoire — un dépôt éclaté en dossiers séparés ne serait pas analysable.
+      let seriesRef: string | null = null;
+
       for (let i = 0; i < files.length; i += MAX_FILES) {
         const batch = files.slice(i, i + MAX_FILES);
         const form = new FormData();
         batch.forEach((f) => form.append("files", f));
-        const res = await fetch(`${API_BASE}/patients/${patientId}/dicom/upload`, {
-          method: "POST",
-          body: form,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (seriesRef) form.append("seriesRef", seriesRef);
+
+        const res = await api.uploadDicomBatch(patientId, form);
+        seriesRef = res.series_ref;
+
+        // Progression RÉELLE : coupes envoyées sur coupes à envoyer. L'ancienne version
+        // avançait au hasard toutes les 180 ms — un chiffre inventé sur un écran médical
+        // se lit comme une information.
+        setProgress(Math.round(((i + batch.length) / files.length) * 100));
       }
-      clearInterval(iv);
-      setProgress(100);
       setDone(true);
-    } catch {
-      clearInterval(iv);
-      setError("Erreur lors de l'upload. Vérifiez votre connexion et réessayez.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erreur lors de l'upload.");
       setUploading(false);
     }
   }

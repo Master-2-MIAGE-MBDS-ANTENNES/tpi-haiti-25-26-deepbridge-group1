@@ -151,15 +151,15 @@ rend `ls` et `rm -rf` utiles sur un patient — pas pour le code
 
 Le worker et l'API montent **les mêmes chemins** sous `/data` — c'est ce qui rend
 `dicom_path` interprétable des deux côtés. L'API écrit dans
-`/data/uploads/dicom/{patientId}/{guid}_{nom}` et transmet ce chemin dans `dicom_path` ;
+`/data/uploads/dicom/{patientId}/{série}/` — un RÉPERTOIRE par dépôt — et transmet ce chemin
+dans `dicom_path` ;
 le worker le lit en lecture seule et écrit ses masques dans `/data/outputs/{patient_id}/analyses/{analysis_id}/`. Pas de stockage objet — voir [../docs/decisions.md](../docs/decisions.md).
 
-> **Attention, ce flux ne fonctionne pas aujourd'hui.** L'upload de l'API produit un
-> **fichier** (`{patientId}/{guid}_{nom}`), alors que `/analyze` exige un **répertoire** de
-> série (`series_exists=os.path.isdir`). Tout `POST /analysis` portant sur un chemin issu de
-> l'upload part donc en 422. Seuls les chemins de `/data/dataset/scan/<étude>/<série>/`
-> passent. Le rangement de l'upload en `patient/étude/série` est suivi dans
-> [../docs/feuille-de-route.md](../docs/feuille-de-route.md), item 1.
+> **Le dépôt regroupe par UPLOAD, pas par en-tête DICOM.** Le backend ne sait pas lire du
+> DICOM : un dépôt ouvre un dossier, et les lots suivants le complètent en renvoyant la
+> `series_ref` rendue. Si l'utilisateur mélange deux séries, `load_series` le refusera —
+> il exige un `SeriesInstanceUID` unique par dossier. Refuser plus tard mais franchement
+> vaut mieux que deviner à l'écriture.
 
 ## Formules
 

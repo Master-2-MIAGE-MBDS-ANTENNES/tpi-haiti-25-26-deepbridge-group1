@@ -207,15 +207,28 @@ export const api = {
   // DICOM upload — multipart. La route est celle qu'expose réellement le backend
   // (`POST /patients/{id}/dicom/upload`) ; l'ancienne, `/images/upload/{id}`, n'a
   // jamais existé côté serveur. DicomUploadModal appelle déjà la bonne.
-  uploadDicom(patientId: string, file: File): Promise<{ path: string }> {
-    const form = new FormData();
-    form.append("file", file);
+  /** Dépose un lot de coupes. `form` porte les fichiers sous le champ `files`, et
+   *  éventuellement `seriesRef` pour compléter une série déjà ouverte.
+   *
+   *  Un dépôt rend le chemin d'un RÉPERTOIRE — c'est ce qu'attend `POST /analysis`, qui
+   *  refuse un fichier. `series_ref` se renvoie au lot suivant pour rester dans le même
+   *  dossier. */
+  async uploadDicomBatch(
+    patientId: string,
+    form: FormData,
+  ): Promise<{ dicom_path: string; series_ref: string; file_count: number; size_bytes: number }> {
     const token = getToken();
-    return fetch(`${API_BASE}/patients/${patientId}/dicom/upload`, {
+    const res = await fetch(`${API_BASE}/patients/${patientId}/dicom/upload`, {
       method: "POST",
       body: form,
+      // Pas de Content-Type : le navigateur pose lui-même la frontière multipart.
       headers: token ? { Authorization: `Bearer ${token}` } : {},
-    }).then((r) => r.json());
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.message ?? `Erreur API ${res.status}`);
+    }
+    return json.data;
   },
 
   // Analyses

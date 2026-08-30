@@ -20,6 +20,35 @@ public class LocalFileStorageService(IConfiguration config) : IFileStorageServic
         return filePath;
     }
 
+    public async Task<string> SaveDicomSeriesAsync(Guid patientId, string? seriesRef,
+                                                   IEnumerable<(Stream Content, string FileName)> files,
+                                                   CancellationToken ct = default)
+    {
+        var basePath = config["Storage:DicomBasePath"] ?? Path.Combine(AppContext.BaseDirectory, "uploads", "dicom");
+        var patientDir = Path.Combine(basePath, patientId.ToString());
+
+        // `seriesRef` est rendu par un appel précédent : on n'accepte donc que ce qu'on a
+        // produit — un nom de dossier, jamais un chemin. Sans cette vérification, un client
+        // pourrait écrire où il veut sous /data/uploads.
+        var folder = seriesRef is null
+            ? $"serie_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}"[..40]
+            : Path.GetFileName(seriesRef);
+        if (string.IsNullOrWhiteSpace(folder) || folder.Contains("..", StringComparison.Ordinal))
+            throw new ArgumentException("Référence de série invalide", nameof(seriesRef));
+
+        var seriesDir = Path.Combine(patientDir, folder);
+        Directory.CreateDirectory(seriesDir);
+
+        foreach (var (content, fileName) in files)
+        {
+            var safeName = Path.GetFileName(fileName);
+            await using var fs = File.Create(Path.Combine(seriesDir, safeName));
+            await content.CopyToAsync(fs, ct);
+        }
+
+        return seriesDir;
+    }
+
     // Ici la référence de stockage est un chemin disque — spécifique à cet adaptateur
     public Task<Stream> GetDicomAsync(string storageRef, CancellationToken ct = default)
         => Task.FromResult<Stream>(File.OpenRead(storageRef));

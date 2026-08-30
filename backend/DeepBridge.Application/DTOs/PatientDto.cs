@@ -32,7 +32,12 @@ public record PatientDto(
     );
 }
 
-public record DicomUploadResponse(string DicomPath, string FileName, long SizeBytes);
+/// <summary>
+/// Ce qu'un dépôt rend. <see cref="DicomPath"/> désigne un RÉPERTOIRE de série, accepté tel
+/// quel par `POST /analysis` — c'est tout l'objet du dépôt. <see cref="SeriesRef"/> se
+/// renvoie tel quel au lot suivant pour compléter la même série.
+/// </summary>
+public record DicomUploadResponse(string DicomPath, string SeriesRef, int FileCount, long SizeBytes);
 
 public record CreatePatientRequest(
     string FirstName,
