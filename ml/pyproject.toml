@@ -31,6 +31,11 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 # E501 : les commentaires de ce dépôt expliquent le POURQUOI et débordent parfois ;
 # les tronquer les rendrait moins utiles que longs.
 ignore = ["E501"]
+# `Form(...)`, `File(...)` et `Depends(...)` en valeur par défaut sont L'IDIOME de
+# FastAPI : c'est ainsi qu'une route déclare d'où vient chaque paramètre. B008 vise les
+# valeurs par défaut mutables partagées entre appels, ce que ces marqueurs ne sont pas.
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Form", "fastapi.File", "fastapi.Depends", "fastapi.Query"]
 
 [tool.ruff.lint.isort]
 # `tools/` n'étant pas un paquet, ruff prendrait ces modules pour des dépendances

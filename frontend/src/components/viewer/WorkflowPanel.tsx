@@ -157,9 +157,9 @@ export function WorkflowPanel({
       {/* ③ Correction et validation */}
       <Etape n={3} titre="Correction et validation" etat={etat3}>
         <p className="leading-relaxed mb-2">
-          Retoucher le masque sur la coupe affichée. La correction vit dans cette
-          session du navigateur : aucune route ne permet encore de la renvoyer au
-          serveur.
+          Retoucher le masque sur la coupe affichée, puis l&apos;enregistrer depuis le
+          panneau <em>Segmentations</em> : la correction est déposée comme une révision
+          de plus — le masque machine est conservé — et la mesure est refaite dessus.
         </p>
 
         {/* Aide à la correction : croissance de région, en MPR. */}

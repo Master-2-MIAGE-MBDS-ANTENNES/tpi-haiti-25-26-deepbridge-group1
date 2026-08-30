@@ -1,4 +1,8 @@
 fastapi==0.115.6
+# Lecture des requêtes multipart. FastAPI ne la porte pas lui-même : sans ce paquet,
+# `POST /segment/revision` lève au DÉMARRAGE, pas à l'appel — la route ne s'enregistre
+# même pas.
+python-multipart==0.0.20
 uvicorn[standard]==0.34.0
 pydantic==2.10.4
 

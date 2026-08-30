@@ -12,11 +12,14 @@ Contrat attendu par le backend .NET (voir DeepBridge.Application.Ports.IAnalysis
     POST /segment/prompt  -> masque 2D d'une coupe, guidé par des points ou une boîte
 """
 
+import json
 import logging
 import os
+import pathlib
+from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from domain import stenosis
@@ -297,3 +300,88 @@ def analyze(req: AnalyzeRequest) -> AnalysisResult:
         recommendation_rationale=_rationale(result),
         llm_report=_report(result, result.model_used),
     )
+
+
+# ── Révision d'un masque, corrigée au navigateur ─────────────────────────────
+
+def revision_directory(patient_id: str, analysis_id: str) -> pathlib.Path:
+    """`/data/outputs/{patient}/analyses/{analyse}` — la MÊME composition que
+    `OutputRequest.destination` côté mesure et que `OutputDirectory` côté .NET."""
+    return pathlib.Path(OUTPUT_ROOT) / patient_id / "analyses" / analysis_id
+
+
+def next_revision(directory: pathlib.Path) -> int:
+    """Numéro de la prochaine révision. Une révision s'AJOUTE, elle ne remplace pas.
+
+    Écraser `carotid_seg.dcm` ferait disparaître la mesure machine, et avec elle la
+    seule référence permettant de dire ce que la correction a changé. Sur des données
+    de santé, l'historique des corrections fait partie du dossier.
+    """
+    existantes = [f.name for f in directory.glob("carotid_seg.rev*.dcm")]
+    numeros = [int(n) for f in existantes
+               if (n := f[len("carotid_seg.rev"):-len(".dcm")]).isdigit()]
+    return max(numeros, default=0) + 1
+
+
+@app.post("/segment/revision")
+async def segment_revision(
+    analysis_id: str = Form(...),
+    patient_id: str = Form(...),
+    dicom_path: str = Form(...),
+    author: str = Form(""),
+    seg: UploadFile = File(...),
+) -> dict:
+    """Dépose un masque corrigé et rend la mesure REFAITE dessus.
+
+    C'est le worker qui écrit, et non l'API : `/data/outputs` lui est monté en écriture,
+    à l'API en lecture seule, et une révision est un masque. Le worker possède aussi la
+    chaîne de mesure — remesurer ici évite un aller-retour et garantit que les deux
+    mesures partagent le même recadrage, donc qu'elles sont comparables.
+
+    Aucune inférence : quelques secondes, pas quelques minutes.
+    """
+    if not os.path.isdir(dicom_path):
+        raise HTTPException(status_code=422,
+                            detail=f"Série DICOM introuvable ou non lisible: {dicom_path}")
+    contenu = await seg.read()
+    if not contenu:
+        raise HTTPException(status_code=422, detail="Le fichier de révision est vide.")
+
+    from imaging import seg_revision
+
+    try:
+        mesures = seg_revision.measure_revision(dicom_path, contenu)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Révision illisible pour %s", analysis_id)
+        raise HTTPException(
+            status_code=422,
+            detail=f"Révision illisible : {type(exc).__name__} — {exc}") from exc
+
+    directory = revision_directory(patient_id, analysis_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    numero = next_revision(directory)
+    fichier = directory / f"carotid_seg.rev{numero}.dcm"
+    fichier.write_bytes(contenu)
+
+    # Le fichier seul ne dit pas qui a corrigé ni quand. Sur des données de santé, une
+    # correction sans auteur ni horodatage ne vaut pas grand-chose : la provenance vit
+    # dans un JSON à côté, plutôt que dans une colonne qui demanderait une migration.
+    provenance = {
+        "revision": numero,
+        "analysis_id": analysis_id,
+        "patient_id": patient_id,
+        "author": author or "inconnu",
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "source_seg": "carotid_seg.dcm",
+        "measurements": mesures,
+    }
+    (directory / f"carotid_seg.rev{numero}.json").write_text(
+        json.dumps(provenance, ensure_ascii=False, indent=1))
+
+    logger.info("Révision %d écrite pour l'analyse %s par %s",
+                numero, analysis_id, provenance["author"])
+    return {"revision": numero, "file": fichier.name,
+            "author": provenance["author"], "created_at": provenance["created_at"],
+            "measurements": mesures}

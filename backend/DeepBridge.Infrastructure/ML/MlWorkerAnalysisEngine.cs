@@ -91,7 +91,7 @@ public class MlWorkerAnalysisEngine : IAnalysisEngine
     /// cette forme — un worker qui tombe en panne peut renvoyer du HTML, et il ne faut pas
     /// que cette lecture-là devienne à son tour une cause d'échec.
     /// </summary>
-    private static string? WorkerDetail(string body)
+    internal static string? WorkerDetail(string body)
     {
         try
         {
