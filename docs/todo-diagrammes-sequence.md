@@ -36,8 +36,8 @@ coupes contre 623). Tant que ce n'est pas unifié, monter le cache de masques en
 | `POST /analyze` → `AnalysisCommand` | ✅ | |
 | `resolve_model`, repli annoncé dans `warnings` | ✅ | vérifié en exécution : `model_used` ≠ `model_requested` |
 | série absente → `SeriesUnavailable` → **422** | ✅ | vérifié : 422 rendu sur un chemin inexistant |
-| boucle par côté → `Adapter.measure(...)` | ❌ | **A1** — c'est encore `StubMeasurer` qui répond, faute de TotalSegmentator installé |
-| `load_series`, `find_neck`, `segment`, `pick_diameters` | ⚠️ | **A1 à moitié** — la chaîne est dans l'image depuis le 30 août ; la segmentation n'y tourne pas encore |
+| boucle par côté → `Adapter.measure(...)` | ✅ | repliée en `measure_sides()` : les deux côtés en **une** passe, `/health` rend `stub:false` |
+| `load_series`, `find_neck`, `segment`, `pick_diameters` | ✅ | exercé en conteneur : valeurs identiques à `data/features.csv` |
 | `find_neck` invalide → `ValueError` → refus | ⚠️ | écrit, jamais exercé (**A2**) |
 | minimum au plancher → côté non recevable | ⚠️ | idem (**A2**) |
 | `domain.assess`, `domain.recommend` | ✅ | |
@@ -72,7 +72,7 @@ atteignable nulle part en conteneur.
 
 ## Ce qu'il reste à faire
 
-### A1 — Mettre la chaîne de mesure dans l'image du worker — **à moitié fait**
+### A1 — Mettre la chaîne de mesure dans l'image du worker — **FAIT le 30 août**
 
 La chaîne vivait dans `ml/tools/`, que le `Dockerfile` ne copie pas : en conteneur,
 `available()` était faux, `resolve_measurer()` retombait sur le bouchon, et **six flèches du
@@ -82,25 +82,30 @@ diagramme 1 n'étaient jamais parcourues**.
       `ml/tools/` à **`ml/imaging/`**, à côté de `domain/`, `models/` et `measurement/`.
 - [x] Ajouter les dépendances correspondantes — numpy, scipy, pydicom. Image du worker :
       **594 Mo**.
-- [ ] **Installer le paquet TotalSegmentator dans l'image** — code seulement, avec torch
+- [x] **Installer le paquet TotalSegmentator dans l'image** — code seulement, avec torch
       depuis l'index **CPU** (la roue CUDA ajoute des gigaoctets pour rien).
       `totalseg.available()` teste `import totalsegmentator.python_api`, et `run_cli` appelle
       ensuite l'exécutable : les deux doivent être satisfaits.
-- [ ] **Déposer les poids sur le volume**, pas dans l'image : `/data/models/totalsegmentator/`
+- [x] **Déposer les poids sur le volume**, pas dans l'image : `/data/models/totalsegmentator/`
       désigné par `TOTALSEG_HOME_DIR`, rempli par un **service d'approvisionnement** distinct
       sous profil Compose. Décidé en [`decisions.md`](decisions.md) §11 — le code et les poids
       n'ont pas le même cycle de vie, et un build qui télécharge cesse d'être reproductible.
-- [ ] Passer le `device` par défaut de `run_cli` de `mps` à `cpu` côté worker. `mps` est
+- [x] Passer le `device` par défaut de `run_cli` de `mps` à `cpu` côté worker. `mps` est
       Apple Metal ; il n'existe pas dans un conteneur Linux.
-- [ ] **Unifier le pas d'échantillonnage du recadrage — À FAIRE EN PREMIER.**
+- [x] **Unifier le pas d'échantillonnage du recadrage — FAIT.** `profile_step()` dans
+      `ml/imaging/neck_bounds.py` est désormais le seul endroit qui décide du pas.
+      Constat d'origine :
       `ml/tools/feature_table.py` échantillonne le profil d'air à `len(série) // 150`,
       `ml/measurement/totalseg_adapter.py` à `1`. Mesuré sur une étude : 617 coupes contre
       623, donc **des empreintes différentes**. Or `mask_cache.verify()` ne se contente pas
       d'avertir sur une empreinte qui diverge : il **purge**. Monter `/data/derived` en
       écriture avant cette correction détruirait **3,3 Go de masques** — une douzaine
       d'heures de calcul que le conteneur ne sait pas refaire.
-- [ ] Monter `/data/derived` en **lecture seule** d'ici là ; en écriture seulement une fois
-      le pas unifié.
+- [x] Monter `/data/derived` en **lecture seule** d'ici là ; en écriture seulement une fois
+      le pas unifié. **Le pas est unifié, mais le montage n'a pas été basculé** : la bascule
+      redonne à `verify()` le pouvoir de purger, et attend une décision explicite. Tant
+      qu'elle n'est pas prise, le worker ne peut pas inférer en conteneur — il sert des
+      masques pré-calculés par l'outillage hôte.
 
 *Mesure du progrès* — le motif d'indisponibilité a changé de nature, ce qui vaut mieux
 qu'un compteur :
@@ -108,8 +113,10 @@ qu'un compteur :
 | Avant | Après le déplacement |
 |---|---|
 | « chaîne non importable : `ml/tools/` n'est pas dans l'image du worker » | « **TotalSegmentator n'est pas installé dans cet environnement** » |
+| « TotalSegmentator n'est pas installé » | `/health` : `{"stub": false, "measurer": "totalsegmentator"}` |
 
-Le problème de structure est réglé ; il reste un problème d'installation.
+Le problème de structure puis celui d'installation sont réglés : le mesureur réel répond
+en conteneur, sans avertissement de repli.
 
 > **Un piège rencontré, à ne pas reproduire.** Ruff classait `imaging` en dépendance tierce
 > et le triait donc **avant** `import common`, qui pose la racine `sys.path` — les cinq
@@ -341,17 +348,30 @@ structurelle de A1 — la chaîne d'imagerie est dans l'image.
 0. ~~**Unifier le pas d'échantillonnage du recadrage**~~ — fait le 30 août (PR #39). C'est
    ce qui a rendu A2 et A6 possibles sans risque.
 1. ~~**A6 — poser les emplacements**~~ — fait le 30 août.
-2. **Installer TotalSegmentator** — paquet dans l'image, **poids sur le volume** (§11). À
-   faire avec le passage du `device` de `mps` à `cpu`. C'est ce qui débloque A2 et A3.
-3. **A2** — exercer la composition de l'adaptateur réel, qui n'a jamais tourné de bout en
-   bout. C'est lui qui prouve que la chaîne tient.
+2. ~~**Installer TotalSegmentator**~~ — fait le 30 août (PR #43). Paquet dans l'image
+   (2,88 Go, torch CPU), **poids sur le volume** via le service `ml-weights` (§11), `device`
+   passé à `cpu`.
+3. ~~**A2 / A1 — exercer la composition de l'adaptateur réel**~~ — fait le 30 août. Deux
+   corrections l'ont rendue tenable, l'une et l'autre trouvées **en exécutant**, pas en
+   relisant :
+   - *le repliement* (PR #43) — un appel par côté rechargeait et resegmentait tout.
+     `measure_sides()` fait les deux côtés en une passe ;
+   - *le pic mémoire* (PR #44) — **7,64 Gio → 1,02 Gio**. Le pic n'était pas dans nnU-Net
+     mais dans `distance_transform_edt`, appelée sur le masque entier : 1,29 Go de float64
+     pour une carotide qui occupe moins d'un centième du volume. Elle est désormais
+     calculée sur la boîte englobante, bordée d'une couche de fond — résultat identique,
+     vérifié au chiffre près contre `data/features.csv`.
 4. **A3** — écrire les sorties. Demande d'abord de faire entrer `analysis_bundle` dans
    l'image, puis de trancher ce que rend le port de mesure.
 5. **B2 — corriger dans le navigateur.** Dépend de A6 (où déposer la révision) et d'une route
    POST ; le reste est déjà installé.
 6. **B1** — l'upload depuis l'interface. Y ajouter l'affichage d'`error_message`, qui remonte
    déjà de l'API.
-7. Mettre le diagramme à jour, une fois les points 2 à 4 acquis.
+7. **Basculer `/data/derived` en écriture** — le pas d'échantillonnage étant unifié, la
+   raison de le garder en lecture seule a disparu. Tant que ce n'est pas fait, le worker ne
+   sait pas inférer en conteneur : il sert des masques pré-calculés par l'outillage hôte.
+   La bascule redonne à `verify()` le pouvoir de purger, d'où une décision explicite.
+8. Mettre le diagramme à jour, une fois les points 2 à 4 acquis.
 
 **B1 ne dépend de rien** : à prendre en parallèle si quelqu'un travaille sur le frontend.
 **Le point 0 ne se reporte pas** : il ne coûte presque rien et il évite une perte sèche.
