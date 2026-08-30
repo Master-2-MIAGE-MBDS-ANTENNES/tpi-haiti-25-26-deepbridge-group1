@@ -33,7 +33,12 @@ class Segmenter(Availability, Protocol):
 
     def segment(self, volume: Any, spacing: Any, z0: float,
                 cache_dir: pathlib.Path, **options: Any) -> Any:
-        """Rend un objet portant au moins `sides: dict[str, ndarray]` et `warnings`."""
+        """Rend un objet portant au moins `sides: dict[str, ndarray]` et `warnings`.
+
+        `volume` est un tableau (z, y, x) ou un appelable sans argument qui le construit.
+        La seconde forme laisse l'implémentation libérer le tableau quand elle n'en a plus
+        besoin, ce qu'une référence tenue par l'appelant interdirait.
+        """
         ...
 
 

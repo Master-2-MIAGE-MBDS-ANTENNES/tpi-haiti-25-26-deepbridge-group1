@@ -33,6 +33,7 @@ d'un scanner reste une donnée patient (docs/decisions.md §5).
 from __future__ import annotations
 
 import dataclasses
+import gc
 import pathlib
 import subprocess
 import sys
@@ -142,15 +143,26 @@ def _extract_sides(multilabel: pathlib.Path, task: str, dest: pathlib.Path) -> l
     return missing
 
 
-def segment(volume: np.ndarray, spacing, z0: float, cache_dir: pathlib.Path,
+def segment(volume: np.ndarray | Callable[[], np.ndarray], spacing, z0: float,
+            cache_dir: pathlib.Path,
             tasks: list[str] | None = None, device: str = "mps",
-            run_inference: bool = True,
+            run_inference: bool = True, keep_by_task: bool = True,
             runner: Callable[..., None] = run_cli) -> Segmentation | None:
     """Masques carotidiens par TotalSegmentator, en réutilisant le cache s'il existe.
 
     Retourne `None` si aucune tâche n'a abouti — TotalSegmentator absent, inférence
     refusée et cache vide, ou échec. L'appelant doit alors annoncer explicitement son
     repli : jamais de fallback silencieux.
+
+    `volume` accepte un tableau OU un appelable sans argument qui le construit. Le worker
+    passe un appelable, et ce n'est pas une coquetterie : tant que l'appelant nomme le
+    tableau, sa référence le maintient vivant pendant toute l'inférence. Construit ICI, il
+    n'a qu'une seule référence, et peut donc être libéré avant nnU-Net — dont le pic est le
+    facteur limitant. Les notebooks et les outils hôtes continuent de passer un tableau.
+
+    `keep_by_task` retient les masques de chaque tâche avant fusion. Seul `annotation_kit`
+    s'en sert ; le worker les laisse tomber plutôt que de garder ~300 Mo pendant la
+    seconde inférence.
 
     `runner` est **injecté** : par défaut `run_cli`, mais tout appelable de même signature
     convient. Cette fonction dépend donc de « quelque chose qui sait produire un
@@ -159,11 +171,14 @@ def segment(volume: np.ndarray, spacing, z0: float, cache_dir: pathlib.Path,
     """
     tasks = list(TASKS) if tasks is None else tasks
     cache_dir = pathlib.Path(cache_dir)
+    volume = volume() if callable(volume) else volume
 
+    # Relevée avant toute libération : c'est tout ce que la suite retient du volume.
+    shape = volume.shape
     fingerprint = mask_cache.fingerprint(volume, spacing, z0)
     cache_utilisable, warnings = mask_cache.verify(cache_dir, fingerprint, TASKS, SIDES)
 
-    sides = {c: np.zeros(volume.shape, dtype=bool) for c in SIDES}
+    sides = {c: np.zeros(shape, dtype=bool) for c in SIDES}
     by_task: dict[str, dict[str, np.ndarray]] = {}
     done: list[str] = []
     t0 = time.time()
@@ -187,6 +202,11 @@ def segment(volume: np.ndarray, spacing, z0: float, cache_dir: pathlib.Path,
             nii = cache_dir / "volume.nii.gz"
             if not nii.exists():
                 write_nifti(volume, spacing, z0, nii)
+            # Le NIfTI porte désormais les voxels et `shape` la forme : le tableau flottant
+            # ne sert plus à rien. Le libérer ICI, et non au retour, rend ~0,7 Go au moment
+            # précis où nnU-Net réclame son maximum.
+            volume = None
+            gc.collect()
             multilabel = cache_dir / f"{task}.nii.gz"
             try:
                 if not multilabel.exists():
@@ -199,9 +219,12 @@ def segment(volume: np.ndarray, spacing, z0: float, cache_dir: pathlib.Path,
                 warnings.append(f"{task} : aucune voxel pour {classe}.")
             from_cache = False
 
-        by_task[task] = {c: read_nifti_mask(f, volume.shape) for c, f in files.items()}
+        masks = {c: read_nifti_mask(f, shape) for c, f in files.items()}
         for side in SIDES:
-            sides[side] |= by_task[task][side]
+            sides[side] |= masks[side]
+        if keep_by_task:
+            by_task[task] = masks
+        del masks
         done.append(task)
 
     if not done:
