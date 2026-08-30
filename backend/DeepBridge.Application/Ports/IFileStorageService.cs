@@ -9,6 +9,26 @@ public interface IFileStorageService
 {
     Task<string> SaveDicomAsync(Guid patientId, Stream fileStream, string fileName, CancellationToken ct = default);
 
+    /// <summary>
+    /// Dépose un lot de coupes dans UN MÊME dossier et rend sa référence.
+    ///
+    /// Une analyse porte sur un répertoire de série, pas sur un fichier : c'est le contrat
+    /// partagé avec le worker (`series_exists=os.path.isdir`). Un dépôt qui rend un chemin
+    /// de fichier n'est donc pas utilisable par `POST /analysis`.
+    ///
+    /// <paramref name="seriesRef"/> permet d'ajouter au même dossier sur plusieurs
+    /// requêtes — une série fait couramment plus de mille coupes, envoyées par lots.
+    /// Passer <c>null</c> ouvre un nouveau dossier.
+    ///
+    /// Le regroupement est celui du DÉPÔT, pas une lecture des en-têtes : le backend ne
+    /// sait pas lire du DICOM. Si l'utilisateur mélange deux séries, le worker le refusera
+    /// — `load_series` exige un `SeriesInstanceUID` unique par dossier. Refuser plus tard
+    /// mais franchement vaut mieux que deviner ici.
+    /// </summary>
+    Task<string> SaveDicomSeriesAsync(Guid patientId, string? seriesRef,
+                                      IEnumerable<(Stream Content, string FileName)> files,
+                                      CancellationToken ct = default);
+
     Task<Stream> GetDicomAsync(string storageRef, CancellationToken ct = default);
 
     Task<bool> ExistsAsync(string storageRef, CancellationToken ct = default);

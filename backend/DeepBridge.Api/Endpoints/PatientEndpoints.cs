@@ -95,30 +95,44 @@ public static class PatientEndpoints
         .WithName("DeletePatient")
         .WithTags("Patients");
 
+        // Un dépôt porte une SÉRIE, donc plusieurs coupes — 558 à 1 355 sur ce corpus. Elles
+        // arrivent par lots, et `seriesRef` fait retomber chaque lot dans le même dossier.
+        // Le chemin rendu est celui d'un répertoire : c'est ce qu'attend `POST /analysis`.
         group.MapPost("/{id:guid}/dicom/upload", async (
             Guid id,
-            IFormFile file,
+            IFormFileCollection files,
             IFileStorageService storage,
-            GetPatientUseCase getPatient) =>
+            GetPatientUseCase getPatient,
+            [FromForm] string? seriesRef,
+            CancellationToken ct) =>
         {
-            if (file is null || file.Length == 0)
+            if (files.Count == 0)
                 return Results.BadRequest(ApiResponse<object>.ValidationError(
-                    [new ApiError("file", "Aucun fichier fourni")]));
+                    [new ApiError("files", "Aucun fichier fourni")]));
 
-            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-            if (ext is not (".dcm" or ".zip" or ".tar" or ".gz"))
+            var invalide = files.FirstOrDefault(f =>
+                Path.GetExtension(f.FileName).ToLowerInvariant() is not (".dcm" or ".zip" or ".tar" or ".gz"));
+            if (invalide is not null)
                 return Results.UnprocessableEntity(ApiResponse<object>.ValidationError(
-                    [new ApiError("file", "Format non accepté. Formats valides : .dcm, .zip, .tar, .gz")]));
+                    [new ApiError("files",
+                        $"'{invalide.FileName}' : format non accepté. Formats valides : .dcm, .zip, .tar, .gz")]));
 
             var patient = await getPatient.ExecuteAsync(id);
             if (patient is null)
                 return Results.NotFound(ApiResponse<object>.NotFound("Patient non trouvé"));
 
-            await using var stream = file.OpenReadStream();
-            var path = await storage.SaveDicomAsync(id, stream, file.FileName);
-            return Results.Ok(ApiResponse<DicomUploadResponse>.Ok(
-                new DicomUploadResponse(path, file.FileName, file.Length),
-                "Fichier DICOM uploadé avec succès"));
+            var streams = files.Select(f => (Content: f.OpenReadStream(), f.FileName)).ToList();
+            try
+            {
+                var dir = await storage.SaveDicomSeriesAsync(id, seriesRef, streams, ct);
+                return Results.Ok(ApiResponse<DicomUploadResponse>.Ok(
+                    new DicomUploadResponse(dir, Path.GetFileName(dir), files.Count, files.Sum(f => f.Length)),
+                    $"{files.Count} coupe(s) déposée(s)"));
+            }
+            finally
+            {
+                foreach (var (content, _) in streams) await content.DisposeAsync();
+            }
         })
         .WithName("UploadDicom")
         .WithTags("Patients")
