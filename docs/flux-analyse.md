@@ -135,7 +135,7 @@ Quatre exigences que le squelette actuel n'a pas :
   Compter 15 min, et le dire dans la configuration plutôt que dans le code.
 - **Un seul travail à la fois.** Un sémaphore autour de l'appel : deux inférences
   simultanées sur la même machine se disputent la mémoire et doublent la durée des deux.
-- **Idempotence.** Si le worker a déjà écrit `/data/outputs/{analysis_id}/analysis.json`,
+- **Idempotence.** Si le worker a déjà écrit `/data/outputs/{patient_id}/analyses/{analysis_id}/analysis.json`,
   ne pas recalculer — c'est ce qui rend un réessai sûr.
 - **Distinguer les deux échecs.** Worker injoignable ou erreur 5xx → `Failed`, on peut
   réessayer. Série illisible ou refus de recadrage (422) → `Failed` **définitif**, réessayer
@@ -151,7 +151,7 @@ Dans l'ordre, chaque étape pouvant refuser :
 | Recadrer sur le cou (poumons ↔ sinus) | aucun poumon vu → `valid=False` | avertissement + bornes manuelles requises |
 | Segmenter (`total` puis `headneck_bones_vessels`) | masque interrompu à la bifurcation | avertissement, la mesure continue |
 | Mesurer (sphère inscrite 3D, en mm) | diamètre au plancher de résolution | **côté rendu `null`** + avertissement |
-| Écrire le lot dans `/data/outputs/{analysis_id}/` | disque plein | 500 |
+| Écrire le lot dans `/data/outputs/{patient_id}/analyses/{analysis_id}/` | disque plein | 500 |
 
 Le worker répond le payload décrit en annexe et **n'écrit rien en base** : la base
 appartient au backend.
@@ -303,6 +303,15 @@ C'est l'ajout le moins cher du lot : trois champs et une route.
 
 ### 5.2 Corriger : oui, mais pas en peignant dans le navigateur d'abord
 
+> **Renversé le 30 août 2026 — voir [`decisions.md`](decisions.md) §12.** L'ordre posé
+> ci-dessous reste juste sur le fond, mais son estimation de coût était fausse pour ce
+> dépôt : `BrushTool`, `EraserTool` et `RegionSegmentPlusTool` sont déjà enregistrés dans le
+> viewer, la bibliothèque livre le reste, et la lecture d'un DICOM SEG est déjà écrite.
+> L'étape 3 ne demande donc pas des semaines — il manque l'export du masque corrigé, une
+> route de dépôt, et la re-mesure. Elle est décidée. Le second argument de cette section,
+> lui, tient toujours : personne ne connaît le taux de correction — et c'est précisément
+> l'édition qui le mesurera.
+
 L'outil de correction est **déjà tranché** : 3D Slicer ou ITK-SNAP (§5.5 du plan
 d'implémentation), pas un éditeur maison. Reconstruire un pinceau 3D, l'annulation et la
 propagation entre coupes dans cornerstone3d représente des semaines de travail, pour un
@@ -357,7 +366,7 @@ d'analyse) : ce qui lui manque, c'est d'être rattaché au dossier patient et fi
 | Brique | À faire |
 |---|---|
 | Backend | `HttpAnalysisEngine` + enregistrement à la place du bouchon ; validation du préfixe de `dicom_path` ; routes `outputs` (auth, liste blanche, compression) ; `GET /dataset/series` ; upload multi-fichiers rangé par série ; corriger l'URL d'upload ; **champs de relecture (§5.1) et route d'avis** |
-| Worker | brancher `segmentation.py` sur `main.py` ; carotides en `Optional` ; bloc `artifacts` ; écriture du lot dans `/data/outputs/{analysis_id}/` |
+| Worker | brancher `segmentation.py` sur `main.py` ; carotides en `Optional` ; bloc `artifacts` ; écriture du lot dans `/data/outputs/{patient_id}/analyses/{analysis_id}/` |
 | Frontend | état vide pour une carotide non mesurable ; affichage des `warnings` ; affichage des aperçus et du rapport ; étapes pilotées par le statut et non par un chronomètre ; **formulaire d'avis par côté (§5.1)** ; visionneuse cornerstone3d |
 | Infra | limiter le parallélisme des inférences ; politique de purge de `/data/outputs` ; **espace `/data/annotations/` et son import (§5.2, étape 2)** |
 

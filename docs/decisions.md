@@ -73,6 +73,59 @@ opaque** (`storageRef`), pas un chemin. Aujourd'hui c'est un chemin disque, dema
 pourrait être une clé d'objet : seul l'adaptateur l'interprète. Le basculement est une
 classe et une ligne de DI.
 
+### Réexaminé le 30 août 2026 — la cible devient un serveur
+
+Le contexte a changé : le déploiement visé n'est plus la machine de développement mais un
+**serveur**, la machine locale ne servant plus qu'à essayer quelques cas. **La décision ne
+change pas**, et le critère écrit plus haut dit pourquoi.
+
+**MinIO et HDS ne sont pas deux options du même axe**, et les confondre fait choisir dans le
+mauvais ordre :
+
+| | Ce que c'est |
+|---|---|
+| **MinIO** | une **technologie** — un logiciel de stockage objet compatible S3, à installer et à exploiter |
+| **HDS** | une **certification de l'hébergeur**, au sens du Code de la santé publique. Elle porte sur *qui héberge et sous quel contrat*, pas sur le moteur de stockage |
+
+On peut faire tourner MinIO **sur** un hébergeur HDS, comme on peut y faire tourner un
+système de fichiers. Ce sont deux décisions indépendantes, et la seconde commande la
+première.
+
+**L'axe juridique domine, et il n'est pas tranché.** §10 a établi que le corpus **n'est pas
+entièrement anonymisé** — nom, date de naissance et établissement gravés dans les pixels — et
+pseudonymisé n'est pas anonymisé. Si des données identifiantes sont hébergées pour le compte
+d'un établissement français, la certification HDS est une contrainte sur l'hébergeur, quel
+que soit le moteur. Aucun choix technique ne la contourne, et elle détermine **sur quel
+serveur** on déploie. C'est la seule question de ce dossier qui ait un **délai d'obtention** :
+à poser à l'encadrant avant de retenir une cible.
+
+**L'axe technique : le système de fichiers gagne ici.** Le critère de cette décision — le
+stockage objet gagne quand le système de fichiers est éphémère — répond directement pour un
+serveur à disque persistant. Ajouter MinIO serait un démon de plus à installer, patcher,
+sauvegarder et superviser, pour aucun gain présent. Et si le stockage objet devenait
+nécessaire, la réponse reste celle écrite plus haut : un **service managé compatible S3**,
+pas MinIO.
+
+**Ce qui inverserait la décision, réévalué pour un serveur :**
+
+- le système de fichiers de la cible est **éphémère** — conteneurs sans volume persistant, PaaS ;
+- **plusieurs nœuds** doivent lire les mêmes artefacts ;
+- il faut servir les téléchargements volumineux **sans passer par l'API** — URL pré-signées ;
+- l'hébergeur HDS retenu propose **S3 mais pas de disque persistant**. Cas réel : la réponse
+  est alors *son* S3, et toujours pas MinIO.
+
+**Second pilier de réversibilité.** §12 pose que *le chemin est dérivé, jamais interprété* :
+c'est la même règle que la référence opaque ci-dessus, appliquée aux sorties d'analyse.
+Ensemble, elles font du basculement vers S3 un adaptateur et une ligne de DI — à condition
+que personne n'écrive jamais un chemin en dur, ce qui est exactement ce que ces deux règles
+interdisent.
+
+**Un levier qui reste valable sur un serveur.** Le coût de stockage n'est pas dans le choix
+du moteur mais dans la taille de l'artefact : sur un lot d'analyse mesuré, `carotid_seg.dcm`
+pèse **34,3 Mo sur 36,4**, soit 94 %, et se compresse au facteur **451**. Stocké compressé au
+repos, 365 analyses passent de **13,3 Go à 0,72 Go**. La route qui les sert gzippe déjà à la
+volée : le fichier stocké compressé la rend simple passe-plat.
+
 ---
 
 ## 4. Portabilité de la base de données
@@ -102,8 +155,21 @@ composants d'infrastructure.
 |---|---|---|---|---|
 | `/data/dataset` | bind hôte | lecture | lecture | — (corpus en entrée) |
 | `/data/uploads` | volume `dicom_uploads` | **écriture** | lecture | api |
-| `/data/outputs` | volume `ml_outputs` | lecture | **écriture** | ml |
-| `/data/models` | bind hôte | — | lecture | ml |
+| `/data/outputs` | **bind hôte** | lecture | **écriture** | ml |
+| `/data/derived` | bind hôte | — | lecture | outillage de l'hôte |
+| `/data/models` | bind hôte | — | lecture | service d'approvisionnement |
+
+Trois lignes ont changé le 30 août 2026, chacune pour une raison écrite ailleurs dans ce
+document :
+
+- **`/data/outputs` passe du volume nommé au bind hôte** (§12). Un volume nommé disparaît
+  avec `docker compose down -v`, et une analyse qu'on doit pouvoir reprendre ne peut pas
+  dépendre de ça. Son arborescence devient `<patient_id>/analyses/<analysis_id>/`.
+- **`/data/derived` apparaît** : le cache de masques, jusque-là écrit par l'outillage de
+  l'hôte et invisible du worker. Monté en **lecture seule** tant que le pas d'échantillonnage
+  du recadrage vit à deux endroits — en écriture, une empreinte divergente le ferait purger.
+- **`/data/models` change de propriétaire** : les poids de TotalSegmentator y sont déposés
+  par un service d'approvisionnement distinct (§11), pas par le worker, qui reste lecteur.
 
 La racine hôte est configurable par `DEEPBRIDGE_DATA_ROOT` (défaut : `data/` à la racine du
 dépôt, jamais versionné). Elle est volontairement **hors de `backend/`** : ce dossier
@@ -392,3 +458,279 @@ la donnée qui nous manque le plus — n'a pas été enregistrée, seule sa proj
 Reproductible : [`ml/notebooks/05-annotations-radiologue.ipynb`](../ml/notebooks/README.md).
 
 ---
+
+---
+
+## 11. TotalSegmentator : le code dans l'image, les poids sur le volume
+
+**Décision.** Séparer ce que `pip` installe de ce que le modèle télécharge.
+
+| Quoi | Où | Quand |
+|---|---|---|
+| Paquet `TotalSegmentator`, `nibabel`, torch **CPU** | dans l'image, `ml/requirements.txt` | au `docker build` |
+| Poids nnU-Net des deux tâches | sur le volume commun, `/data/models/totalsegmentator/` | par une étape d'approvisionnement, **pas** au build |
+
+`TOTALSEG_HOME_DIR` pointe vers l'emplacement du volume. Le worker lit ; un service Compose
+distinct, sous profil, écrit une fois puis s'arrête.
+
+**Pourquoi cette frontière-là.** Le code et les poids n'ont pas le même cycle de vie, et
+c'est le seul critère qui tranche. Le code change quand une dépendance change — un rebuild
+est alors le geste juste. Les poids changent quand le modèle change : reconstruire et
+redistribuer une image de plusieurs gigaoctets pour remplacer un fichier de poids est
+disproportionné, et impose à toute l'équipe de la retélécharger.
+
+C'est la pratique courante en apprentissage automatique : **les poids sont de la donnée, pas
+du code.** Ils se traitent comme le corpus — montés, versionnés à part, jamais enfermés dans
+l'artefact de build. Les variables `TOTALSEG_HOME_DIR`, `HF_HOME`, `TORCH_HOME` et
+`nnUNet_results` existent exactement pour ça.
+
+**Faut-il télécharger les poids au `docker build` ? Non — sauf un cas.**
+
+| Ce que le build perd | Effet ici |
+|---|---|
+| **Sa reproductibilité** | le build dépend d'un serveur distant à l'instant où il tourne. Deux builds à deux dates peuvent produire deux images différentes sans qu'une ligne du `Dockerfile` ait bougé. TotalSegmentator ne publie pas d'empreinte de ses poids : rien ne permet de vérifier qu'on a reçu ce qu'on attendait — alors que `ml/models/store.py` refuse déjà un téléchargement dont la taille ne correspond pas |
+| **Sa robustesse** | plusieurs centaines de mégaoctets à chaque invalidation de couche, et un build qui échoue dès que le réseau manque |
+| **Sa légèreté** | l'image passe de 594 Mo à plusieurs gigaoctets, et chaque poste la retire. La machine de développement de l'équipe a 30 Gio libres, avec déjà 39 Go d'images Docker |
+
+Le cas où c'est justifié est le déploiement **hermétique** : une image qui doit démarrer sans
+réseau *et* sans volume préparé, livrée telle quelle. Ce n'est pas notre situation — le
+worker monte déjà un volume commun, et c'est là que vivent le corpus et les poids MedSAM2.
+
+**Ce que cela change dans les montages.** `/data/models` est monté en lecture seule dans
+`ml` (§5), et cela reste juste : le worker consomme les poids, il ne les fabrique pas. Le
+téléchargement est donc le fait d'un **autre service**, qui monte le même chemin en écriture
+et ne tourne qu'à la demande. La règle « un seul service écrit à un endroit donné » est
+préservée — l'écrivain est le service d'approvisionnement, pas le worker.
+
+**Ce que cette décision corrige.** `plan-implementation-segmentation.md` §5.3.1 prescrivait
+l'inverse : `TOTALSEG_HOME_DIR` **dans l'image** et `totalseg_download_weights` **au build**,
+avec la mention « ne pas viser `/data/models`, monté en lecture seule ». Le constat était
+juste — on n'écrit pas dans un montage en lecture seule — mais la conclusion ne l'était pas :
+la réponse n'est pas de mettre les poids dans l'image, c'est de donner un écrivain au volume.
+§5.3.1 est à corriger.
+
+**Alternative écartée : installer aussi le paquet Python sur le volume.** Un `pip install`
+dans un dossier monté rendrait l'image non fonctionnelle seule et ferait dépendre
+l'environnement d'exécution d'un état extérieur non versionné — l'inverse de ce qu'on
+cherche. La frontière tient en une phrase : *ce que `pip` installe va dans l'image, ce que le
+modèle télécharge va sur le volume.*
+
+**Trois pièges à traiter en même temps**, sans lien avec l'emplacement des poids mais fatals
+au premier démarrage :
+
+- **torch CPU.** Installer depuis l'index CPU (`--index-url .../whl/cpu`) : la roue CUDA par
+  défaut ajoute plusieurs gigaoctets pour rien sur cette machine.
+- **`device`.** `run_cli` vaut `mps` par défaut — Apple Metal n'existe pas dans un conteneur
+  Linux. À passer à `cpu`.
+- **`/dev/shm`.** Les chargeurs de données de nnU-Net dépassent les 64 Mo par défaut de
+  Docker : `shm_size` est à relever sur le service `ml`.
+
+**Danger à traiter AVANT de monter le cache de masques.** Le worker et l'outillage ne
+calculent pas le même recadrage : `ml/tools/feature_table.py` échantillonne le profil d'air
+à `len(série) // 150`, `ml/measurement/totalseg_adapter.py` le fait à `1`. Mesuré sur une
+étude du corpus, les deux ne retiennent pas le même nombre de coupes — 617 contre 623 — donc
+**les empreintes de recadrage diffèrent**. Or `mask_cache.verify()` ne se contente pas
+d'avertir sur une empreinte qui ne correspond pas : il **purge**. Monter
+`$DEEPBRIDGE_DATA_ROOT/derived` en écriture dans le worker, en l'état, détruirait donc
+3,3 Go de masques représentant une douzaine d'heures de calcul, à la première analyse.
+
+Deux conséquences, dans cet ordre : le pas d'échantillonnage doit vivre à **un seul
+endroit** et être partagé par les deux appelants ; et tant que ce n'est pas fait, le cache se
+monte en **lecture seule**. Ce n'est pas une précaution théorique — c'est la seule chose qui
+sépare une reprise d'analyse d'une perte de données irrécupérable depuis le conteneur, qui
+n'a pas de quoi les recalculer.
+
+**Condition qui ferait changer cette décision.** Une livraison hors ligne chez le CHU, sans
+volume préparable : il faudrait alors une image auto-suffisante, et le coût de build
+redeviendrait acceptable puisqu'il serait payé une fois, pour une livraison.
+
+---
+
+## 12. Une analyse est un projet reprenable, pas un résultat jetable
+
+**Décision.** Une analyse est un objet **durable, reprenable et révisable**. Elle est
+stockée, on y revient, et une correction du médecin ne détruit jamais ce que la machine avait
+proposé.
+
+Trois règles :
+
+1. **La sortie de la machine est immuable.** Une correction ne l'écrase pas, elle ajoute une
+   **révision**.
+2. **Chaque révision porte sa provenance** : qui, quand, sur quelle base.
+3. **L'état distingue « calculée » de « relue ».** Aujourd'hui un résultat non recevable et
+   un résultat relu puis approuvé sont indiscernables en base (`flux-analyse.md` §5.1).
+
+**Pourquoi l'immuabilité, et pas une simple mise à jour.** En imagerie médicale, ce qu'on
+doit pouvoir établir n'est pas seulement la mesure finale : c'est **ce que la machine avait
+proposé et ce que l'humain a changé**. Écraser le masque d'origine détruit précisément
+l'information qui permet de répondre à cette question.
+
+Elle a une seconde valeur, propre à ce projet. Le corpus ne contient **aucune annotation**
+(§9) : ni Dice calculable, ni NASCET de référence. Les corrections du médecin sont donc la
+**seule source d'annotations que ce projet produira jamais**. Les conserver appariées à la
+proposition machine, c'est constituer le jeu de validation qui manque — et c'est ce qui rend
+mesurable la question qu'on ne sait pas trancher : à quelle fréquence le pipeline se trompe.
+
+**Ce qui existe déjà, et ce qui manque.**
+
+| Besoin | Acquis | Manque |
+|---|---|---|
+| Stocker les sorties | routes `GET /analysis/{id}/outputs` avec authentification, liste blanche et compression | le worker ne les écrit pas encore, et l'emplacement reste un volume nommé plat |
+| Reprendre sans tout refaire | le cache de masques par étude, avec empreinte de recadrage : une reprise ne resegmente pas | rien ne relie une analyse à son cache côté API |
+| Tracer ce qui s'est passé | `warnings`, `model_requested`, `model_used`, `error_message` remontent jusqu'au client | ni auteur, ni horodatage de relecture |
+| Corriger | `POST /segment/prompt` déclaré, visionneuse capable de charger un DICOM SEG | aucune écriture de révision ; poids MedSAM2 absents |
+
+**Le format d'une révision.** DICOM SEG, comme la sortie machine : il référence chaque frame
+par le `SOPInstanceUID` de sa coupe source, donc une révision reste alignée sans recalcul.
+Chaque révision est un **fichier de plus** dans le dossier de l'analyse, jamais un
+remplacement.
+
+**Ce que la révision doit déclencher.** Une correction qui ne change aucun chiffre est un
+outil de dessin. Toute révision **re-déclenche la mesure** et affiche l'écart avec la mesure
+machine : c'est cet écart qui a une valeur clinique, et c'est lui qui alimente le §9.
+
+### Corriger dans le navigateur — §5.2 renversé le 30 août 2026
+
+**Décision.** L'édition du masque se fait **dans la visionneuse**, et maintenant. C'est
+l'étape 3 de [`flux-analyse.md`](flux-analyse.md) §5.2, qui la plaçait en dernier et sous
+condition.
+
+**Ce qui renverse l'argument.** §5.2 écartait l'éditeur intégré au motif que « reconstruire
+un pinceau 3D, l'annulation et la propagation entre coupes représente des semaines de
+travail ». Ce motif ne tient pas pour ce dépôt : rien de tout cela n'est à reconstruire.
+
+| Ce que §5.2 supposait à écrire | État réel, vérifié |
+|---|---|
+| un pinceau 3D | `BrushTool` et `EraserTool` sont **déjà enregistrés** dans le viewer |
+| la propagation entre coupes | `RegionSegmentPlusTool` déjà enregistré ; `PaintFillTool`, `CircleScissorsTool`, `RectangleScissorsTool`, `LabelmapEditWithContour` livrés par la bibliothèque |
+| l'annulation | `createLabelmapMemo` fournit le mécanisme de mémo sur lequel elle se construit |
+| lire un masque DICOM SEG | **déjà fait** — `adaptersSEG.Cornerstone3D.Segmentation.createFromDICOMSegBuffer` |
+
+L'estimation de §5.2 valait pour un éditeur écrit de zéro. Elle ne vaut pas pour une pile où
+cornerstone3d 5.8 et `@cornerstonejs/adapters` sont installés et où la moitié des outils sont
+déjà branchés.
+
+**Ce qui reste réellement à faire**, et c'est court :
+
+| # | Travail | Où |
+|---|---|---|
+| 1 | Exporter le labelmap corrigé en DICOM SEG — le **symétrique exact** de la lecture déjà écrite | `generateSegmentation` d'`@cornerstonejs/adapters`, dans `SegmentationPanel.tsx` |
+| 2 | Une route **POST** pour déposer une révision | `AnalysisOutputEndpoints.cs` n'a aujourd'hui aucun `MapPost` |
+| 3 | Re-déclencher la mesure sur le masque corrigé | règle déjà posée plus haut dans ce §12 |
+
+**Ce qui ne change pas.** 3D Slicer reste le bon outil pour l'**annotation de fond** —
+produire les 20 à 30 cas d'entraînement où l'on ajoute la carotide externe, absente de
+TotalSegmentator. Le navigateur sert la **retouche d'une lumière sur une coupe**, dans le fil
+de la lecture. Les deux gestes sont différents, et §12 les traite pareil : chacun produit une
+révision, avec sa provenance.
+
+**Ce que cette décision coûte, et qu'il faut regarder en face.** §5.2 avançait un second
+argument, celui-là intact : *personne ne connaît le taux de correction*. Ouvrir l'édition
+avant de le mesurer, c'est risquer de construire pour un besoin rare. Le contre-argument
+retenu est que l'édition **est** l'instrument de mesure — chaque révision enregistrée donne
+un point, et §12 en fait la seule source d'annotations que ce projet produira. On accepte
+donc de construire l'outil qui produit le chiffre, faute d'un autre dispositif qui le
+fournirait.
+
+**Condition qui ferait changer cette décision.** Si les révisions montrent que la
+segmentation est jugée juste dans l'immense majorité des cas, l'édition redevient un confort
+et l'effort se reporte sur ce que les corrections désignent — vraisemblablement la
+bifurcation, déjà identifiée comme le point de rupture.
+
+**La tension à trancher — corriger *où*.** `flux-analyse.md` §5.2 a déjà écarté l'éditeur
+intégré au navigateur, avec un argument qui tient : reconstruire un pinceau 3D, l'annulation
+et la propagation entre coupes représente des semaines de travail pour un résultat inférieur
+à 3D Slicer, que les radiologues utilisent déjà. Il pose un ordre : **l'avis d'abord**
+(un formulaire), **l'import d'un masque corrigé** ensuite, **l'édition en ligne en dernier**
+— et seulement si l'avis montre qu'on corrige souvent.
+
+La présente décision **ne renverse pas cet ordre** : elle en fournit le socle. Rendre
+l'analyse durable, reprenable et révisable est ce qui permet aux trois étapes d'exister sans
+rien refaire. L'étape 1 remplit déjà la révision d'un avis ; l'étape 2 y dépose un masque ;
+l'étape 3, si elle est jugée utile, ne fait que changer l'endroit où le masque est produit.
+
+### Où vivent les analyses, et sous quelle forme
+
+**Décision.** Les sorties quittent le volume Docker nommé pour un **bind hôte**, et prennent
+une hiérarchie centrée patient :
+
+```
+$DEEPBRIDGE_DATA_ROOT/outputs/
+  <patient_id>/
+    analyses/
+      <analysis_id>/
+        analysis.json          manifeste auto-descriptif
+        carotid_seg.dcm        proposition de la machine
+        carotid_seg.rev1.dcm   révision du médecin
+        …
+```
+
+**Pourquoi une hiérarchie plutôt qu'un `outputs/<analysis_id>/` plat.** La question qui
+tranche n'est pas l'esthétique du chemin, c'est **qui lit ce répertoire**.
+
+Si seule l'API le lit, l'identifiant plat et opaque est meilleur : l'adresse d'un artefact ne
+change jamais, donc aucun lien, cache ou journal ne se périme. Dès qu'un humain doit y
+naviguer, sauvegarder, transmettre ou effacer, la hiérarchie gagne. La présente décision a
+déjà tranché que l'analyse est un projet qu'on reprend : c'est le second cas.
+
+| Opération | Avec la hiérarchie |
+|---|---|
+| Voir tout ce qui existe pour un patient | `ls outputs/<patient>/analyses/` |
+| Transmettre le dossier d'un patient | copier un répertoire |
+| **Effacer un patient** | `rm -rf outputs/<patient>/` — sur des données de santé, ce n'est pas un détail |
+
+C'est le découpage qu'emploient les formats du domaine : DICOM lui-même (patient → étude →
+série), BIDS en recherche (`sub-<id>/ses-<id>/`), XNAT (projet → sujet → expérience). Aucun
+ne stocke à plat.
+
+**Le piège, et la règle qui le désamorce.** Un chemin qui contient le patient devient faux
+si le patient change. Ce corpus a précisément ce défaut : deux `PatientID` présents dans deux
+dossiers, anomalie déjà relevée et non tranchée. Fusionner deux fiches déplacerait des
+répertoires.
+
+D'où la règle, qui est le vrai enjeu de ce choix :
+
+> **Le chemin est dérivé, jamais interprété.** L'identité d'une analyse est son
+> `analysis_id`, et rien d'autre. Le chemin se calcule depuis la base ; on ne lit jamais le
+> chemin pour savoir à qui appartient un dossier.
+
+Elle ne coûte rien : `GET /analysis/{id}/outputs` charge déjà l'analyse avant de construire
+le chemin, donc le `patient_id` est à portée sans requête supplémentaire. **L'URL publique ne
+change pas** — elle reste indexée par `analysis_id`. Un répertoire déplacé n'a alors aucun
+effet sur l'API.
+
+**Corollaire obligatoire : le dossier doit être auto-descriptif.** Aujourd'hui
+`analysis.json` ne porte que `analysis_id` ; un dossier retrouvé seul n'est attribuable à
+personne. Sans manifeste, la hiérarchie deviendrait la seule trace du lien — c'est-à-dire un
+schéma de base de données déguisé en arborescence, exactement ce que la règle ci-dessus
+interdit. Le manifeste porte donc `patient_id`, `analysis_id`, la série source et
+l'horodatage. La hiérarchie est une commodité pour l'humain ; la source de vérité reste la
+base, doublée du manifeste.
+
+**Pourquoi un bind hôte et non le volume nommé actuel.** `docker compose down -v` détruit un
+volume nommé, et toutes les analyses avec — même classe de danger que la purge du cache :
+quelque chose d'irremplaçable derrière une commande d'usage courant. Un bind sous
+`DEEPBRIDGE_DATA_ROOT` les rend consultables, sauvegardables et transmissibles.
+`data/README.md` annonçait déjà `outputs/` comme le « miroir hôte du volume `ml_outputs` » :
+l'intention était écrite, le câblage manquait.
+
+**Ce que ce déplacement n'apporte PAS**, pour que personne ne le croie : ni réduction de
+l'image Docker — les sorties n'y ont jamais été, c'est un volume et non une couche — ni
+parallélisme. Les limites réelles sont ailleurs : environ **3,1 Go de mémoire par analyse**,
+et une file qui lance les traitements **sans plafond** (`_ = ProcessAsync(...)`, sans
+attente). Deux analyses simultanées suffisent à faire tuer le conteneur. Les nommer ici évite
+de croire qu'on les a traitées en déplaçant des fichiers.
+
+**Confidentialité.** Ces dossiers contiennent des masques dérivés d'un scanner : de la donnée
+patient. Sous `DEEPBRIDGE_DATA_ROOT` ils restent hors du dépôt, conformément à §5 et §10, et
+le `.gitignore` couvre déjà `/data/*`.
+
+**Condition qui ferait changer cette décision.** Un passage à un stockage objet (§3) : la
+hiérarchie deviendrait un préfixe de clé, la règle « le chemin est dérivé, jamais
+interprété » resterait la même, et c'est elle qui rendrait la migration possible sans
+réécrire les appelants.
+
+**Condition qui ferait changer cette décision.** Si l'encadrant confirme que le livrable est
+une démonstration et non un outil de relecture, la révision se réduit à un avis par côté et
+l'écriture de masques corrigés disparaît. Inversement, si l'avis montre un taux de correction
+élevé, l'édition en ligne cesse d'être un confort et devient le cœur du produit.

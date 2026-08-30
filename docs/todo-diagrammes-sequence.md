@@ -14,13 +14,18 @@ pas d'une lecture d'intention.
 > exactement le cas de `analysis_bundle` et de `OUTPUT_ROOT`. Le présent document couvre ce
 > que ce test ne peut pas voir.
 
-**État au 30 août 2026** — **3 écarts restants sur 5**, dont un à moitié franchi. A4 et A5
-sont faits ; A1 a réglé sa partie structurelle. Le contrôle d'intégration est à **14/19**.
+**État au 30 août 2026.** A2, A4 et A5 sont faits, A1 a réglé sa partie structurelle. Le contrôle
+d'intégration est à **14/19**.
 
-Ce qui reste tient en une phrase : **une seule installation sépare le worker d'une mesure
-réelle**. La chaîne est dans l'image depuis le 30 août ; il manque TotalSegmentator, qui
-tire torch et nnU-Net. C'est une décision de coût, plus un problème de structure — et A2 et
-A3 en dépendent tous les deux.
+Deux entrées ont été ajoutées depuis, à la suite des décisions §§11-12 de
+[`decisions.md`](decisions.md) : **A6**, poser les emplacements décidés — les analyses
+survivent aujourd'hui à un `docker compose down -v` par chance, pas par conception — et
+**B2**, corriger le masque dans le navigateur.
+
+**Une tâche est prioritaire sur toutes les autres, et ce n'est pas la plus visible.** Le pas
+d'échantillonnage du recadrage vit à deux endroits, avec deux résultats différents (617
+coupes contre 623). Tant que ce n'est pas unifié, monter le cache de masques en écriture
+**détruit 3,3 Go** de calcul irrécupérable. C'est du risque, pas de la conception.
 
 ---
 
@@ -54,7 +59,7 @@ atteignable nulle part en conteneur.
 | `Job` résout `IAnalysisEngine` | ✅ | |
 | `Job` → `POST http://ml:8000/analyze` | ✅ | **acquis le 30 août** — le worker journalise l'appel reçu |
 | `ML` lit `/data/dataset` et `/data/uploads` en `ro` | ✅ | chemins identiques dans les deux conteneurs |
-| **`ML` écrit `/data/outputs/{analysis_id}/`** | ❌ | **A3** — `/data/outputs` est vide, `analysis_bundle` n'est jamais appelé |
+| **`ML` écrit `/data/outputs/{patient_id}/analyses/{analysis_id}/`** | ❌ | **A3** — `/data/outputs` est vide, `analysis_bundle` n'est jamais appelé |
 | `ML` → `Job` : 200 `{carotides, warnings, recommendation}` | ✅ | |
 | `Job` → `DB` : `Completed` ou `Failed` + motif | ✅ | `Fail(ex.Message)` écrit bien la raison |
 | Sondage `GET /analysis/{id}` → statut | ✅ | |
@@ -77,16 +82,25 @@ diagramme 1 n'étaient jamais parcourues**.
       `ml/tools/` à **`ml/imaging/`**, à côté de `domain/`, `models/` et `measurement/`.
 - [x] Ajouter les dépendances correspondantes — numpy, scipy, pydicom. Image du worker :
       **594 Mo**.
-- [ ] **Installer TotalSegmentator dans l'image.** `totalseg.available()` teste
-      `import totalsegmentator.python_api`, et `run_cli` appelle ensuite l'exécutable. Le
-      paquet tire torch et nnU-Net : plusieurs gigaoctets. C'est une décision de coût, plus
-      un problème de structure.
+- [ ] **Installer le paquet TotalSegmentator dans l'image** — code seulement, avec torch
+      depuis l'index **CPU** (la roue CUDA ajoute des gigaoctets pour rien).
+      `totalseg.available()` teste `import totalsegmentator.python_api`, et `run_cli` appelle
+      ensuite l'exécutable : les deux doivent être satisfaits.
+- [ ] **Déposer les poids sur le volume**, pas dans l'image : `/data/models/totalsegmentator/`
+      désigné par `TOTALSEG_HOME_DIR`, rempli par un **service d'approvisionnement** distinct
+      sous profil Compose. Décidé en [`decisions.md`](decisions.md) §11 — le code et les poids
+      n'ont pas le même cycle de vie, et un build qui télécharge cesse d'être reproductible.
 - [ ] Passer le `device` par défaut de `run_cli` de `mps` à `cpu` côté worker. `mps` est
       Apple Metal ; il n'existe pas dans un conteneur Linux.
-- [ ] Monter `/data/derived` en écriture pour le worker, **ou** faire écrire le cache de
-      masques sous `/data/outputs`. `derived_root` désigne un chemin que
-      `infra/docker-compose.yml` ne monte pas — l'écriture partirait dans la couche du
-      conteneur.
+- [ ] **Unifier le pas d'échantillonnage du recadrage — À FAIRE EN PREMIER.**
+      `ml/tools/feature_table.py` échantillonne le profil d'air à `len(série) // 150`,
+      `ml/measurement/totalseg_adapter.py` à `1`. Mesuré sur une étude : 617 coupes contre
+      623, donc **des empreintes différentes**. Or `mask_cache.verify()` ne se contente pas
+      d'avertir sur une empreinte qui diverge : il **purge**. Monter `/data/derived` en
+      écriture avant cette correction détruirait **3,3 Go de masques** — une douzaine
+      d'heures de calcul que le conteneur ne sait pas refaire.
+- [ ] Monter `/data/derived` en **lecture seule** d'ici là ; en écriture seulement une fois
+      le pas unifié.
 
 *Mesure du progrès* — le motif d'indisponibilité a changé de nature, ce qui vaut mieux
 qu'un compteur :
@@ -105,23 +119,41 @@ Le problème de structure est réglé ; il reste un problème d'installation.
 *Fin :* `DEEPBRIDGE_MEASURER=totalsegmentator` démarre sans lever, et le contrôle
 d'intégration ne rapporte plus « Repli sur le BOUCHON ».
 
-### A2 — Exercer la composition de l'adaptateur réel
+### A2 — Exercer la composition de l'adaptateur réel — **FAIT le 30 août**
 
 Les fonctions de la chaîne sont éprouvées une par une dans les notebooks 02 et 04. **Leur
 enchaînement par `TotalSegmentatorMeasurer.measure()` n'a jamais tourné de bout en bout**
 (`pipeline-analyse.md` §11). Les deux points de refus du diagramme — bornage impossible,
 minimum au plancher — sont écrits mais jamais déclenchés en conditions réelles.
 
-- [ ] Faire tourner l'adaptateur sur une série du corpus, hors conteneur, et consigner le
-      résultat.
-- [ ] Faire tourner l'adaptateur sur la série au champ de vue serré, celle que `find_neck`
-      refuse, et vérifier que le refus remonte bien en 422 plutôt qu'en 500.
+- [x] Faire tourner l'adaptateur sur une série du corpus, hors conteneur, et consigner le
+      résultat. Étude `…20210118174910223_CT`, masques relus depuis le cache, **~75 s par
+      côté** :
+
+      | Côté | d_sténose | d_distal | d_bulbe | NASCET |
+      |---|---|---|---|---|
+      | droite | 3,05 mm | 3,44 mm | 7,71 mm | 11 % |
+      | gauche | 1,63 mm | 3,93 mm | 7,99 mm | 59 % |
+
+      **Identiques au chiffre près** à ce que `feature_table.py` avait mesuré et consigné
+      dans `features.csv` (11,3 % et 58,6 %). Le worker et l'outillage calculent enfin la
+      même chose — c'est ce que le point 0 visait, vérifié par la composition et non par
+      comparaison d'empreintes.
+- [x] Faire tourner l'adaptateur sur la série au champ de vue serré, celle que `find_neck`
+      refuse, et vérifier que le refus remonte bien en 422 plutôt qu'en 500. Étude
+      `…20210119121245201_CT` : `ValueError` en 6 s, requalifiée en `MeasurementRefused` par
+      le cas d'usage — donc **422**, avec un motif lisible : « Bornage cervical impossible :
+      Plage cervicale suspecte (57 mm < 60 mm) ».
+
+*Dépend de* [#39](https://github.com/Master-2-MIAGE-MBDS-ANTENNES/tpi-haiti-25-26-deepbridge-group1/pull/39) :
+sans l'unification du pas d'échantillonnage, l'adaptateur n'aurait pas trouvé le cache — il
+aurait déclenché une inférence complète, ou purgé.
 
 *Fin :* les deux branches `alt` de refus du diagramme 1 sont observées au moins une fois.
 
 ### A3 — Écrire les sorties depuis le worker
 
-Le diagramme montre `ML -> VOL : écrit /data/outputs/{analysis_id}/`. Cela n'arrive jamais :
+Le diagramme montre `ML -> VOL : écrit /data/outputs/{patient_id}/analyses/{analysis_id}/`. Cela n'arrive jamais :
 `analysis_bundle` est complet mais n'est appelé nulle part depuis `/analyze`, et
 `OUTPUT_ROOT` est une constante morte — une seule occurrence dans tout `ml/`.
 
@@ -143,6 +175,8 @@ cas d'usage obtient la segmentation autrement.
 - [ ] Faire entrer `analysis_bundle` dans l'image, comme la chaîne de mesure l'a été.
 - [ ] Décider ce que le port de mesure rend : trois flottants, ou de quoi écrire un lot.
 - [ ] Appeler `analysis_bundle.build(...)` depuis `/analyze`.
+- [ ] Écrire sous `/data/outputs/{patient_id}/analyses/{analysis_id}/` : `analysis_bundle`
+      reçoit déjà `dest_root` en paramètre, donc c'est l'appelant qui compose la hiérarchie.
 - [ ] Prévoir la purge de `/data/outputs` : rien ne l'efface aujourd'hui.
 
 *Fin :* après une analyse, `/data/outputs/{id}/` contient les masques, les aperçus, le
@@ -208,6 +242,52 @@ que A3 n'est pas fait, c'est le cas nominal de toute analyse réelle.**
 > éprouvée sur une ligne **antérieure**. Aucun de nos contrôles ne le fait — `integration_check.py`
 > crée toujours ses propres données, donc toujours neuves.
 
+### A6 — Poser les emplacements décidés
+
+Trois décisions de [`decisions.md`](decisions.md) §§11-12 n'ont pas encore d'existence dans
+`infra/docker-compose.yml`. Aucune n'est difficile ; ensemble elles conditionnent la
+durabilité des analyses.
+
+- [ ] `/data/outputs` passe du volume nommé `ml_outputs` à un **bind hôte** sous
+      `$DEEPBRIDGE_DATA_ROOT/outputs`. En l'état, `docker compose down -v` efface toutes les
+      analyses — inacceptable pour un objet qu'on doit pouvoir reprendre.
+- [ ] Arborescence `<patient_id>/analyses/<analysis_id>/`, avec la règle qui la rend sûre :
+      **le chemin est dérivé, jamais interprété**. La route charge déjà l'analyse avant de
+      construire le chemin, donc le `patient_id` est à portée sans requête de plus.
+- [ ] Rendre le dossier **auto-descriptif** : `analysis.json` ne porte aujourd'hui que
+      `analysis_id`. Sans `patient_id`, série source et horodatage, un dossier retrouvé seul
+      n'est attribuable à personne — et l'arborescence deviendrait un schéma de base déguisé.
+- [ ] `shm_size` et une limite mémoire sur le service `ml` : une analyse consomme ~3,1 Go, et
+      la file .NET lance les traitements **sans plafond** (`_ = ProcessAsync(...)`). Deux
+      analyses simultanées suffisent à faire tuer le conteneur.
+
+*Fin :* `docker compose down -v` ne détruit plus aucune analyse, et `ls outputs/<patient>/analyses/`
+répond sans requête SQL.
+
+---
+
+### B2 — Corriger le masque dans le navigateur
+
+Décidé le 30 août ([`decisions.md`](decisions.md) §12), en renversant `flux-analyse.md` §5.2 :
+son estimation — « des semaines de travail » — supposait un éditeur écrit de zéro. Vérifié
+dans ce dépôt : `BrushTool`, `EraserTool` et `RegionSegmentPlusTool` sont **déjà enregistrés**
+dans le viewer, la bibliothèque livre les ciseaux et `LabelmapEditWithContour`,
+`createLabelmapMemo` fournit l'annulation, et la **lecture** d'un DICOM SEG est déjà écrite.
+
+- [ ] **Exporter** le labelmap corrigé en DICOM SEG — `generateSegmentation`
+      d'`@cornerstonejs/adapters`, le symétrique exact de `createFromDICOMSegBuffer` déjà
+      utilisé dans `SegmentationPanel.tsx`.
+- [ ] **Une route POST** pour déposer une révision : `AnalysisOutputEndpoints.cs` n'a
+      aujourd'hui aucun `MapPost`. Une révision est un fichier **de plus**
+      (`carotid_seg.revN.dcm`), jamais un remplacement.
+- [ ] **Re-déclencher la mesure** sur le masque corrigé et afficher l'écart avec la mesure
+      machine. Une correction qui ne change aucun chiffre est un outil de dessin.
+
+*Fin :* un médecin retouche une lumière, la révision est enregistrée avec sa provenance, et
+le NASCET affiché change.
+
+---
+
 ### B1 — Réparer l'appel d'upload côté frontend
 
 Le diagramme montre un dépôt de série qui aboutit. La route backend fonctionne, mais l'appel
@@ -248,20 +328,25 @@ structurelle de A1 — la chaîne d'imagerie est dans l'image.
 
 **Reste, par ordre de dépendance :**
 
-1. **Installer TotalSegmentator dans l'image** — dernier reliquat de A1, et le point qui
-   commande tout le reste. Décision de coût : plusieurs gigaoctets. À faire avec le passage
-   du `device` de `mps` à `cpu` et le montage de `/data/derived`.
-2. **A2** — exercer la composition de l'adaptateur réel, qui n'a jamais tourné de bout en
-   bout. Immédiatement possible une fois le point 1 acquis, et c'est lui qui prouve que la
-   chaîne tient.
-3. **A3** — écrire les sorties. Demande d'abord de faire entrer `analysis_bundle` dans
+0. **Unifier le pas d'échantillonnage du recadrage.** Prérequis de tout ce qui touche au
+   cache, et prévention d'une perte de données. Quelques lignes.
+1. **A6 — poser les emplacements.** Le bind hôte, la hiérarchie patient, le manifeste
+   auto-descriptif, les limites mémoire. Rien de difficile, et ça rend les analyses durables
+   avant qu'on en produise beaucoup — plus tard, il faudra migrer l'existant.
+2. **Installer TotalSegmentator** — paquet dans l'image, **poids sur le volume** (§11). À
+   faire avec le passage du `device` de `mps` à `cpu`. C'est ce qui débloque A2 et A3.
+3. **A2** — exercer la composition de l'adaptateur réel, qui n'a jamais tourné de bout en
+   bout. C'est lui qui prouve que la chaîne tient.
+4. **A3** — écrire les sorties. Demande d'abord de faire entrer `analysis_bundle` dans
    l'image, puis de trancher ce que rend le port de mesure.
-4. **B1** — l'upload depuis l'interface, indépendant de tout ce qui précède. Y ajouter
-   l'affichage d'`error_message`, qui remonte déjà de l'API.
-5. Mettre le diagramme à jour, une fois les points 1 à 3 acquis.
+5. **B2 — corriger dans le navigateur.** Dépend de A6 (où déposer la révision) et d'une route
+   POST ; le reste est déjà installé.
+6. **B1** — l'upload depuis l'interface. Y ajouter l'affichage d'`error_message`, qui remonte
+   déjà de l'API.
+7. Mettre le diagramme à jour, une fois les points 2 à 4 acquis.
 
-Le point 4 ne dépend de rien : à prendre en parallèle si quelqu'un d'autre travaille sur le
-frontend.
+**B1 ne dépend de rien** : à prendre en parallèle si quelqu'un travaille sur le frontend.
+**Le point 0 ne se reporte pas** : il ne coûte presque rien et il évite une perte sèche.
 
 Les écarts sont suivis en parallèle dans
 [`feuille-de-route.md`](feuille-de-route.md), item 1. Ce document-ci les regarde par le

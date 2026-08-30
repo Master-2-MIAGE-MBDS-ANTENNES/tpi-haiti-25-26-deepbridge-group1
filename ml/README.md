@@ -135,16 +135,24 @@ deux jeux de poids ne demandera aucun changement d'interface.
 
 ## Sorties
 
-Les masques de segmentation vont dans `/data/outputs/{analysis_id}/` — **seul emplacement
-où le worker a le droit d'écrire** (`/data/uploads` et `/data/dataset` lui sont montés en
-lecture seule).
+Les sorties d'une analyse vont dans `/data/outputs/{patient_id}/analyses/{analysis_id}/` —
+**seul emplacement où le worker a le droit d'écrire**. `/data/dataset`, `/data/uploads`,
+`/data/derived` et `/data/models` lui sont montés en lecture seule.
+
+Le chemin est **dérivé, jamais interprété** : l'identité d'une analyse est son
+`analysis_id`, et le `patient_id` se lit en base. La hiérarchie existe pour l'humain — elle
+rend `ls` et `rm -rf` utiles sur un patient — pas pour le code
+(voir [`../docs/decisions.md`](../docs/decisions.md) §12).
+
+`/data/outputs` est un **bind hôte**, pas un volume Docker : une analyse doit survivre à un
+`docker compose down -v`.
 
 ## Accès aux DICOM
 
 Le worker et l'API montent **les mêmes chemins** sous `/data` — c'est ce qui rend
 `dicom_path` interprétable des deux côtés. L'API écrit dans
 `/data/uploads/dicom/{patientId}/{guid}_{nom}` et transmet ce chemin dans `dicom_path` ;
-le worker le lit en lecture seule et écrit ses masques dans `/data/outputs/{analysis_id}/`. Pas de stockage objet — voir [../docs/decisions.md](../docs/decisions.md).
+le worker le lit en lecture seule et écrit ses masques dans `/data/outputs/{patient_id}/analyses/{analysis_id}/`. Pas de stockage objet — voir [../docs/decisions.md](../docs/decisions.md).
 
 > **Attention, ce flux ne fonctionne pas aujourd'hui.** L'upload de l'API produit un
 > **fichier** (`{patientId}/{guid}_{nom}`), alors que `/analyze` exige un **répertoire** de
@@ -181,7 +189,7 @@ Le détail, les dépendances entre ces tâches et leurs critères de fin sont da
       conteneur Linux. À passer à `cpu` côté worker.
 - [ ] Monter `/data/derived` en écriture pour le worker, ou faire écrire le cache de masques
       sous `/data/outputs` : `derived_root` désigne un chemin que le compose ne monte pas.
-- [ ] Écrire réellement les sorties dans `/data/outputs/{analysis_id}/` — `analysis_bundle`
+- [ ] Écrire réellement les sorties dans `/data/outputs/{patient_id}/analyses/{analysis_id}/` — `analysis_bundle`
       existe et est complet, mais `/analyze` ne l'appelle jamais et `OUTPUT_ROOT` est une
       constante morte.
 - [ ] Produire le checkpoint finetuné et le déposer dans `$DEEPBRIDGE_DATA_ROOT/models/`

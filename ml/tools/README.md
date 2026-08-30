@@ -196,7 +196,10 @@ comme avant.
 | `assembly.py` | orchestration : appelle chaque producteur, ne calcule rien |
 | `labels.py` | couleurs et libellés de côté, partagés |
 
-Il écrit, sous `{dest_root}/{analysis_id}/` — `/data/outputs/{analysis_id}/` dans le worker :
+Il écrit sous `{dest_root}/{analysis_id}/`. **`dest_root` est un paramètre** : c'est
+l'appelant qui compose la hiérarchie, et le worker lui passe
+`/data/outputs/{patient_id}/analyses`. Le lot lui-même ignore le patient — il reçoit un
+dossier où écrire, ce qui le laisse utilisable depuis un notebook comme depuis le service :
 
 | Fichier | Pour qui |
 |---|---|
