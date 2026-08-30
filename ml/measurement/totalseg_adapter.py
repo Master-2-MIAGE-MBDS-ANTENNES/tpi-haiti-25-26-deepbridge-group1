@@ -64,7 +64,6 @@ class TotalSegmentatorMeasurer:
         diagramme l'annonçait comme « à replier si le temps d'analyse devient un sujet » ;
         c'est devenu un sujet, et par la mémoire avant le temps.
         """
-        import gc
         import pathlib
 
         dicom_volume, neck_bounds, carotid_measure = self._chain()
@@ -76,25 +75,24 @@ class TotalSegmentatorMeasurer:
             raise ValueError("Bornage cervical impossible : " + " | ".join(bounds.warnings))
 
         kept = neck_bounds.crop_indices(series, bounds)
-        volume = series.volume(kept)
         spacing = (series.spacing_z, *series.pixel_spacing)
         # Même clé de cache que `ml/tools/feature_table.py` : le dossier d'ÉTUDE, pas l'UID
         # de série. Sinon une inférence lancée ici ne réutiliserait pas les masques déjà
         # calculés par l'outillage, et réciproquement.
         cache = pathlib.Path(self.derived_root) / pathlib.Path(dicom_path).parent.name
-        seg = self.segmenter.segment(volume, spacing, float(series.z[kept[0]]), cache,
-                                     device=self.device)
+        # Le volume est passé SOUS FORME D'APPELABLE, à dessein : nommé ici, il resterait
+        # référencé par ce cadre pendant toute l'inférence. Construit dans `segment`, il n'a
+        # qu'une référence et y est libéré dès le NIfTI écrit. `keep_by_task=False` : les
+        # masques avant fusion ne servent qu'à `annotation_kit`, pas à la mesure.
+        seg = self.segmenter.segment(lambda: series.volume(kept), spacing,
+                                     float(series.z[kept[0]]), cache,
+                                     device=self.device, keep_by_task=False)
         if seg is None:
             raise ValueError("Segmentation indisponible : ni inférence ni cache exploitable")
         for w in seg.warnings:
             logger.warning("Mesure %s : %s", dicom_path, w)
 
-        # Le volume cervical ne sert plus : les profils travaillent sur les masques. Le
-        # relâcher ici, avant les transformées de distance, retire le plus gros bloc de la
-        # trace mémoire au moment où elle culmine.
         z_kept = series.z[kept]
-        del volume
-        gc.collect()
 
         results: dict[Side, tuple[float, float, float]] = {}
         for side in ("right", "left"):
