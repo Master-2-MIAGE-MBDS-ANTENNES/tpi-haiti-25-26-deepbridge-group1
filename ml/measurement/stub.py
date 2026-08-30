@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from .ports import Side
+from .ports import OutputRequest, Side, SidesMeasurement
 
 logger = logging.getLogger("deepbridge.ml")
 
@@ -19,9 +19,17 @@ class StubMeasurer:
     def available(self) -> tuple[bool, str]:
         return True, "bouchon : valeurs fixes, aucune lecture du DICOM"
 
-    def measure_sides(self, dicom_path: str,
-                      variant: str = "base") -> dict[Side, tuple[float, float, float]]:
-        return {side: self.measure(dicom_path, side, variant) for side in ("right", "left")}
+    def measure_sides(self, dicom_path: str, variant: str = "base",
+                      outputs: OutputRequest | None = None) -> SidesMeasurement:
+        sides = {side: self.measure(dicom_path, side, variant) for side in ("right", "left")}
+        warnings = []
+        if outputs is not None:
+            # Le bouchon ne segmente rien, donc il n'a rien à déposer. Le dire plutôt que
+            # laisser un dossier vide : le médecin qui ouvre l'onglet des sorties doit
+            # savoir pourquoi il est vide, sinon il conclut à une panne de l'interface.
+            warnings.append("Aucun lot de sorties écrit : les diamètres viennent du "
+                            "BOUCHON, il n'existe ni masque ni aperçu à déposer.")
+        return SidesMeasurement(sides=sides, warnings=warnings)
 
     def measure(self, dicom_path: str, side: Side, variant: str = "base") -> tuple[float, float, float]:
         logger.warning("Mesure par BOUCHON : le DICOM %s n'est pas lu", dicom_path)

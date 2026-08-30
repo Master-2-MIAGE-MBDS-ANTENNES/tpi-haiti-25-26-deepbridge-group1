@@ -10,6 +10,7 @@ ce soit : le `Protocol` suffit.
 import pytest
 
 from domain import decision
+from measurement.ports import SidesMeasurement
 from usecases import (
     AnalysisCommand,
     AnalyzeCarotid,
@@ -25,6 +26,7 @@ class FixedMeasurer:
 
     def __init__(self, right, left):
         self.right, self.left = right, left
+        self.outputs = None
 
     def available(self):
         return True, "test"
@@ -34,8 +36,10 @@ class FixedMeasurer:
 
     # Le cas d'usage n'appelle QUE cette méthode : mesurer les deux côtés en une passe
     # évite de recharger la série deux fois (7,65 Go contre 4,96 sur le corpus).
-    def measure_sides(self, dicom_path, variant="base"):
-        return {"right": self.right, "left": self.left}
+    def measure_sides(self, dicom_path, variant="base", outputs=None):
+        self.outputs = outputs          # retenu pour vérifier ce que le cas d'usage demande
+        return SidesMeasurement(sides={"right": self.right, "left": self.left},
+                                warnings=["lot écrit"] if outputs else [])
 
 
 class RefusingMeasurer:
@@ -47,7 +51,7 @@ class RefusingMeasurer:
     def measure(self, dicom_path, side, variant="base"):
         raise ValueError("côté non mesurable : masque interrompu")
 
-    def measure_sides(self, dicom_path, variant="base"):
+    def measure_sides(self, dicom_path, variant="base", outputs=None):
         raise ValueError("côté non mesurable : masque interrompu")
 
 
@@ -94,3 +98,40 @@ class TestAnalyzeCarotid:
         result = _use_case(FixedMeasurer((2.0, 5.0, 6.0), (2.0, 5.0, 6.0)))(COMMAND)
         assert result.analysis_id == "a-1"
         assert result.model_used == "base"
+
+
+class TestOutputRequest:
+    """Ce que le cas d'usage demande au mesureur d'écrire, et où.
+
+    La hiérarchie `{racine}/{patient_id}/analyses/{analysis_id}` n'est pas décorative :
+    c'est celle que lit `AnalysisOutputEndpoints.OutputDirectory` côté .NET. Si les deux
+    côtés cessent de la composer pareil, l'API sert un dossier vide sans que rien
+    n'échoue — d'où ce test plutôt qu'un commentaire.
+    """
+
+    def test_no_patient_means_no_bundle(self):
+        """Les sondes du contrôle d'intégration n'ont pas de patient : elles mesurent
+        sans rien déposer, au lieu d'être refusées ou de créer un dossier orphelin."""
+        measurer = FixedMeasurer((2.0, 5.0, 6.0), (2.0, 5.0, 6.0))
+        _use_case(measurer)(AnalysisCommand(analysis_id="sonde", dicom_path="/x"))
+        assert measurer.outputs is None
+
+    def test_destination_matches_the_dotnet_reader(self):
+        measurer = FixedMeasurer((2.0, 5.0, 6.0), (2.0, 5.0, 6.0))
+        use_case = AnalyzeCarotid(measurer=measurer,
+                                  resolve_model=lambda v: ("base", []),
+                                  series_exists=lambda p: True,
+                                  outputs_root="/data/outputs")
+        use_case(AnalysisCommand(analysis_id="a-9", dicom_path="/x",
+                                 patient_id="p-3", patient_display_name="Patient 3"))
+        assert measurer.outputs is not None
+        assert measurer.outputs.destination == "/data/outputs/p-3/analyses"
+        assert measurer.outputs.analysis_id == "a-9"
+        assert measurer.outputs.display_name == "Patient 3"
+
+    def test_bundle_warnings_reach_the_response(self):
+        """Un lot non écrit doit se voir : sans cela, l'analyse a l'air réussie."""
+        measurer = FixedMeasurer((2.0, 5.0, 6.0), (2.0, 5.0, 6.0))
+        result = _use_case(measurer)(AnalysisCommand(
+            analysis_id="a-1", dicom_path="/x", patient_id="p-1"))
+        assert "lot écrit" in result.warnings

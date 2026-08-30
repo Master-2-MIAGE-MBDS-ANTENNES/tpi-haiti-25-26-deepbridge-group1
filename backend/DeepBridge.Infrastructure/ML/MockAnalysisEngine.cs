@@ -14,6 +14,7 @@ public class MockAnalysisEngine : IAnalysisEngine
 {
     public async Task<AnalysisEngineResult> AnalyzeAsync(
         Guid analysisId,
+        Guid patientId,
         string dicomPath,
         ModelVariant modelVariant,
         CancellationToken ct = default)

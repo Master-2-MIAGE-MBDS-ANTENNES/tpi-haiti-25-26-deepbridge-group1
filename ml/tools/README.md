@@ -179,7 +179,14 @@ document sans figure.
 
 ## 7. `analysis_bundle/` — le lot de sorties d'une analyse
 
-Paquet, pas script : appelé par [`ml/notebooks/03-sorties-et-contrat.ipynb`](../notebooks/README.md).
+> **Déplacé le 30/08/2026 vers [`ml/analysis_bundle/`](../analysis_bundle/).** Ce n'est plus
+> un outil d'hôte : le worker l'appelle depuis `/analyze` (A3), et le `Dockerfile` ne copie
+> pas `ml/tools/`. Même trajet que la chaîne d'imagerie avant lui. `common.py` mettant `ml/`
+> sur `sys.path`, `import analysis_bundle as ab` continue de marcher dans les notebooks.
+> La description ci-dessous reste valable ; seul l'emplacement a changé.
+
+Paquet, pas script : appelé par [`ml/notebooks/03-sorties-et-contrat.ipynb`](../notebooks/README.md)
+et par `measurement/totalseg_adapter.py`.
 Préfiguration de `write_outputs` (`docs/plan-implementation-segmentation.md` §5.3.2).
 
 Découpé le 27/08/2026 en un producteur par module, chacun changeant pour sa propre raison.

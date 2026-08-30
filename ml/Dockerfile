@@ -23,6 +23,8 @@ COPY domain/ ./domain/
 COPY models/ ./models/
 COPY imaging/ ./imaging/
 COPY measurement/ ./measurement/
+# Le lot de sorties : masques, aperçus, profil, rapport (A3).
+COPY analysis_bundle/ ./analysis_bundle/
 COPY usecases/ ./usecases/
 COPY app/ ./app/
 

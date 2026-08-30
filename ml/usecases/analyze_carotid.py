@@ -11,7 +11,7 @@ import dataclasses
 from collections.abc import Callable
 
 from domain import decision, stenosis
-from measurement.ports import DiameterMeasurer, Side
+from measurement.ports import DiameterMeasurer, OutputRequest, Side
 
 SIDES: tuple[Side, Side] = ("right", "left")
 
@@ -29,6 +29,11 @@ class AnalysisCommand:
     analysis_id: str
     dicom_path: str
     model_variant: str = "base"
+    # Absent des sondes de contrôle, et c'est voulu : sans patient, il n'y a pas de
+    # hiérarchie où déposer un lot, et une analyse d'essai n'a rien à laisser derrière
+    # elle. La mesure, elle, se fait quand même.
+    patient_id: str | None = None
+    patient_display_name: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,10 +55,21 @@ class AnalyzeCarotid:
         measurer: DiameterMeasurer,
         resolve_model: Callable[[str], tuple[str, list[str]]],
         series_exists: Callable[[str], bool],
+        outputs_root: str = "/data/outputs",
     ) -> None:
         self.measurer = measurer
         self.resolve_model = resolve_model
         self.series_exists = series_exists
+        self.outputs_root = outputs_root
+
+    def output_request(self, command: AnalysisCommand) -> OutputRequest | None:
+        """Où déposer le lot, ou rien du tout si l'analyse n'a pas de patient."""
+        if not command.patient_id:
+            return None
+        return OutputRequest(analysis_id=command.analysis_id,
+                             patient_id=command.patient_id,
+                             dest_root=self.outputs_root,
+                             display_name=command.patient_display_name)
 
     def __call__(self, command: AnalysisCommand) -> CarotidAnalysis:
         model_used, warnings = self.resolve_model(command.model_variant)
@@ -67,9 +83,11 @@ class AnalyzeCarotid:
             # UN seul appel pour les deux côtés : mesurer côté par côté rechargeait la série
             # et refaisait le recadrage, ce qui doublait la trace mémoire — assez pour faire
             # tuer le worker sur une série du corpus.
-            diameters = self.measurer.measure_sides(command.dicom_path, model_used)
+            measured = self.measurer.measure_sides(command.dicom_path, model_used,
+                                                   self.output_request(command))
+            warnings = warnings + measured.warnings
             for side in SIDES:
-                graded[side] = stenosis.assess(*diameters[side])
+                graded[side] = stenosis.assess(*measured.sides[side])
         except ValueError as exc:
             # Un diamètre de référence nul et un côté non mesurable lèvent tous deux
             # `ValueError`, l'un depuis le domaine, l'autre depuis l'adaptateur. On les

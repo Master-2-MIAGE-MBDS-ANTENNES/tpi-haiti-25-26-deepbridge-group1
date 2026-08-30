@@ -19,3 +19,13 @@ pydicom==3.0.1
 # commun, déposés par le service `ml-weights` du compose.
 TotalSegmentator==2.11.0
 nibabel==5.4.2
+
+# Aperçus PNG du lot de sorties (A3). `previews.py` force le backend Agg : aucune
+# dépendance graphique n'est tirée dans le conteneur.
+matplotlib==3.10.7
+# Écriture du DICOM SEG du lot. Oubliée au premier essai : l'analyse a rendu ses
+# diamètres et n'a déposé que les deux masques NIfTI, en annonçant
+# « ModuleNotFoundError — No module named 'highdicom' ». C'est exactement le
+# comportement voulu — un lot incomplet ne fait pas échouer une mesure — mais la
+# dépendance manquait bel et bien.
+highdicom==0.28.1

@@ -185,13 +185,15 @@ Le détail, les dépendances entre ces tâches et leurs critères de fin sont da
       `import totalsegmentator.python_api` ; le paquet tire torch et nnU-Net, donc plusieurs
       gigaoctets. C'est désormais le seul obstacle à une mesure réelle en conteneur, et
       c'est une décision de coût, plus un problème de structure.
-- [ ] Le `device` par défaut de `run_cli` est `mps` — Apple Metal, qui n'existe pas dans un
-      conteneur Linux. À passer à `cpu` côté worker.
+- [x] Le `device` par défaut de `run_cli` est `mps` — Apple Metal, qui n'existe pas dans un
+      conteneur Linux. Passé à `cpu` côté worker (`DEEPBRIDGE_TOTALSEG_DEVICE`).
 - [ ] Monter `/data/derived` en écriture pour le worker, ou faire écrire le cache de masques
       sous `/data/outputs` : `derived_root` désigne un chemin que le compose ne monte pas.
-- [ ] Écrire réellement les sorties dans `/data/outputs/{patient_id}/analyses/{analysis_id}/` — `analysis_bundle`
-      existe et est complet, mais `/analyze` ne l'appelle jamais et `OUTPUT_ROOT` est une
-      constante morte.
+- [x] Écrire réellement les sorties dans `/data/outputs/{patient_id}/analyses/{analysis_id}/`.
+      `analysis_bundle` a rejoint l'image (`ml/analysis_bundle/`), `/analyze` l'appelle via
+      un `OutputRequest` optionnel porté par le port de mesure, et `OUTPUT_ROOT` n'est plus
+      une constante morte. `POST /analyze` reçoit désormais un `patient_id` : sans lui, la
+      hiérarchie de dépôt n'existe pas.
 - [ ] Produire le checkpoint finetuné et le déposer dans `$DEEPBRIDGE_DATA_ROOT/models/`
 - [ ] Remplacer `success_probability` / `complication_risk` par un vrai modèle
 - [ ] Côté .NET : `HttpAnalysisEngine` à la place de `MockAnalysisEngine`. Ce n'est **pas**

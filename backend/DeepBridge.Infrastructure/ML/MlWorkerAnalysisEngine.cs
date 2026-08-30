@@ -28,6 +28,7 @@ public class MlWorkerAnalysisEngine : IAnalysisEngine
 
     public async Task<AnalysisEngineResult> AnalyzeAsync(
         Guid analysisId,
+        Guid patientId,
         string dicomPath,
         ModelVariant modelVariant,
         CancellationToken ct = default)
@@ -41,7 +42,8 @@ public class MlWorkerAnalysisEngine : IAnalysisEngine
         var request = new MlAnalyzeRequest(
             AnalysisId: analysisId.ToString(),
             DicomPath: dicomPath,
-            ModelVariant: variant);
+            ModelVariant: variant,
+            PatientId: patientId.ToString());
 
         var response = await _http.PostAsJsonAsync("/analyze", request, JsonOptions, ct);
 
@@ -81,7 +83,8 @@ public class MlWorkerAnalysisEngine : IAnalysisEngine
 
     // ── DTOs internes — miroir du contrat Python (snake_case) ─────────────────
 
-    private record MlAnalyzeRequest(string AnalysisId, string DicomPath, string ModelVariant);
+    private record MlAnalyzeRequest(string AnalysisId, string DicomPath, string ModelVariant,
+                                    string PatientId);
 
     private record MlAnalysisResult(
         string ModelRequested,

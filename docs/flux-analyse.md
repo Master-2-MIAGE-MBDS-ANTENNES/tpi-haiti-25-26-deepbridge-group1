@@ -375,7 +375,7 @@ d'analyse) : ce qui lui manque, c'est d'être rattaché au dossier patient et fi
 ## Annexe — le payload du worker
 
 Forme rendue au backend, telle que produite par
-[`ml/tools/analysis_bundle/`](../ml/tools/README.md) et vérifiée sur une série réelle :
+[`ml/analysis_bundle/`](../ml/tools/README.md) et vérifiée sur une série réelle :
 
 ```json
 {
