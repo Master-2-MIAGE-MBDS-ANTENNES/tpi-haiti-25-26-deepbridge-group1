@@ -257,7 +257,7 @@ export function SegmentationPanel({
     if (!analyse) return;
     setRevision({ phase: "envoi" });
     try {
-      const seg = await exportLabelmapAsSeg(SEGMENTATION_ID, imageIds);
+      const seg = await exportLabelmapAsSeg(SEGMENTATION_ID);
       setRevision({ phase: "faite", resultat: await api.postMaskRevision(analyse.id, seg) });
     } catch (e) {
       // Le motif vient du worker quand il vient de lui : « aucun voxel dessiné de ce côté »

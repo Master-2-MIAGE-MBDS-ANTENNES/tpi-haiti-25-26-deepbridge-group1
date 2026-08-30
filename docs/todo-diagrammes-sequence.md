@@ -345,7 +345,7 @@ s'arrête à l'écran de connexion Keycloak.
 
 ---
 
-### B2 — Corriger le masque dans le navigateur — **volet serveur FAIT le 30 août**
+### B2 — Corriger le masque dans le navigateur — **FAIT le 30 août**
 
 Décidé le 30 août ([`decisions.md`](decisions.md) §12), en renversant `flux-analyse.md` §5.2 :
 son estimation — « des semaines de travail » — supposait un éditeur écrit de zéro. Vérifié
@@ -383,7 +383,7 @@ Le premier essai est l'invariant qui compte : renvoyer le masque de la machine d
 redonner **exactement** son chiffre. Un décalage de trame ou un recadrage divergent aurait
 rendu un NASCET plausible, donc invérifiable à l'œil.
 
-### Ce que l'essai au navigateur a donné — **l'export est FAUX, et refuse désormais**
+### Ce que l'essai au navigateur a donné — six défauts, tous corrigés
 
 Éprouvé le 30 août, connecté, masque chargé. Quatre défauts se sont succédé, chacun
 invisible au typecheck :
@@ -401,19 +401,30 @@ invisible au typecheck :
       exige. Passé outre côté worker — le masque est dessiné SUR les coupes sources, sans
       rééchantillonnage, donc les positions sont préservées par construction.
 
-- [ ] **CE QUI RESTE, ET QUI BLOQUE.** L'export ne rend qu'**un seul segment**, étiqueté
-      « Left carotid artery », contenant les **deux** carotides fusionnées. Le worker a donc
-      mesuré deux fois le même masque : diamètres presque doublés (3,05 → 5,90 mm) et
-      valeurs identiques des deux côtés, là où l'analyse machine donne 12 % à droite et
-      rien d'exploitable à gauche.
+- [x] **Un segment perdu.** L'export ne rendait qu'un segment, portant le libellé du
+      SECOND. `collectSegmentSequence` fait `key = segment.SegmentNumber ?? index` : les
+      métadonnées doivent être posées sur l'objet PASSÉ à `generateLabelMaps2DFrom3D` et
+      indexées par numéro de segment, rang 0 laissé vide. Alignées sur 0, la carotide
+      droite prenait la clé 0 — numéro invalide — et disparaissait sans erreur.
+- [x] **Les mauvaises coupes source.** On passait les 1355 images de la série là où le
+      masque n'en couvre que 517 : l'adaptateur référençait les 517 PREMIÈRES coupes de
+      l'examen, et le masque était mesuré à un tout autre étage du cou — diamètres presque
+      doublés à voxels identiques, ce qui rendait le défaut invisible aux compteurs. Les
+      coupes viennent désormais du masque lui-même, par `referencedImageId`, et dans
+      l'ordre inverse qu'impose le rangement `dimensions[2] - 1 - z` de l'adaptateur.
 
-      Cause probable : la conversion pile → volume aplatit les valeurs de segment. À
-      vérifier **en exécutant**, pas en lisant — c'est ce qui a déjà démasqué les quatre
-      défauts ci-dessus.
+*Constaté au navigateur, révision 4* — l'aller-retour est **exact** :
 
-      En attendant, `exportLabelmapAsSeg` **refuse** dès que le nombre de segments diffère
-      de deux. Un NASCET faux présenté comme une correction de médecin est la pire
-      défaillance possible de ce projet ; un bouton qui refuse vaut mieux.
+```
+révision : 2 segments, 1030 trames, 134 127 voxels   (les chiffres du SEG machine)
+  droite  D 3,05 / 3,48 / 7,71 mm -> NASCET 12 %   machine : 12 %   écart 0 pt
+  gauche  D 2,86 / 3,76 / 8,39 mm -> NASCET 24 %   machine : non recevable
+```
+
+Le garde-fou est conservé : `exportLabelmapAsSeg` refuse si le nombre de segments diffère
+de deux. Il passe aujourd'hui, et retiendra la prochaine régression du même genre — un
+NASCET faux présenté comme la correction d'un médecin est la pire défaillance possible de
+ce projet.
 
 ---
 
@@ -561,9 +572,9 @@ d'intégration est à **19/19**.
 5. ~~**A7 — servir les routes attendues par le frontend**~~ — fait le 30 août (PR #46).
    `/patients/` sans paramètres, `/dataset/series`, `/segment/status`. Contrôle
    d'intégration **19/19**.
-6. ~~**B2 — corriger dans le navigateur**~~ — volet serveur fait le 30 août : route de
-   révision, écriture par le worker, remesure et provenance. Reste à confirmer au
-   navigateur la branche export, qui ne s'exécute que là. `/segment/status` répond désormais, donc l'écran sait
+6. ~~**B2 — corriger dans le navigateur**~~ — fait le 30 août, éprouvé à l'écran : le
+   médecin retouche, la révision part, le worker remesure, et l'écart s'affiche. Six
+   défauts de l'export ont été trouvés en cliquant, aucun n'était visible au typecheck. `/segment/status` répond désormais, donc l'écran sait
    dire pourquoi MedSAM2 est indisponible au lieu de proposer un bouton mort.
 7. ~~**B1 — l'upload depuis l'interface**~~ — fait le 30 août. Le dépôt lui-même l'était
    depuis la PR #42 ; restaient l'affichage d'`error_message`, qui remontait de l'API sans
@@ -577,7 +588,7 @@ d'intégration est à **19/19**.
     urgent pris isolément ; ensemble ils décrivent les endroits où ce dépôt échoue en
     silence.
 
-**Il ne reste, côté interface, qu'à confirmer B2 au navigateur.**
+**Plus aucun chantier d'interface ouvert.**
 **Plus aucune flèche des deux diagrammes n'est rouge.** Ce qui reste tient à un montage
 (`/data/derived` en lecture seule, donc pas d'inférence en conteneur), à l'interface (B1,
 B2), et à la purge de `/data/outputs`, que rien n'efface encore.

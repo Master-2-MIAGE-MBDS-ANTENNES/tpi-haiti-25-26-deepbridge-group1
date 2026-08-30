@@ -40,10 +40,7 @@ export interface RevisionResult {
  * worker, mesuré, et rendrait un NASCET plausible — donc invérifiable à l'œil. Mieux vaut
  * un message d'erreur qu'un chiffre faux.
  */
-export async function exportLabelmapAsSeg(
-  segmentationId: string,
-  imageIds: string[],
-): Promise<Blob> {
+export async function exportLabelmapAsSeg(segmentationId: string): Promise<Blob> {
   const { adaptersSEG } = await import("@cornerstonejs/adapters");
   const { data: dcmData } = await import("dcmjs");
   const { Segmentation: SegAdapter } = adaptersSEG.Cornerstone3D;
@@ -59,6 +56,10 @@ export async function exportLabelmapAsSeg(
   // de VOLUME. Celui du panneau est un labelmap de PILE, indexé par `imageIds` — lui
   // passer la pile telle quelle lisait `scalarData` à `undefined` et plantait au premier
   // clic. La conversion existe déjà dans Cornerstone, et le panneau s'en sert pour le MPR.
+  const labelmapImageIds = labelmap.imageIds ?? [];
+  if (labelmapImageIds.length === 0)
+    throw new Error("Le masque chargé n'est pas un labelmap de pile — export impossible.");
+
   if (!labelmap.volumeId) {
     await csSegmentation.helpers.convertStackToVolumeLabelmap({ segmentationId });
   }
@@ -71,10 +72,32 @@ export async function exportLabelmapAsSeg(
   if (!volume || !scalarData)
     throw new Error("Les voxels du masque ne sont pas accessibles — export interrompu.");
 
-  const labelmaps = SegAdapter.generateLabelMaps2DFrom3D({
+  // Les métadonnées sont posées sur l'objet PASSÉ, et indexées PAR NUMÉRO DE SEGMENT,
+  // le rang 0 restant vide. C'est la convention de dcmjs : `collectSegmentSequence` fait
+  // `key = segment.SegmentNumber ?? index`, et sur un tableau posé après coup — ou aligné
+  // sur 0 — le premier segment se retrouvait clé 0, numéro invalide, donc écarté. C'est
+  // ainsi que l'export ne rendait qu'UN segment, portant le libellé du second : la
+  // carotide droite disparaissait sans qu'aucune erreur ne soit levée.
+  const labelmap3D: Record<string, unknown> = {
     scalarData,
     dimensions: volume.dimensions,
-  });
+    metadata: [undefined, ...SEGMENT_LABELS.map((label, i) => ({
+      SegmentNumber: i + 1,
+      SegmentLabel: label,
+      SegmentAlgorithmType: "MANUAL",
+      SegmentedPropertyCategoryCodeSequence: {
+        CodeValue: "91723000",
+        CodingSchemeDesignator: "SCT",
+        CodeMeaning: "Anatomical structure",
+      },
+      SegmentedPropertyTypeCodeSequence: {
+        CodeValue: "69105007",
+        CodingSchemeDesignator: "SCT",
+        CodeMeaning: "Carotid artery structure",
+      },
+    }))],
+  };
+  const labelmaps = SegAdapter.generateLabelMaps2DFrom3D(labelmap3D);
 
 
   // GARDE-FOU, et il refuse aujourd'hui sur les données réelles — c'est voulu.
@@ -97,37 +120,26 @@ export async function exportLabelmapAsSeg(
       + `au lieu de ${SEGMENT_LABELS.length}. Les deux carotides seraient confondues et `
       + `la mesure rendue serait fausse. Voir docs/todo-diagrammes-sequence.md, B2.`);
 
-  // Les libellés voyagent AVEC le fichier : sans eux, un relecteur ne saurait pas quel
-  // segment est quelle carotide, et le worker s'appuie sur cet ordre — 1 droite, 2 gauche.
+  // Les coupes source viennent du MASQUE, pas de la série entière. Le masque ne couvre
+  // que le volume cervical — 517 coupes sur 1355 — et chaque image de labelmap porte le
+  // `referencedImageId` de la coupe dont elle dérive. Passer la série complète faisait
+  // référencer les 517 PREMIÈRES coupes de l'examen : le masque était mesuré à un tout
+  // autre étage du cou, ce qui donnait des diamètres presque doublés à voxels identiques.
   //
-  // Les deux séquences codées sont EXIGÉES par dcmjs, qui refuse sinon d'écrire le fichier
-  // (« Segment does not contain all the required fields »). Ce ne sont pas des cases à
-  // cocher : ce sont les mêmes codes SNOMED que `analysis_bundle/masks.py` pose sur le
-  // masque machine. Une révision décrite autrement que son original ne se comparerait plus.
-  (labelmaps as { metadata?: unknown[] }).metadata = SEGMENT_LABELS.map((label, i) => ({
-    SegmentNumber: i + 1,
-    SegmentLabel: label,
-    SegmentAlgorithmType: "MANUAL",
-    SegmentedPropertyCategoryCodeSequence: {
-      CodeValue: "91723000",
-      CodingSchemeDesignator: "SCT",
-      CodeMeaning: "Anatomical structure",
-    },
-    SegmentedPropertyTypeCodeSequence: {
-      CodeValue: "69105007",
-      CodingSchemeDesignator: "SCT",
-      CodeMeaning: "Carotid artery structure",
-    },
-  }));
+  // L'ordre est INVERSÉ à dessein : `generateLabelMaps2DFrom3D` range la coupe de cote z
+  // à l'indice `dimensions[2] - 1 - z`, et l'adaptateur associe ensuite la trame d'indice
+  // i à `images[i]`.
+  const sourceImages = labelmapImageIds
+    .map((id) => cache.getImage(id)?.referencedImageId)
+    .map((referenced) => (referenced ? cache.getImage(referenced) : undefined))
+    .filter((image): image is NonNullable<typeof image> => !!image)
+    .reverse();
+  if (sourceImages.length !== labelmapImageIds.length)
+    throw new Error("Les coupes source du masque ne sont plus toutes en cache. "
+                    + "Recharger le masque avant d'enregistrer la correction.");
 
-  const sourceImages = imageIds
-    .map((id) => cache.getImage(id))
-    .filter((image): image is NonNullable<typeof image> => !!image);
-  if (sourceImages.length === 0)
-    throw new Error("Les coupes source ne sont plus en cache. "
-                    + "Recharger la série avant d'enregistrer la correction.");
-
-  const generated = SegAdapter.generateSegmentation(sourceImages, labelmaps, metaData);
+  // On passe l'objet d'origine : c'est LUI qui porte `metadata`.
+  const generated = SegAdapter.generateSegmentation(sourceImages, labelmap3D, metaData);
   const dataset = (generated as { dataset?: Record<string, unknown> }).dataset ?? generated;
 
   // `datasetToBuffer` prend le dataset NATURALISÉ : il lit `_meta.TransferSyntaxUID` et
