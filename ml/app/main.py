@@ -56,6 +56,13 @@ class AnalyzeRequest(BaseModel):
     analysis_id: str
     dicom_path: str = Field(..., description="Référence de stockage fournie par l'API")
     model_variant: Literal["base", "finetuned"] = "base"
+    # Optionnel À DESSEIN. Le lot de sorties se dépose sous
+    # `/data/outputs/{patient_id}/analyses/{analysis_id}/`, hiérarchie que lit
+    # `AnalysisOutputEndpoints` côté .NET : sans patient, il n'y a pas d'endroit où
+    # écrire. Refuser la requête pour autant priverait d'une mesure les appels d'essai,
+    # qui n'ont rien à déposer. On mesure, on ne dépose pas, et on le dit.
+    patient_id: str | None = None
+    patient_display_name: str = ""
 
 
 class StenosisResult(BaseModel):
@@ -118,6 +125,7 @@ ANALYZE = AnalyzeCarotid(
     measurer=MEASURER,
     resolve_model=resolve_model,
     series_exists=os.path.isdir,
+    outputs_root=OUTPUT_ROOT,
 )
 
 
@@ -263,7 +271,9 @@ def analyze(req: AnalyzeRequest) -> AnalysisResult:
     try:
         result = ANALYZE(AnalysisCommand(analysis_id=req.analysis_id,
                                          dicom_path=req.dicom_path,
-                                         model_variant=req.model_variant))
+                                         model_variant=req.model_variant,
+                                         patient_id=req.patient_id,
+                                         patient_display_name=req.patient_display_name))
     except SeriesUnavailable as exc:
         logger.error("%s", exc)
         raise HTTPException(status_code=422, detail=str(exc)) from exc

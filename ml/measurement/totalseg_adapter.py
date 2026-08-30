@@ -17,7 +17,7 @@ import os
 
 from models import TotalSegmentatorSegmenter
 
-from .ports import Side
+from .ports import OutputRequest, Side, SidesMeasurement
 
 logger = logging.getLogger("deepbridge.ml")
 
@@ -54,8 +54,8 @@ class TotalSegmentatorMeasurer:
             return False, reason
         return True, f"{reason}, puis sphère inscrite sur le volume cervical"
 
-    def measure_sides(self, dicom_path: str,
-                      variant: str = "base") -> dict[Side, tuple[float, float, float]]:
+    def measure_sides(self, dicom_path: str, variant: str = "base",
+                      outputs: OutputRequest | None = None) -> SidesMeasurement:
         """Les DEUX côtés en UNE passe. C'est le chemin normal d'une analyse.
 
         Mesurer côté par côté rechargeait la série et refaisait le recadrage à chaque appel,
@@ -101,9 +101,49 @@ class TotalSegmentatorMeasurer:
             if not (d.d_stenosis and d.d_distal and d.d_bulb):
                 raise ValueError(f"Côté {side} non mesurable : " + " | ".join(d.warnings))
             results[side] = (float(d.d_stenosis), float(d.d_distal), float(d.d_bulb))
-        return results
+
+        warnings: list[str] = []
+        bundle = None
+        if outputs is not None:
+            bundle, echec = self._write_bundle(outputs, series, kept, spacing, seg, variant)
+            if echec:
+                warnings.append(echec)
+        return SidesMeasurement(sides=results, warnings=warnings, bundle=bundle)
+
+    def _write_bundle(self, outputs: OutputRequest, series, kept, spacing, seg,
+                      variant: str) -> tuple[dict | None, str | None]:
+        """Écrit le lot, ou dit pourquoi il ne l'a pas été. Ne lève jamais.
+
+        Un lot manquant n'invalide pas une mesure : les diamètres sont le livrable
+        clinique, le rapport est ce qui l'accompagne. Faire échouer l'analyse entière
+        parce qu'un PNG n'a pas pu s'écrire retirerait au médecin le chiffre qu'il
+        attend. En revanche l'échec est ANNONCÉ — un lot silencieusement absent
+        ressemble à une analyse réussie.
+        """
+        try:
+            from analysis_bundle import build
+        except ImportError as exc:
+            return None, (f"Lot de sorties non écrit : `analysis_bundle` absent de cet "
+                          f"environnement ({exc.name}).")
+        try:
+            # Le volume est reconstruit ICI, après la segmentation, et non gardé pendant :
+            # les aperçus en ont besoin, l'inférence non. Le tenir d'un bout à l'autre
+            # remettrait 0,7 Go au moment précis où la mémoire culmine.
+            manifeste = build(
+                outputs.analysis_id,
+                {"display_name": outputs.display_name or outputs.patient_id},
+                series, kept, series.volume(kept), spacing, seg,
+                dest_root=outputs.destination,
+                model_label=f"TotalSegmentator ({variant})",
+            )
+        except Exception as exc:                     # noqa: BLE001 - voir docstring
+            logger.exception("Lot de sorties non écrit pour %s", outputs.analysis_id)
+            return None, f"Lot de sorties non écrit : {type(exc).__name__} — {exc}"
+        logger.info("Lot écrit dans %s (%d fichiers)",
+                    manifeste["dir"], len(manifeste["files"]))
+        return manifeste, None
 
     def measure(self, dicom_path: str, side: Side, variant: str = "base") -> tuple[float, float, float]:
         """Un seul côté. Conservé pour les appelants existants et les tests ; une analyse
         complète passe par `measure_sides`, qui ne paie la lecture qu'une fois."""
-        return self.measure_sides(dicom_path, variant)[side]
+        return self.measure_sides(dicom_path, variant).sides[side]

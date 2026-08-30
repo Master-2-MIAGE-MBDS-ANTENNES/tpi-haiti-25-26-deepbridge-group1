@@ -44,9 +44,10 @@ coupes contre 623). Tant que ce n'est pas unifié, monter le cache de masques en
 | `MeasurementRefused` → **422** | ✅ | vérifié |
 | `to_dto()` + rédaction du français | ✅ | |
 
-Le diagramme est donc **respecté dans sa structure** : les couches, les ports et les points
-de refus sont en place et exercés. Ce qui manque est que la branche « mesure réelle » n'est
-atteignable nulle part en conteneur.
+Le diagramme est donc **respecté**, structure et branche « mesure réelle » comprises : cette
+dernière est atteignable en conteneur depuis le 30 août, et rend les mêmes chiffres que
+l'outillage hôte. Ce qui manque désormais tient à un montage — `/data/derived` est en lecture
+seule, donc le worker ne sait pas *inférer* en conteneur : il sert des masques pré-calculés.
 
 ## Diagramme 2 — `flux-frontend-backend-worker`
 
@@ -59,7 +60,7 @@ atteignable nulle part en conteneur.
 | `Job` résout `IAnalysisEngine` | ✅ | |
 | `Job` → `POST http://ml:8000/analyze` | ✅ | **acquis le 30 août** — le worker journalise l'appel reçu |
 | `ML` lit `/data/dataset` et `/data/uploads` en `ro` | ✅ | chemins identiques dans les deux conteneurs |
-| **`ML` écrit `/data/outputs/{patient_id}/analyses/{analysis_id}/`** | ❌ | **A3** — `/data/outputs` est vide, `analysis_bundle` n'est jamais appelé |
+| **`ML` écrit `/data/outputs/{patient_id}/analyses/{analysis_id}/`** | ✅ | **A3 fait** — `analysis_bundle` est dans l'image et appelé depuis `/analyze` |
 | `ML` → `Job` : 200 `{carotides, warnings, recommendation}` | ✅ | |
 | `Job` → `DB` : `Completed` ou `Failed` + motif | ✅ | `Fail(ex.Message)` écrit bien la raison |
 | Sondage `GET /analysis/{id}` → statut | ✅ | |
@@ -158,14 +159,14 @@ aurait déclenché une inférence complète, ou purgé.
 
 *Fin :* les deux branches `alt` de refus du diagramme 1 sont observées au moins une fois.
 
-### A3 — Écrire les sorties depuis le worker
+### A3 — Écrire les sorties depuis le worker — **FAIT le 30 août**
 
 Le diagramme montre `ML -> VOL : écrit /data/outputs/{patient_id}/analyses/{analysis_id}/`. Cela n'arrive jamais :
 `analysis_bundle` est complet mais n'est appelé nulle part depuis `/analyze`, et
 `OUTPUT_ROOT` est une constante morte — une seule occurrence dans tout `ml/`.
 
-**Bloqué par A1, et pour deux raisons distinctes** — constaté le 30 août en préparant ce
-chantier, pas supposé :
+**Était bloqué par A1, pour deux raisons distinctes** — constatées le 30 août en préparant
+ce chantier, pas supposées :
 
 1. **`analysis_bundle` n'est toujours pas importable.** Le déplacement de A1 a fait entrer la
    chaîne de mesure dans l'image, mais pas le lot de sorties : `analysis_bundle` est resté
@@ -179,12 +180,31 @@ Le second point est le plus structurant : A3 demande une **décision de concepti
 port**, pas seulement un appel de fonction. Soit le port rend un objet plus riche, soit le
 cas d'usage obtient la segmentation autrement.
 
-- [ ] Faire entrer `analysis_bundle` dans l'image, comme la chaîne de mesure l'a été.
-- [ ] Décider ce que le port de mesure rend : trois flottants, ou de quoi écrire un lot.
-- [ ] Appeler `analysis_bundle.build(...)` depuis `/analyze`.
-- [ ] Écrire sous `/data/outputs/{patient_id}/analyses/{analysis_id}/` : `analysis_bundle`
-      reçoit déjà `dest_root` en paramètre, donc c'est l'appelant qui compose la hiérarchie.
+- [x] Faire entrer `analysis_bundle` dans l'image : déplacé de `ml/tools/` à
+      `ml/analysis_bundle/`, copié par le `Dockerfile`, matplotlib ajouté aux dépendances
+      (`previews.py` force le backend Agg, donc rien de graphique n'entre).
+- [x] **Décider ce que le port de mesure rend.** Ni trois flottants, ni la segmentation :
+      `measure_sides` reçoit un `OutputRequest` optionnel et rend un `SidesMeasurement`
+      (`sides`, `warnings`, `bundle`). Le lot s'écrit dans la MÊME passe, pendant que la
+      segmentation est encore en main. Un port séparé la relirait depuis le cache — une
+      passe de plus sur des centaines de mégaoctets pour un résultat identique. Et rendre
+      `seg` ou `volume` à l'appelant ferait revivre le tableau de 0,7 Go dans plusieurs
+      cadres à la fois, c'est-à-dire exactement ce qui faisait tuer le conteneur.
+- [x] Appeler `analysis_bundle.build(...)` depuis `/analyze`.
+- [x] Écrire sous `/data/outputs/{patient_id}/analyses/{analysis_id}/`. **Ce que le document
+      ne disait pas :** `POST /analyze` ne recevait aucun `patient_id`, alors que
+      `AnalysisOutputEndpoints.OutputDirectory` lit cette hiérarchie. A3 traverse donc les
+      deux côtés — le champ est ajouté au contrat du worker et envoyé par
+      `MlWorkerAnalysisEngine`. Il reste **optionnel** : les sondes du contrôle
+      d'intégration n'ont pas de patient, elles mesurent sans rien déposer plutôt que
+      d'être refusées ou de semer des dossiers orphelins.
 - [ ] Prévoir la purge de `/data/outputs` : rien ne l'efface aujourd'hui.
+
+> **Un lot manquant ne fait pas échouer l'analyse.** Les diamètres sont le livrable
+> clinique ; le rapport les accompagne. Faire échouer l'analyse entière parce qu'un PNG n'a
+> pas pu s'écrire retirerait au médecin le chiffre qu'il attend. L'échec est en revanche
+> **annoncé** dans `warnings` : un lot silencieusement absent ressemble à une analyse
+> réussie.
 
 *Fin :* après une analyse, `/data/outputs/{id}/` contient les masques, les aperçus, le
 profil, le rapport et le payload.
@@ -283,6 +303,45 @@ Le contrôle d'intégration passe de **14/19 à 15/19**.
 
 ---
 
+### A7 — Servir les routes attendues par le frontend — **FAIT le 30 août**
+
+Trois contrôles rouges portaient sur des routes interrogées au chargement de l'interface.
+Deux n'existaient pas côté .NET : elles étaient servies par `ml/tools/fixture_server.py`,
+d'où le contournement inscrit dans `frontend/.env.local`. La troisième était un défaut de
+liaison.
+
+- [x] **`GET /patients/` sans paramètres rendait 400.** `skip` et `limit` étaient déclarés
+      non nullables : la requête était rejetée **avant** d'entrer dans la route, ce qui
+      rendait `if (limit <= 0) limit = 20;` inatteignable. Valeurs par défaut posées ; le
+      garde-fou reste utile pour un `limit` négatif.
+- [x] **`GET /segment/status`** relaie le worker par un client typé **distinct** de celui de
+      l'analyse, à 5 s — partager le client de l'analyse lui imposerait son délai de dix
+      minutes. Un worker injoignable rend **200 avec `available: false` et son motif**,
+      jamais 502 : une 502 ferait afficher « Erreur API » à la place du motif, qui est
+      justement ce que le médecin doit lire.
+- [x] **`GET /dataset/series`** lit `manifest.csv`, ne retient que les séries `is_tsa` et
+      écarte celles inscrites au manifeste mais absentes du disque. Proposer une série qui
+      échouera à l'analyse est pire que ne pas la proposer.
+
+> **Un défaut du contrat de fixtures, corrigé au passage.** L'identifiant de série y était
+> construit comme `date_description`. Cette forme n'est **pas unique** : sur les 135 séries
+> TSA du manifeste, **sept paires la partagent** — même jour, même description. La
+> visionneuse s'en sert comme clé ; deux séries indiscernables lui feraient afficher l'une
+> pour l'autre. Invisible tant que 20 séries seulement sont extraites, certain au premier
+> corpus complet. L'identifiant est désormais le **chemin relatif**, unique par
+> construction (135/135) ; l'affichage passait déjà par `label`.
+
+**Laissé de côté sciemment :** `GET /dataset/series/{id}/files` et le service des coupes.
+D'où l'**omission de `files_url`** — publier une URL qui rend 404 rendrait la visionneuse
+pire qu'avec son repli actuel. `series_instance_uid` reste nul : le lire demande d'ouvrir un
+DICOM, donc une dépendance .NET nouvelle (fo-dicom), et le frontend le déclare optionnel.
+
+*Fin :* le contrôle d'intégration passe de **16/19 à 19/19**. Vérifié par requêtes
+authentifiées directes ; **le test par l'interface n'a pas été mené à son terme**, il
+s'arrête à l'écran de connexion Keycloak.
+
+---
+
 ### B2 — Corriger le masque dans le navigateur
 
 Décidé le 30 août ([`decisions.md`](decisions.md) §12), en renversant `flux-analyse.md` §5.2 :
@@ -310,8 +369,10 @@ le NASCET affiché change.
 Le diagramme montre un dépôt de série qui aboutit. La route backend fonctionne, mais l'appel
 du frontend ne peut pas réussir :
 
-- [ ] `DicomUploadModal` envoie le champ **`files`** là où l'endpoint attend **`file`**, et
-      **sans en-tête `Authorization`**.
+- [ ] `DicomUploadModal` **n'utilise pas `api.uploadDicom`**, qui est pourtant correct
+      (champ `file`, en-tête `Authorization`) : il refait un `fetch` à la main, envoie le
+      champ **`files`** là où l'endpoint attend **`file`**, et **sans jeton**. Le corriger,
+      c'est passer par le client d'API plutôt que réparer le `fetch` en double.
 - [ ] L'upload produit un **fichier** (`{patientId}/{guid}_{nom}`) là où une analyse porte
       sur un **répertoire** de série : le chemin rendu n'est pas utilisable tel quel par
       `POST /analysis`. À ranger en `patient/étude/série`.
@@ -331,7 +392,8 @@ est périmé sur deux points**, tous deux en sa faveur :
       est enregistré et l'appel `http://ml:8000/analyze` a lieu. Le `alt` n'a plus de raison
       d'être — garder la seule branche réelle.
 - [ ] La note finale dit « **Ce qui manque** : l'adaptateur HTTP vers le worker, et les deux
-      routes `/outputs` ». L'adaptateur ne manque plus ; les routes si.
+      routes `/outputs` ». Ni l'un ni les autres ne manquent plus (A5). Ce qui manque
+      aujourd'hui est l'**écriture** des sorties par le worker (A3).
 
 Corriger le diagramme fait aussi tomber une incohérence de lecture : le groupe
 `CIBLE — routes non écrites à ce jour` reste juste, l'autre non.
@@ -340,8 +402,10 @@ Corriger le diagramme fait aussi tomber une incohérence de lecture : le groupe
 
 ## Ordre recommandé
 
-**Faits.** A4 (les avertissements remontent), A5 (les sorties sont servies), et la partie
-structurelle de A1 — la chaîne d'imagerie est dans l'image.
+**Faits.** A1 et A2 (la mesure réelle tourne en conteneur et rend les chiffres de
+l'outillage hôte), A4 (les avertissements remontent), A5 (les sorties sont servies),
+A6 (les emplacements sont posés) et A7 (les routes du frontend répondent). Le contrôle
+d'intégration est à **19/19**.
 
 **Reste, par ordre de dépendance :**
 
@@ -361,20 +425,28 @@ structurelle de A1 — la chaîne d'imagerie est dans l'image.
      pour une carotide qui occupe moins d'un centième du volume. Elle est désormais
      calculée sur la boîte englobante, bordée d'une couche de fond — résultat identique,
      vérifié au chiffre près contre `data/features.csv`.
-4. **A3** — écrire les sorties. Demande d'abord de faire entrer `analysis_bundle` dans
-   l'image, puis de trancher ce que rend le port de mesure.
-5. **B2 — corriger dans le navigateur.** Dépend de A6 (où déposer la révision) et d'une route
-   POST ; le reste est déjà installé.
-6. **B1** — l'upload depuis l'interface. Y ajouter l'affichage d'`error_message`, qui remonte
+4. ~~**A3 — écrire les sorties**~~ — fait le 30 août. Le point structurant était le port :
+   `measure_sides` reçoit un `OutputRequest` optionnel et écrit le lot dans la même passe,
+   plutôt que d'exposer la segmentation. `POST /analyze` gagne un `patient_id` optionnel,
+   sans lequel la hiérarchie de dépôt n'existe pas.
+5. ~~**A7 — servir les routes attendues par le frontend**~~ — fait le 30 août (PR #46).
+   `/patients/` sans paramètres, `/dataset/series`, `/segment/status`. Contrôle
+   d'intégration **19/19**.
+6. **B2 — corriger dans le navigateur.** Dépend de A6 (où déposer la révision) et d'une route
+   POST ; le reste est déjà installé. `/segment/status` répond désormais, donc l'écran sait
+   dire pourquoi MedSAM2 est indisponible au lieu de proposer un bouton mort.
+7. **B1** — l'upload depuis l'interface. Y ajouter l'affichage d'`error_message`, qui remonte
    déjà de l'API.
-7. **Basculer `/data/derived` en écriture** — le pas d'échantillonnage étant unifié, la
+8. **Basculer `/data/derived` en écriture** — le pas d'échantillonnage étant unifié, la
    raison de le garder en lecture seule a disparu. Tant que ce n'est pas fait, le worker ne
    sait pas inférer en conteneur : il sert des masques pré-calculés par l'outillage hôte.
    La bascule redonne à `verify()` le pouvoir de purger, d'où une décision explicite.
-8. Mettre le diagramme à jour, une fois les points 2 à 4 acquis.
+9. Mettre le diagramme à jour, une fois les points 2 à 4 acquis.
 
 **B1 ne dépend de rien** : à prendre en parallèle si quelqu'un travaille sur le frontend.
-**Le point 0 ne se reporte pas** : il ne coûte presque rien et il évite une perte sèche.
+**Plus aucune flèche des deux diagrammes n'est rouge.** Ce qui reste tient à un montage
+(`/data/derived` en lecture seule, donc pas d'inférence en conteneur), à l'interface (B1,
+B2), et à la purge de `/data/outputs`, que rien n'efface encore.
 
 Les écarts sont suivis en parallèle dans
 [`feuille-de-route.md`](feuille-de-route.md), item 1. Ce document-ci les regarde par le
