@@ -74,27 +74,31 @@ activate Job
 Job -> DB : MarkRunning
 Job -> Job : résout IAnalysisEngine
 
-alt #FDEDED  AUJOURD'HUI  —  MockAnalysisEngine
-  Job -> Job : valeurs simulées
-  note over Job #FDEDED
-    `DependencyInjection.cs` enregistre
-    **MockAnalysisEngine**. Le conteneur `ml`
-    n'est jamais appelé : il n'expose aucun
-    port hôte et vit derrière le profil « ml ».
-  end note
-else #EDF7ED  CIBLE  —  adaptateur HTTP
-  Job -> ML : POST http://ml:8000/analyze\n{analysis_id, dicom_path, model_variant}
-  activate ML
-  ML -> VOL : lit /data/dataset et /data/uploads (ro)
-  ML -> ML : charge, recadre, segmente, mesure
-  note over ML #F5F7FA
-    Détail de cette étape :
-    diagramme `worker-serie-dicom`
-  end note
-  ML -> VOL : écrit /data/outputs/{analysis_id}/
-  ML --> Job : 200 AnalysisResult\n{carotides, warnings, recommendation}
-  deactivate ML
-end
+Job -> ML : POST http://ml:8000/analyze\n{analysis_id, patient_id, dicom_path, model_variant}
+activate ML
+ML -> VOL : lit /data/dataset et /data/uploads (ro)
+ML -> ML : charge, recadre, segmente, mesure
+note over ML #F5F7FA
+  Détail de cette étape :
+  diagramme `worker-serie-dicom`
+end note
+ML -> VOL : écrit /data/outputs/**{patient_id}**/analyses/{analysis_id}/
+note right of VOL #FFF7E0
+  La hiérarchie par patient n'est pas décorative :
+  elle rend `ls` et `rm -rf` utiles sur un dossier,
+  ce qui n'est pas un confort sur des données de santé.
+  Sans `patient_id`, le worker mesure sans déposer.
+end note
+ML --> Job : 200 AnalysisResult\n{carotides, warnings, recommendation}
+deactivate ML
+note over Job #EDF7ED
+  `MockAnalysisEngine` n'est plus branché :
+  `DependencyInjection` résout `IAnalysisEngine`
+  DEPUIS le client typé `MlWorkerAnalysisEngine`.
+  Le reconstruire depuis le conteneur perdait son
+  `BaseAddress`, et chaque analyse échouait sur
+  « An invalid request URI was provided ».
+end note
 
 Job -> DB : Completed (ou Failed + motif)
 deactivate Job
@@ -113,7 +117,7 @@ activate API
 API --> FE : 200 résultat + warnings
 deactivate API
 
-group #EDF7ED CIBLE  —  routes non écrites à ce jour
+group Sorties de l'analyse
   FE -> API : GET /analysis/{id}/outputs
   activate API
   API -> VOL : liste /data/outputs/{id}/ (ro)
@@ -125,17 +129,31 @@ group #EDF7ED CIBLE  —  routes non écrites à ce jour
   API --> FE : DICOM SEG (gzip : 34 Mo → 0,1 Mo)
   deactivate API
   note right of FE #FFF7E0
-    Trois exigences sur ces routes :
-    authentification, liste blanche de
-    noms de fichiers, compression.
+    Trois exigences, toutes trois en place :
+    authentification, liste blanche de noms de
+    fichiers — appliquée à la LISTE comme au
+    téléchargement — et compression.
+  end note
+end
+
+group Visionneuse et correction du masque
+  FE -> API : GET /dataset/series, /dataset/series/{id}/files,\n/dataset/files/... , POST /analysis/{id}/outputs/revision
+  note right of FE #F5F7FA
+    Détail de ce parcours :
+    diagramme `revision-masque-navigateur`
   end note
 end
 
 FE --> Doc : chiffres, aperçus, avertissements
 
 note across #F5F7FA
-  **Ce qui existe** : /health, /patients, /patients/{id}/dicom/upload,
-  POST /analysis, GET /analysis/{id}, GET /analysis/patient/{patientId}.
-  **Ce qui manque** : l'adaptateur HTTP vers le worker, et les deux routes `/outputs`.
+  L'adaptateur HTTP vers le worker et les routes `/outputs` existent, ainsi que
+  `/dataset/series`, son index de coupes et le dépôt d'une révision de masque.
+
+  **Ce qui reste** tient à un montage : `/data/derived` — le cache de masques — est en
+  LECTURE SEULE pour le worker. Il sert donc des masques pré-calculés par l'outillage de
+  l'hôte et ne sait pas encore inférer en conteneur. Le basculer redonne à `verify()` le
+  pouvoir de purger 3,3 Go que le conteneur ne sait pas recalculer : la bascule attend son
+  garde-fou, pas l'inverse.
 end note
 @enduml
