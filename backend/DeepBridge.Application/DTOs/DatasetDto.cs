@@ -90,6 +90,69 @@ public record SliceDto
 }
 
 /// <summary>
+/// Un point d'invite pour la segmentation interactive MedSAM2.
+/// </summary>
+public record SegmentPromptPointDto
+{
+    [JsonPropertyName("x")]
+    public required int X { get; init; }
+
+    [JsonPropertyName("y")]
+    public required int Y { get; init; }
+
+    [JsonPropertyName("positive")]
+    public bool Positive { get; init; } = true;
+}
+
+/// <summary>
+/// Requête transmise au worker ML pour segmenter une coupe guidée par des points ou une boîte.
+/// </summary>
+public record SegmentPromptRequestDto
+{
+    [JsonPropertyName("series_path")]
+    public required string SeriesPath { get; init; }
+
+    [JsonPropertyName("sop_instance_uid")]
+    public required string SopInstanceUid { get; init; }
+
+    [JsonPropertyName("segment_index")]
+    public int SegmentIndex { get; init; } = 1;
+
+    [JsonPropertyName("points")]
+    public IReadOnlyList<SegmentPromptPointDto> Points { get; init; } = [];
+
+    [JsonPropertyName("box")]
+    public IReadOnlyList<int>? Box { get; init; }
+}
+
+/// <summary>
+/// Masque d'une coupe, encodé en RLE pour éviter un JSON de 262 144 entiers.
+/// </summary>
+public record SegmentPromptResponseDto
+{
+    [JsonPropertyName("sop_instance_uid")]
+    public required string SopInstanceUid { get; init; }
+
+    [JsonPropertyName("rows")]
+    public required int Rows { get; init; }
+
+    [JsonPropertyName("columns")]
+    public required int Columns { get; init; }
+
+    [JsonPropertyName("segment_index")]
+    public required int SegmentIndex { get; init; }
+
+    [JsonPropertyName("rle")]
+    public required IReadOnlyList<int> Rle { get; init; }
+
+    [JsonPropertyName("model")]
+    public required string Model { get; init; }
+
+    [JsonPropertyName("model_version")]
+    public required string ModelVersion { get; init; }
+}
+
+/// <summary>
 /// L'index d'une série : l'ordre d'empilement et le rattachement des coupes.
 ///
 /// La visionneuse ne peut déduire ni l'un ni l'autre. Les fichiers s'appellent

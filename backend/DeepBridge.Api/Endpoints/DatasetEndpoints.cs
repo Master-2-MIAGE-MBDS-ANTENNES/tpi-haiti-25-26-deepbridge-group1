@@ -71,5 +71,26 @@ public static class DatasetEndpoints
         .RequireAuthorization()
         .WithName("GetSegmentationStatus")
         .WithTags("Dataset");
+
+        app.MapPost("/segment/prompt", async (
+            SegmentPromptRequestDto req,
+            ISegmentationPrompter prompter,
+            CancellationToken ct) =>
+        {
+            try
+            {
+                var mask = await prompter.PromptAsync(req, ct);
+                return Results.Ok(ApiResponse<SegmentPromptResponseDto>.Ok(
+                    mask, $"Masque RLE — {mask.Rows}×{mask.Columns}, segment {mask.SegmentIndex}"));
+            }
+            catch (InvalidOperationException ex)
+            {
+                // 501 ou worker injoignable : le motif vient du worker, déjà lisible.
+                return Results.Problem(ex.Message, statusCode: 503);
+            }
+        })
+        .RequireAuthorization()
+        .WithName("PostSegmentPrompt")
+        .WithTags("Dataset");
     }
 }
