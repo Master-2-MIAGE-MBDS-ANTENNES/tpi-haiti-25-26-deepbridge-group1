@@ -6,6 +6,7 @@
 
 import { init as coreInit } from "@cornerstonejs/core";
 import { init as dicomImageLoaderInit } from "@cornerstonejs/dicom-image-loader";
+import { getToken } from "@/services/api";
 import {
   init as toolsInit, addTool,
   PanTool, ZoomTool, WindowLevelTool, StackScrollTool, LengthTool,
@@ -42,7 +43,20 @@ export function ensureCornerstone(): Promise<void> {
   if (pret) return pret;
   pret = (async () => {
     coreInit();
-    dicomImageLoaderInit({ maxWebWorkers: Math.max(1, Math.min(4, (navigator.hardwareConcurrency ?? 4) - 1)) });
+    dicomImageLoaderInit({
+      maxWebWorkers: Math.max(1, Math.min(4, (navigator.hardwareConcurrency ?? 4) - 1)),
+      // Les coupes sont chargées par le loader XHR de cornerstone, PAS par `fetchAPI` :
+      // sans ce crochet, elles partent sans jeton. Invisible tant que les images venaient
+      // du serveur de fixtures, qui n'authentifie rien ; contre l'API .NET, ce sont mille
+      // requêtes en 401 et un écran vide qui ressemble à une erreur CORS.
+      //
+      // Le corpus n'étant pas anonymisé, servir les coupes sans authentification n'était
+      // pas une option : c'est le crochet qui s'adapte, pas la route qui s'ouvre.
+      beforeSend: () => {
+        const token = getToken();
+        return token ? { Authorization: `Bearer ${token}` } : undefined;
+      },
+    });
 
     // Sans ce greffon, cornerstone refuse de convertir un masque en surface — donc
     // pas de maillage 3D. Il est chargé ici plutôt qu'importé en haut du module pour

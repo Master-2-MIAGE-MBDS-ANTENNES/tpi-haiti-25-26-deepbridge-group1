@@ -1,46 +1,85 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
+using FellowOakDicom;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace DeepBridge.Infrastructure.Dataset;
 
 /// <summary>
-/// Catalogue lu dans <c>manifest.csv</c>, produit par l'outillage d'extraction.
+/// Le corpus lu sur le disque : le manifeste pour les séries du CHU, l'arborescence pour
+/// celles que les médecins déposent.
 ///
-/// Deux règles, reprises de <c>ml/tools/fixture_server.py</c> qui servait cette route
-/// jusqu'ici :
-///
-/// <list type="bullet">
-/// <item>seules les séries <c>is_tsa</c> sont proposées — le corpus contient aussi des
-/// comptes rendus et des topogrammes, qu'analyser n'a aucun sens ;</item>
-/// <item>une série inscrite au manifeste mais absente du disque est écartée. Proposer une
-/// série qui échouera à l'analyse est pire que ne pas la proposer.</item>
-/// </list>
+/// **L'identifiant d'une série ne contient JAMAIS de barre oblique.** Il voyage dans un
+/// segment d'URL (`/dataset/series/{id}/files`), et un `/` encodé en `%2F` y est décodé par
+/// le routage avant d'être comparé : la route ne correspondrait plus. Les composants sont
+/// donc joints par `~`, caractère non réservé (RFC 3986) et absent des noms d'études comme
+/// des UID DICOM. L'identifiant reste lisible, ce qui compte pour déboguer un lien.
 /// </summary>
-public class ManifestDatasetCatalog(IConfiguration config, ILogger<ManifestDatasetCatalog> logger)
-    : IDatasetCatalog
+public class ManifestDatasetCatalog : IDatasetCatalog
 {
-    private readonly string _root = config["Dataset:Root"] ?? "/data/dataset";
+    private const string ScanRoot = "scan";
+    private const string UploadRoot = "uploads";
+    private const char Separator = '~';
+
+    private readonly string _datasetRoot;
+    private readonly string _uploadRoot;
+    private readonly ILogger<ManifestDatasetCatalog> _logger;
+
+    /// <summary>
+    /// Index déjà lus. Lire les en-têtes de 1 355 coupes prend quelques secondes ; la
+    /// visionneuse redemande le même index à chaque bascule de vue.
+    ///
+    /// La clé porte le nombre de fichiers du répertoire : une série DÉPOSÉE grandit pendant
+    /// le dépôt, les lots arrivant par vingt. Sans cela, l'index lu au premier lot resterait
+    /// servi jusqu'au redémarrage, et le médecin verrait vingt coupes sur mille.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, SeriesIndexDto> _index = new();
+
+    public ManifestDatasetCatalog(IConfiguration config, ILogger<ManifestDatasetCatalog> logger)
+    {
+        _datasetRoot = config["Dataset:Root"] ?? "/data/dataset";
+        // MÊME clé que `LocalFileStorageService` : deux valeurs différentes feraient écrire
+        // les dépôts à un endroit et les chercher à un autre.
+        _uploadRoot = config["Storage:DicomBasePath"]
+                      ?? Path.Combine(AppContext.BaseDirectory, "uploads", "dicom");
+        _logger = logger;
+    }
+
+    // ── Liste ────────────────────────────────────────────────────────────────
 
     public Task<IReadOnlyList<DatasetSeriesDto>> ListSeriesAsync(CancellationToken ct = default)
     {
-        var manifest = Path.Combine(_root, "manifest.csv");
+        var series = new List<DatasetSeriesDto>();
+        series.AddRange(FromManifest(ct));
+        series.AddRange(FromUploads(ct));
+        _logger.LogInformation("{Count} série(s) proposée(s) — corpus et dépôts confondus",
+                               series.Count);
+        return Task.FromResult<IReadOnlyList<DatasetSeriesDto>>(series);
+    }
+
+    /// <summary>
+    /// Les séries du corpus CHU, décrites par `manifest.csv`.
+    ///
+    /// Seules les séries `is_tsa` sont proposées — le corpus contient aussi des comptes
+    /// rendus et des topogrammes, qu'analyser n'a aucun sens. Une série inscrite au
+    /// manifeste mais absente du disque est écartée : proposer une série qui échouera à
+    /// l'analyse est pire que ne pas la proposer.
+    /// </summary>
+    private IEnumerable<DatasetSeriesDto> FromManifest(CancellationToken ct)
+    {
+        var manifest = Path.Combine(_datasetRoot, "manifest.csv");
         if (!File.Exists(manifest))
         {
-            // Pas une erreur : un poste de développement sans corpus doit démarrer. Le
-            // frontend traite une liste vide comme « indisponible » et garde sa liste locale.
-            logger.LogWarning("Manifeste absent ({Path}) — aucune série proposée.", manifest);
-            return Task.FromResult<IReadOnlyList<DatasetSeriesDto>>([]);
+            _logger.LogWarning("Manifeste absent ({Path}) — aucune série du corpus.", manifest);
+            yield break;
         }
 
         var lines = File.ReadAllLines(manifest);
-        if (lines.Length < 2)
-            return Task.FromResult<IReadOnlyList<DatasetSeriesDto>>([]);
-
-        var columns = lines[0].Split(',');
-        var series = new List<DatasetSeriesDto>();
+        if (lines.Length < 2) yield break;
+        var columns = lines[0].TrimStart('﻿').Split(',');
 
         foreach (var line in lines.Skip(1))
         {
@@ -49,48 +88,180 @@ public class ManifestDatasetCatalog(IConfiguration config, ILogger<ManifestDatas
             if (row is null || !string.Equals(row["is_tsa"], "True", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            var relative = $"{row["study_folder"]}/{row["series_uid"]}";
-            if (!Directory.Exists(Path.Combine(_root, "scan", row["study_folder"], row["series_uid"])))
+            var study = row["study_folder"];
+            var uid = row["series_uid"];
+            if (!Directory.Exists(Path.Combine(_datasetRoot, "scan", study, uid)))
                 continue;
 
             var description = row["series_description"];
-            series.Add(new DatasetSeriesDto
+            yield return new DatasetSeriesDto
             {
-                // Le chemin relatif, et non `date_description` comme le faisait le serveur
-                // de fixtures : cette forme-là n'est PAS unique. Sur les 135 séries TSA du
-                // manifeste, sept paires la partagent — deux examens du même jour portant la
-                // même description. La visionneuse s'en sert comme clé ; deux séries
-                // indiscernables lui feraient afficher l'une pour l'autre. Le chemin, lui,
-                // est unique par construction, et l'affichage passe de toute façon par
-                // `label`.
-                Id = relative,
+                Id = Identifier(ScanRoot, study, uid),
                 Label = $"CHU Nice — {description}, examen du {FormatDate(row["study_date"])}",
-                Path = $"/data/dataset/scan/{relative}",
+                Path = $"/data/dataset/scan/{study}/{uid}",
+                FilesUrl = $"/dataset/files/{ScanRoot}/{study}/{uid}",
                 SliceCount = int.TryParse(row["n_slices"], NumberStyles.Integer,
                                           CultureInfo.InvariantCulture, out var n) ? n : null,
                 Description = description,
-            });
+            };
         }
-
-        logger.LogInformation("{Count} série(s) TSA proposée(s) depuis {Path}", series.Count, manifest);
-        return Task.FromResult<IReadOnlyList<DatasetSeriesDto>>(series);
     }
 
-    /// <summary>Une ligne du manifeste, ou <c>null</c> si elle ne s'aligne pas sur l'en-tête.</summary>
+    /// <summary>
+    /// Les séries déposées depuis l'interface, un répertoire par dépôt.
+    ///
+    /// Pas de manifeste ici, et c'est normal : elles viennent d'arriver. Le compte de
+    /// coupes est celui du disque à l'instant de l'appel — une série encore en cours de
+    /// dépôt s'affiche avec ce qu'elle a, plutôt que d'être invisible jusqu'à la fin.
+    /// </summary>
+    private IEnumerable<DatasetSeriesDto> FromUploads(CancellationToken ct)
+    {
+        if (!Directory.Exists(_uploadRoot)) yield break;
+
+        foreach (var patientDir in Directory.EnumerateDirectories(_uploadRoot))
+        {
+            foreach (var seriesDir in Directory.EnumerateDirectories(patientDir))
+            {
+                ct.ThrowIfCancellationRequested();
+                var count = Directory.EnumerateFiles(seriesDir, "*.dcm").Count();
+                if (count == 0) continue;
+
+                var patient = Path.GetFileName(patientDir);
+                var folder = Path.GetFileName(seriesDir);
+                yield return new DatasetSeriesDto
+                {
+                    Id = Identifier(UploadRoot, patient, folder),
+                    Label = $"Dépôt — {folder}",
+                    // Le chemin que voit le WORKER, et donc celui qu'attend `POST /analysis`.
+                    Path = $"/data/uploads/dicom/{patient}/{folder}",
+                    FilesUrl = $"/dataset/files/{UploadRoot}/{patient}/{folder}",
+                    SliceCount = count,
+                    Description = "série déposée",
+                };
+            }
+        }
+    }
+
+    // ── Index d'une série ────────────────────────────────────────────────────
+
+    public Task<SeriesIndexDto?> GetSeriesIndexAsync(string seriesId, CancellationToken ct = default)
+    {
+        var folder = ResolveSeriesDirectory(seriesId, out var root, out var relative);
+        if (folder is null) return Task.FromResult<SeriesIndexDto?>(null);
+
+        var files = Directory.GetFiles(folder, "*.dcm");
+        // Le nombre de fichiers fait partie de la clé : un dépôt en cours invalide ainsi
+        // son propre index, sans horloge ni invalidation explicite.
+        var key = $"{seriesId}#{files.Length}";
+        if (_index.TryGetValue(key, out var cached))
+            return Task.FromResult<SeriesIndexDto?>(cached);
+
+        var slices = new List<SliceDto>(files.Length);
+        string? seriesUid = null;
+
+        foreach (var file in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                // En-têtes seuls : les pixels d'une série cervicale pèsent plusieurs
+                // centaines de mégaoctets, et l'index n'en a aucun besoin.
+                var ds = DicomFile.Open(file, FileReadOption.SkipLargeTags).Dataset;
+                seriesUid ??= ds.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, (string?)null);
+                slices.Add(new SliceDto
+                {
+                    Name = Path.GetFileName(file),
+                    SopInstanceUid = ds.GetSingleValueOrDefault(DicomTag.SOPInstanceUID, (string?)null),
+                    InstanceNumber = ds.GetSingleValueOrDefault(DicomTag.InstanceNumber, 0),
+                    Z = ds.TryGetValues<double>(DicomTag.ImagePositionPatient, out var pos)
+                        && pos.Length >= 3 ? pos[2] : null,
+                });
+            }
+            catch (Exception exc) when (exc is DicomFileException or IOException)
+            {
+                // Le répertoire contient aussi des `.tmp` et des fichiers illisibles.
+                // Une coupe qu'on ne sait pas lire est écartée, pas fatale.
+                _logger.LogDebug(exc, "Coupe ignorée : {File}", file);
+            }
+        }
+
+        // Tri sur la position ANATOMIQUE quand elle existe, jamais sur le nom de fichier :
+        // `<préfixe>.1.dcm`, `.10`, `.100` se suivent lexicographiquement, et les coupes
+        // seraient mélangées sans qu'aucune erreur ne le dise.
+        var byZ = slices.Count > 0 && slices.All(s => s.Z is not null);
+        var ordered = byZ
+            ? slices.OrderBy(s => s.Z!.Value).ToList()
+            : slices.OrderBy(s => s.InstanceNumber).ToList();
+
+        var index = new SeriesIndexDto
+        {
+            SeriesInstanceUid = seriesUid,
+            FilesUrl = $"/dataset/files/{root}/{relative}",
+            SortedBy = byZ ? "z" : "instance_number",
+            Slices = ordered,
+        };
+        _index[key] = index;
+        return Task.FromResult<SeriesIndexDto?>(index);
+    }
+
+    // ── Résolution de chemin ─────────────────────────────────────────────────
+
+    public string? ResolveSlicePath(string relativePath)
+    {
+        var parts = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2) return null;
+        var baseDir = BaseDirectoryOf(parts[0]);
+        if (baseDir is null) return null;
+
+        var candidate = Path.GetFullPath(Path.Combine(baseDir, Path.Combine(parts[1..])));
+        // Confinement : `Path.GetFullPath` a déjà résolu les `..`, on vérifie donc que le
+        // résultat est bien SOUS la racine. Sans ce test, `../../etc/passwd` sortirait.
+        var root = Path.GetFullPath(baseDir) + Path.DirectorySeparatorChar;
+        if (!candidate.StartsWith(root, StringComparison.Ordinal)) return null;
+        if (!candidate.EndsWith(".dcm", StringComparison.OrdinalIgnoreCase)) return null;
+        return File.Exists(candidate) ? candidate : null;
+    }
+
+    // ── Outillage ────────────────────────────────────────────────────────────
+
+    private static string Identifier(params string[] parts) => string.Join(Separator, parts);
+
+    private string? BaseDirectoryOf(string root) => root switch
+    {
+        ScanRoot => Path.Combine(_datasetRoot, "scan"),
+        UploadRoot => _uploadRoot,
+        _ => null,
+    };
+
+    /// <summary>Le répertoire d'une série depuis son identifiant, ou <c>null</c>.</summary>
+    private string? ResolveSeriesDirectory(string seriesId, out string root, out string relative)
+    {
+        root = string.Empty;
+        relative = string.Empty;
+        var parts = seriesId.Split(Separator, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 3) return null;
+        // Chaque composant reste un NOM de dossier : un identifiant fabriqué ne compose pas
+        // de chemin. La vérification de confinement plus bas ferme le reste.
+        if (parts.Skip(1).Any(p => p != Path.GetFileName(p))) return null;
+
+        var baseDir = BaseDirectoryOf(parts[0]);
+        if (baseDir is null) return null;
+        root = parts[0];
+        relative = $"{parts[1]}/{parts[2]}";
+        var folder = Path.Combine(baseDir, parts[1], parts[2]);
+        return Directory.Exists(folder) ? folder : null;
+    }
+
     private static Dictionary<string, string>? ReadRow(string[] columns, string line)
     {
         var cells = line.Split(',');
-        if (cells.Length != columns.Length)
-            return null;
+        if (cells.Length != columns.Length) return null;
         var row = new Dictionary<string, string>(columns.Length);
-        for (var i = 0; i < columns.Length; i++)
-            row[columns[i]] = cells[i];
+        for (var i = 0; i < columns.Length; i++) row[columns[i]] = cells[i];
         return row;
     }
 
     /// <summary>`20210118` -> `18/01/2021`. Rendue telle quelle si le format surprend.</summary>
     private static string FormatDate(string compact) =>
-        compact.Length == 8
-            ? $"{compact[6..]}/{compact[4..6]}/{compact[..4]}"
-            : compact;
+        compact.Length == 8 ? $"{compact[6..]}/{compact[4..6]}/{compact[..4]}" : compact;
 }
