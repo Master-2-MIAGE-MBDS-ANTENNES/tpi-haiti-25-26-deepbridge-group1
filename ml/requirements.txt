@@ -21,7 +21,14 @@ pydicom==3.0.1
 #
 # Les POIDS ne sont pas dans l'image (docs/decisions.md §11) : ils vivent sur le volume
 # commun, déposés par le service `ml-weights` du compose.
-TotalSegmentator==2.11.0
+# 2.18.0, et cette version compte. L'outillage de l'hôte, qui a produit TOUS les masques
+# du cache, tourne en 2.18 ; l'image épinglait 2.11. Deux conséquences, aucune visible tant
+# que le worker ne segmentait pas lui-même : `totalsegmentator.registry` — dont
+# `totalseg._extract_sides` dépend — n'existe pas en 2.11, et le conteneur aurait segmenté
+# avec un AUTRE modèle que celui qui a rempli le cache, tout en inscrivant « 2.18.0 » dans
+# le DICOM SEG produit. Aligner l'image sur l'outillage, ou les mesures divergent en
+# silence.
+TotalSegmentator==2.18.0
 nibabel==5.4.2
 
 # Aperçus PNG du lot de sorties (A3). `previews.py` force le backend Agg : aucune

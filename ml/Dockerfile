@@ -11,7 +11,13 @@ ENV TOTALSEG_HOME_DIR=/data/models/totalsegmentator \
 # torch AVANT le reste, et depuis l'index CPU : la roue par défaut embarque CUDA, soit
 # plusieurs gigaoctets qui ne serviront jamais sur cette cible. `--index-url` et non
 # `--extra-index-url` — cet index n'héberge pas fastapi, il ne doit servir qu'à cette ligne.
-RUN pip install torch --index-url https://download.pytorch.org/whl/cpu
+# torch ET torchvision ENSEMBLE, depuis le même index : TotalSegmentator tire
+# torchvision, et pip le prenait alors sur PyPI — une roue construite contre un autre
+# torch. `import torchvision` levait « operator torchvision::nms does not exist », et
+# TOUTE inférence en conteneur échouait. Le défaut est resté invisible tant que
+# `/data/derived` était en lecture seule : le worker ne servait que des masques
+# pré-calculés par l'outillage de l'hôte, et ne segmentait jamais lui-même.
+RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
 # Dépendances d'abord : cette couche est mise en cache tant que requirements.txt ne change pas
 COPY requirements.txt .

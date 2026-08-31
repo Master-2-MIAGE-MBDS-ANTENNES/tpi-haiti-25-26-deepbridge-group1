@@ -82,3 +82,55 @@ class TestDiameterProfile:
     def test_empty_mask(self):
         empty = np.zeros((10, 8, 8), dtype=bool)
         assert np.isnan(cm.diameter_profile(empty, (1.0, 1.0, 1.0))).all()
+
+
+class TestNascetNegatifRefuse:
+    """Un NASCET négatif n'est pas un résultat, c'est un symptôme.
+
+    Il signifie que la « sténose » mesurée est plus large que la référence distale : les
+    deux diamètres ne décrivent pas le même vaisseau. Constaté en conditions réelles —
+    l'inférence des carotides internes tuée par manque de mémoire, la mesure se faisait sur
+    la primitive seule et rendait -2 % et -6 %, sans un mot.
+
+    Un pourcentage négatif affiché à un médecin est un chiffre faux présenté comme un
+    résultat.
+    """
+
+    def test_a_negative_nascet_is_refused(self):
+        from domain import stenosis
+        with pytest.raises(ValueError, match="NASCET négatif"):
+            stenosis.assess(d_stenosis=8.05, d_distal=7.92, d_bulb=8.93)
+
+    def test_the_refusal_names_both_diameters(self):
+        from domain import stenosis
+        with pytest.raises(ValueError) as exc:
+            stenosis.assess(d_stenosis=9.34, d_distal=8.81, d_bulb=9.75)
+        assert "9.34" in str(exc.value) and "8.81" in str(exc.value)
+
+    def test_an_ordinary_stenosis_still_passes(self):
+        from domain import stenosis
+        a = stenosis.assess(d_stenosis=2.0, d_distal=5.0, d_bulb=6.0)
+        assert a.nascet_percent == 60
+
+
+class TestGradationEnFrancais:
+    """La gradation est un identifiant, mais elle finit dans une phrase lue par un médecin.
+
+    « - Carotide droite : 43% NASCET (mild) » s'affichait tel quel dans le compte rendu.
+    On traduit à l'usage, jamais à la source : `mild` / `moderate` / `severe` voyagent dans
+    l'API, la base et les tests.
+    """
+
+    def test_les_trois_paliers_sont_traduits(self):
+        from domain import stenosis
+        assert [stenosis.severity_label(s) for s in ("mild", "moderate", "severe")] \
+            == ["légère", "modérée", "sévère"]
+
+    def test_un_palier_inconnu_passe_tel_quel(self):
+        """Mieux vaut lire « critical » que rien, le jour où le domaine en gagne un."""
+        from domain import stenosis
+        assert stenosis.severity_label("critical") == "critical"
+
+    def test_la_valeur_du_domaine_reste_un_identifiant(self):
+        from domain import stenosis
+        assert stenosis.severity(80.0) == "severe", "la valeur brute ne doit PAS être traduite"

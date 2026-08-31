@@ -89,7 +89,20 @@ class TotalSegmentatorMeasurer:
                                      float(series.z[kept[0]]), cache,
                                      device=self.device, keep_by_task=False)
         if seg is None:
-            raise ValueError("Segmentation indisponible : ni inférence ni cache exploitable")
+            # Le motif exact — inférence en échec, cache périmé conservé, TotalSegmentator
+            # absent — est journalisé par la chaîne. On ne l'invente pas ici : un message
+            # qui affirme une cause qu'il ne connaît pas envoie chercher au mauvais endroit.
+            raise ValueError(
+                "Segmentation indisponible : ni inférence ni cache exploitable. "
+                f"Cache de cette étude : {cache}. La cause est dans le journal du worker.")
+        # Les réserves de la SEGMENTATION remontent jusqu'à la réponse, et pas seulement
+        # dans le journal.
+        #
+        # Elles y mouraient. Une inférence tuée par manque de mémoire laissait la tâche des
+        # carotides INTERNES sans masque ; la chaîne émettait « Carotides INTERNES absentes :
+        # le NASCET se mesure sur l'interne », le journal le disait, et la réponse rendue au
+        # médecin ne portait AUCUN avertissement. Un NASCET calculé sur la primitive seule
+        # arrivait donc comme une mesure ordinaire.
         for w in seg.warnings:
             logger.warning("Mesure %s : %s", dicom_path, w)
 
@@ -104,7 +117,7 @@ class TotalSegmentatorMeasurer:
                                  + " | ".join(d.warnings))
             results[side] = (float(d.d_stenosis), float(d.d_distal), float(d.d_bulb))
 
-        warnings: list[str] = []
+        warnings: list[str] = list(seg.warnings)
         bundle = None
         if outputs is not None:
             bundle, echec = self._write_bundle(outputs, series, kept, spacing, seg, variant)

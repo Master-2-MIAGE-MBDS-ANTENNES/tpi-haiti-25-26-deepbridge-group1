@@ -247,15 +247,17 @@ def _rationale(result: CarotidAnalysis) -> str:
     graded = result.right if reco.side == "right" else result.left
     side_label = "droite" if reco.side == "right" else "gauche"
     advice = "chirurgie recommandée" if reco.action == "surgery" else "surveillance recommandée"
-    return (f"Sténose {graded.severity} à {reco.nascet_percent}% (NASCET) "
+    return (f"Sténose {stenosis.severity_label(graded.severity)} à {reco.nascet_percent}% (NASCET) "
             f"sur la carotide {side_label}, {advice}.")
 
 
 def _report(result: CarotidAnalysis, model_used: str) -> str:
     advice = "chirurgie" if result.recommendation.action == "surgery" else "surveillance"
     return (f"## Rapport d'analyse\n\n"
-            f"- Carotide droite : {result.right.nascet_percent}% NASCET ({result.right.severity})\n"
-            f"- Carotide gauche : {result.left.nascet_percent}% NASCET ({result.left.severity})\n\n"
+            f"- Carotide droite : {result.right.nascet_percent}% NASCET "
+            f"({stenosis.severity_label(result.right.severity)})\n"
+            f"- Carotide gauche : {result.left.nascet_percent}% NASCET "
+            f"({stenosis.severity_label(result.left.severity)})\n\n"
             f"**Conduite proposée :** {advice}.\n\n"
             f"_Modèle : {MODELS[model_used]['label']} — mesure : {MEASURER.name}._")
 

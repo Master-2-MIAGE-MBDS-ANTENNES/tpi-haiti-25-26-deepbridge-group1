@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import dataclasses
 import gc
+import logging
 import pathlib
 import subprocess
 import sys
@@ -45,6 +46,8 @@ import numpy as np
 from domain.stenosis import side_adjective
 
 from . import mask_cache
+
+logger = logging.getLogger("deepbridge.ml")
 
 # {tâche: {côté: classe TotalSegmentator}}. `total` = carotide primitive,
 # `headneck_bones_vessels` = carotide interne. Les deux sont gratuites (pas de licence).
@@ -190,10 +193,23 @@ def segment(volume: np.ndarray | Callable[[], np.ndarray], spacing, z0: float,
         dest = cache_dir / task
         files = {c: dest / f"{c}.nii.gz" for c in SIDES}
 
-        # `cache_utilisable` faux : des masques périmés subsistent faute d'avoir pu les
-        # purger. On les ignore comme s'ils n'existaient pas — mieux vaut refuser ou
-        # réinférer que servir une mesure calculée sur le mauvais recadrage.
-        if not cache_utilisable or not all(f.exists() for f in files.values()):
+        # `cache_utilisable` faux : des masques périmés subsistent, faute d'avoir pu OU
+        # VOULU les purger — montage en lecture seule, ou refus délibéré au-delà du seuil.
+        #
+        # On ne réinfère PAS dans ce cas, et c'est la correction la plus importante de ce
+        # module. `volume.nii.gz` et le multi-label de la tâche sont eux aussi périmés, et
+        # les deux tests ci-dessous ne les régénèrent que s'ils sont ABSENTS : la boucle
+        # aurait donc réextrait les masques d'un multi-label calculé sur un autre
+        # recadrage. Tant que `/data/derived` était en lecture seule, l'écriture échouait
+        # et l'analyse s'arrêtait ; en écriture, elle aurait réussi et rendu une mesure
+        # fausse sans un mot.
+        #
+        # Écraser ces fichiers reviendrait à la purge qu'on vient de refuser. On s'arrête
+        # donc, et on le dit.
+        if not cache_utilisable:
+            continue
+
+        if not all(f.exists() for f in files.values()):
             if not available():
                 warnings.append("TotalSegmentator n'est pas installé, et le cache est vide.")
                 break
@@ -230,6 +246,9 @@ def segment(volume: np.ndarray | Callable[[], np.ndarray], spacing, z0: float,
         done.append(task)
 
     if not done:
+        if not cache_utilisable:
+            logger.error("Aucune tâche exploitable dans %s : %s", cache_dir,
+                         " | ".join(warnings) or "cache périmé et conservé")
         return None
     mask_cache.mark(cache_dir, fingerprint)
 

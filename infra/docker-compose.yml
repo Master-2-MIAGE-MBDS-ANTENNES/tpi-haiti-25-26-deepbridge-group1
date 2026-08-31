@@ -146,10 +146,20 @@ services:
       # Bind et non volume nommé : `docker compose down -v` effacerait toutes les analyses,
       # et une analyse est un projet qu'on doit pouvoir reprendre (docs/decisions.md §12).
       - ${DEEPBRIDGE_DATA_ROOT:-../data}/outputs:/data/outputs
-      # Cache de masques par étude. En LECTURE SEULE : le conteneur n'a pas de quoi le
-      # recalculer, et une empreinte divergente le ferait purger. Passera en écriture quand
-      # le worker saura segmenter.
-      - ${DEEPBRIDGE_DATA_ROOT:-../data}/derived:/data/derived:ro
+      # Cache de masques par étude, EN ÉCRITURE depuis le 31 août.
+      #
+      # Il est resté en lecture seule tant que deux conditions n'étaient pas réunies. Le
+      # pas d'échantillonnage du recadrage divergeait entre l'outillage et le worker, si
+      # bien qu'une empreinte différait par accident et faisait purger 3,3 Go de masques
+      # que le conteneur ne savait pas recalculer — c'est réglé, `profile_step()` décide
+      # seul. Et une purge refusée laissait les intermédiaires périmés en place, que la
+      # boucle d'inférence reprenait tels quels : en lecture seule l'écriture échouait et
+      # l'analyse s'arrêtait ; en écriture elle aurait réussi, et rendu une mesure calculée
+      # sur un autre recadrage sans un mot. Les deux garde-fous sont posés.
+      #
+      # Sans cette bascule, le worker ne savait PAS inférer en conteneur : il ne servait
+      # que des masques pré-calculés par l'outillage de l'hôte.
+      - ${DEEPBRIDGE_DATA_ROOT:-../data}/derived:/data/derived
     # MESURÉ le 30 août, sur une série du corpus servie par le cache :
     #   un seul côté      4,96 Go   -> tient
     #   les deux côtés    7,65 Go   -> le processus est tué, même à 8 Go
