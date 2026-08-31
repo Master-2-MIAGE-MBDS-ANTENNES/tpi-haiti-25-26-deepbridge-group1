@@ -67,7 +67,7 @@ def load_series(directory: str | pathlib.Path) -> Series:
     """
     directory = pathlib.Path(directory)
     entries, uids = [], set()
-    for f in directory.glob("*.dcm"):
+    for f in directory.rglob("*.dcm"):
         ds = pydicom.dcmread(f, stop_before_pixels=True)
         uids.add(str(ds.SeriesInstanceUID))
         entries.append((float(ds.ImagePositionPatient[2]), f, ds))
