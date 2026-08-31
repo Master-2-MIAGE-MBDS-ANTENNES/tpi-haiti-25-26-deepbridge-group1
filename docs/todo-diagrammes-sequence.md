@@ -463,6 +463,31 @@ error_message : Bornage cervical impossible : Aucun poumon détecté (air intra-
 
 ---
 
+## Ce qu'un utilisateur voit encore
+
+- [ ] **La visionneuse ne peut PAS charger le masque contre l'API .NET.**
+      `SegmentationPanel` cherche le masque dans `analyse.artifacts`, mais
+      `GET /analysis/{id}` ne renvoie ni `artifacts` ni `source_series_uid` — vérifié sur
+      huit analyses réelles. Le bouton « Charger la segmentation » n'apparaît donc jamais,
+      et **tout le parcours de correction (B2) lui est inatteignable**. Le serveur de
+      fixtures remplissant ce champ, l'écart est resté invisible jusqu'ici : l'essai
+      navigateur de B2 tournait contre lui.
+
+      `source_series_uid` manquant a un second effet : la visionneuse ouvre la première
+      série du catalogue au lieu de celle que l'analyse a réellement traitée, si bien que
+      le masque ne correspondrait à rien de ce qui est affiché.
+
+      *Correctif proposé :* que la visionneuse appelle `GET /analysis/{id}/outputs` quand
+      `artifacts` manque. La route existe, l'écran Analyses s'en sert déjà, et faire porter
+      les artefacts par la réponse d'analyse coûterait une lecture de disque à chaque
+      sondage.
+
+- [ ] **`loadArtifacts` avale ses erreurs.** `catch { return [] }` ne distingue pas
+      « route absente » de « erreur serveur » : une panne de la liste blanche `KindOf` se
+      lirait « pas de sorties », sans un mot.
+
+---
+
 ## Pièges rencontrés — et le garde-fou qui manque
 
 Chacun de ces défauts a coûté du temps, et **aucun n'aurait été vu par un lint ou un
