@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { api, type Patient, type AnalysisResponse } from "@/services/api";
 import { DicomUploadModal } from "@/components/DicomUploadModal";
+import { severityLabel } from "@/lib/labels";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -342,7 +343,7 @@ export default function PatientDetailPage({ params }: { params: { id: string } }
                   <div className="flex items-baseline gap-3 mb-3">
                     <span className={`text-4xl font-black ${c.text}`}>{maxStenosis}%</span>
                     {severity && (
-                      <span className={`text-sm font-medium capitalize ${c.text} opacity-75`}>{severity}</span>
+                      <span className={`text-sm font-medium ${c.text} opacity-75`}>{severityLabel(severity)}</span>
                     )}
                   </div>
                   <div className="h-2.5 bg-white/60 rounded-full overflow-hidden">

@@ -42,6 +42,8 @@ from collections.abc import Callable
 
 import numpy as np
 
+from domain.stenosis import side_adjective
+
 from . import mask_cache
 
 # {tâche: {côté: classe TotalSegmentator}}. `total` = carotide primitive,
@@ -274,7 +276,7 @@ def gap_warnings(sides: dict[str, np.ndarray], dz: float) -> list[str]:
     out = []
     for side, m in sides.items():
         for start, end in gaps(m):
-            out.append(f"Côté {side} : masque INTERROMPU sur {(end - start + 1) * dz:.1f} mm "
+            out.append(f"Côté {side_adjective(side)} : masque INTERROMPU sur {(end - start + 1) * dz:.1f} mm "
                        f"(coupes {start}–{end}) — la classe ICA décroche à la bifurcation. "
                        f"Un minimum de diamètre situé là est un trou, pas une sténose.")
     return out

@@ -33,6 +33,36 @@ def ecst(d_stenosis: float, d_bulb: float) -> float:
     return (1 - d_stenosis / d_bulb) * 100
 
 
+# Les côtés portent des identifiants ANGLAIS — `right` / `left` — parce que ce sont des
+# identifiants. Mais ils apparaissent aussi dans des phrases lues par un médecin, et
+# « Côté left : masque INTERROMPU » s'affichait tel quel à l'écran. Les tables vivent ici,
+# dans la couche la plus basse, pour qu'`imaging`, `measurement` et `analysis_bundle` les
+# partagent au lieu d'en tenir chacun une copie.
+#
+# DEUX tables, et non une, parce que le français accorde : « la carotide droite » mais
+# « le côté droit ». Une seule table donnait « Côté droite », qui se remarque.
+SIDE_LABELS: dict[str, str] = {"right": "droite", "left": "gauche"}      # carotide ...
+SIDE_ADJECTIVES: dict[str, str] = {"right": "droit", "left": "gauche"}   # côté ...
+
+
+def side_label(side: str) -> str:
+    """« droite » / « gauche » — s'accorde avec *carotide*, féminin.
+
+    Rend l'identifiant tel quel s'il est inconnu, plutôt que de lever : un avertissement
+    mal traduit vaut mieux qu'un avertissement perdu.
+    """
+    return SIDE_LABELS.get(side, side)
+
+
+def side_adjective(side: str) -> str:
+    """« droit » / « gauche » — s'accorde avec *côté*, masculin.
+
+    Le frontend rattache un avertissement à son segment en cherchant « Côté <mot> »
+    (`SegmentationPanel.reserveDuCote`) : garder ce mot-là n'est pas cosmétique.
+    """
+    return SIDE_ADJECTIVES.get(side, side)
+
+
 def severity(pct: float) -> Severity:
     """Gradation à partir d'un pourcentage NASCET."""
     if pct < MODERATE_PERCENT:

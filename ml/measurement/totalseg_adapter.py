@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 
+from domain.stenosis import side_adjective
 from models import TotalSegmentatorSegmenter
 
 from .ports import OutputRequest, Side, SidesMeasurement
@@ -99,7 +100,8 @@ class TotalSegmentatorMeasurer:
             profile = carotid_measure.diameter_profile(seg.sides[side], spacing)
             d = carotid_measure.pick_diameters(profile, z_kept, floor_mm=2 * spacing[1])
             if not (d.d_stenosis and d.d_distal and d.d_bulb):
-                raise ValueError(f"Côté {side} non mesurable : " + " | ".join(d.warnings))
+                raise ValueError(f"Côté {side_adjective(side)} non mesurable : "
+                                 + " | ".join(d.warnings))
             results[side] = (float(d.d_stenosis), float(d.d_distal), float(d.d_bulb))
 
         warnings: list[str] = []

@@ -264,8 +264,24 @@ def check_end_to_end(report: Report, api: str, token: str | None, series_path: s
                  "sans lui, un repli sur le bouchon est invisible à l'écran")
     # Testée ici et non plus haut : sur un identifiant inconnu, un 404 ne distingue pas
     # « route absente » de « analyse inconnue ».
-    code, _ = http(api, f"/analysis/{analysis_id}/outputs", token)
+    code, corps = http(api, f"/analysis/{analysis_id}/outputs", token)
     report.check(code == 200, "GET /analysis/{id}/outputs rend le lot de sorties", f"HTTP {code}")
+
+    # La liste blanche `KindOf` compare des noms EXACTS. Un fichier que le lot produit mais
+    # qu'elle ne connaît pas existe sur le disque et reste INVISIBLE — la même règle sert à
+    # lister et à télécharger. C'est arrivé à `carotid_seg.rev1.dcm`. On compare donc ce que
+    # le worker a écrit à ce que l'API veut bien montrer, plutôt que de relire la liste.
+    ecrits = set(in_container(
+        ML_CONTAINER,
+        f"ls -1 /data/outputs/{analysis['patient_id']}/analyses/{analysis_id}/ 2>/dev/null").split())
+    servis = {a["name"] for a in json.loads(corps).get("data", [])} if code == 200 else set()
+    # `analysis.json` est volontairement retenu : c'est le payload rendu au backend, pas un
+    # artefact destiné au client (voir AnalysisOutputEndpoints).
+    manquants = ecrits - servis - {"analysis.json"}
+    report.check(bool(ecrits) and not manquants,
+                 "tout fichier écrit par le lot est LISTÉ par /outputs",
+                 f"invisibles : {sorted(manquants)}" if manquants
+                 else "aucun lot écrit sur le disque pour cette analyse")
 
     if not delete_analysis(analysis_id):
         print(f"     (analyse {analysis_id} NON supprimée — à retirer à la main)")

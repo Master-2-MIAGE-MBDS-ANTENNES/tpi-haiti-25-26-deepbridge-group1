@@ -139,6 +139,17 @@ public static class PatientEndpoints
         })
         .WithName("UploadDicom")
         .WithTags("Patients")
+        // Une série cervicale, c'est ~1 350 coupes d'environ 0,5 Mo. Le frontend les
+        // envoie par lots de 20, mais la limite par défaut de Kestrel (~28,6 Mio) est plus
+        // mince que la variabilité des séries, et le 413 qu'elle produit ressemble à une
+        // erreur CORS côté navigateur. On la fixe donc explicitement, ici comme partout où
+        // un fichier transite.
+        .WithMetadata(new RequestSizeLimitAttribute(128 * 1024 * 1024))
+        // OBLIGATOIRE sur toute route minimale recevant un `IFormFile` : ASP.NET y attache
+        // des métadonnées anti-CSRF, et cette application n'appelle pas `app.UseAntiforgery()`
+        // — sans cette ligne, la route rend 500. Le piège s'est déjà refermé deux fois.
+        // La protection n'aurait rien à protéger : l'authentification passe par un jeton
+        // porteur, pas par un cookie, donc aucun navigateur n'envoie d'identifiant seul.
         .DisableAntiforgery();
     }
 }
