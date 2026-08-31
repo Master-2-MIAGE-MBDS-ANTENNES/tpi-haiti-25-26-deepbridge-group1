@@ -12,6 +12,7 @@ heures. Il tombera le jour où quelqu'un relèvera le seuil sans y penser.
 
 import json
 
+import numpy as np
 import pytest
 
 from imaging import mask_cache
@@ -65,3 +66,39 @@ class TestPurgeLimit:
         dossier = _cache(tmp_path, mo=mo)
         (dossier / "rapport.html").write_bytes(b"0" * 5_000_000)   # hors périmètre
         assert mask_cache.size_mb(dossier, TASKS) == pytest.approx(mo, rel=0.05)
+
+
+class TestStaleCacheIsNeverReused:
+    """Un cache périmé qu'on a refusé d'effacer ne doit servir à RIEN.
+
+    C'est la moitié qui manquait au garde-fou de purge. Refuser d'effacer laisse les
+    fichiers en place — `volume.nii.gz` et le multi-label de chaque tâche compris. Or la
+    boucle d'inférence ne les régénère que s'ils sont ABSENTS : elle aurait donc réextrait
+    les masques d'un multi-label calculé sur un AUTRE recadrage.
+
+    Tant que `/data/derived` était monté en lecture seule, l'écriture échouait et
+    l'analyse s'arrêtait. En écriture, elle aurait réussi — et rendu une mesure fausse
+    sans un mot. Le pire mode de panne de ce projet.
+    """
+
+    def test_no_inference_runs_on_a_cache_we_refused_to_purge(self, tmp_path):
+        from imaging import totalseg
+
+        dossier = _cache(tmp_path, mo=mask_cache.PURGE_LIMIT_MB + 20, empreinte={"shape": [1, 1, 1]})
+        # Les intermédiaires périmés, ceux que la boucle aurait repris tels quels.
+        (dossier / "volume.nii.gz").write_bytes(b"perime")
+        (dossier / "total.nii.gz").write_bytes(b"perime")
+
+        appels = []
+
+        def runner(*a, **k):
+            appels.append(a)
+
+        seg = totalseg.segment(np.zeros((4, 8, 8), dtype=np.float32), (1.0, 0.5, 0.5), 0.0,
+                               dossier, tasks=["total"], device="cpu", runner=runner)
+
+        assert appels == [], "une inférence a tourné sur un cache périmé conservé"
+        assert seg is None, "un cache périmé conservé ne doit produire AUCUNE segmentation"
+        assert (dossier / "total.nii.gz").read_bytes() == b"perime", \
+            "le multi-label périmé a été écrasé — c'est la purge qu'on venait de refuser"
+

@@ -135,3 +135,25 @@ class TestOutputRequest:
         result = _use_case(measurer)(AnalysisCommand(
             analysis_id="a-1", dicom_path="/x", patient_id="p-1"))
         assert "lot écrit" in result.warnings
+
+
+class TestSegmentationWarningsReachTheResponse:
+    """Les réserves de la segmentation doivent arriver jusqu'au médecin.
+
+    Elles mouraient dans le journal. Une tâche d'inférence tuée par manque de mémoire
+    laissait les carotides INTERNES sans masque ; la chaîne émettait « le NASCET se mesure
+    sur l'interne », et la réponse n'en portait aucune trace. Le chiffre arrivait donc
+    comme une mesure ordinaire.
+    """
+
+    def test_warnings_are_not_swallowed(self):
+        reserve = "Carotides INTERNES absentes : seule la primitive est segmentée."
+
+        class MesureAvecReserve(FixedMeasurer):
+            def measure_sides(self, dicom_path, variant="base", outputs=None):
+                return SidesMeasurement(sides={"right": self.right, "left": self.left},
+                                        warnings=[reserve])
+
+        mesureur = MesureAvecReserve((2.0, 5.0, 6.0), (2.0, 5.0, 6.0))
+        resultat = _use_case(mesureur)(COMMAND)
+        assert reserve in resultat.warnings, "une réserve de segmentation a été avalée"

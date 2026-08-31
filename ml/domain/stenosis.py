@@ -54,6 +54,21 @@ def side_label(side: str) -> str:
     return SIDE_LABELS.get(side, side)
 
 
+# `mild` / `moderate` / `severe` sont des IDENTIFIANTS : ils voyagent dans l'API, la base
+# et les tests, et ne se traduisent donc pas à la source. Mais ils apparaissent AUSSI dans
+# le compte rendu rédigé pour le médecin, où « 43% NASCET (mild) » se lisait tel quel.
+# S'accorde avec *sténose*, féminin.
+SEVERITY_LABELS: dict[str, str] = {
+    "mild": "légère", "moderate": "modérée", "severe": "sévère",
+}
+
+
+def severity_label(severity: str) -> str:
+    """Gradation en français. Rend la valeur telle quelle si elle est inconnue — mieux vaut
+    lire « mild » que rien le jour où le domaine gagne un palier."""
+    return SEVERITY_LABELS.get(severity, severity)
+
+
 def side_adjective(side: str) -> str:
     """« droit » / « gauche » — s'accorde avec *côté*, masculin.
 
@@ -85,8 +100,23 @@ class StenosisAssessment:
 
 
 def assess(d_stenosis: float, d_distal: float, d_bulb: float) -> StenosisAssessment:
-    """Grade une carotide à partir de ses trois diamètres, en millimètres."""
+    """Grade une carotide à partir de ses trois diamètres, en millimètres.
+
+    Refuse un NASCET négatif. Il signifie que la « sténose » est plus large que la
+    référence distale, ce qui n'a pas de sens clinique : le minimum et la distale ont été
+    pris sur des vaisseaux différents, ou sur un masque incomplet.
+
+    Constaté en conditions réelles : l'inférence des carotides INTERNES tuée par manque de
+    mémoire, la mesure se faisait sur la primitive seule et rendait -2 % et -6 %. Un
+    pourcentage négatif affiché à un médecin est un chiffre faux présenté comme un
+    résultat ; mieux vaut refuser la mesure.
+    """
     n = nascet(d_stenosis, d_distal)
+    if n < 0:
+        raise ValueError(
+            f"NASCET négatif ({n:.0f} %) : la sténose mesurée ({d_stenosis:.2f} mm) est "
+            f"plus large que la distale ({d_distal:.2f} mm). Les deux diamètres ne "
+            f"décrivent pas le même vaisseau — masque incomplet ou tâche manquante.")
     return StenosisAssessment(
         d_stenosis=d_stenosis,
         d_distal=d_distal,
