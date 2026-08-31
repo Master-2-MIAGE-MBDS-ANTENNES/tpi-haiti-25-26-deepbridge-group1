@@ -12,9 +12,11 @@ surtout ce qu'il ne faut *pas* faire.
 > figures de ce document. La logique vit dans
 > [`ml/tools/vessel_repair.py`](../ml/tools/README.md).
 >
-> **Les figures sont des coupes scanner de patients** : elles ne sont pas versionnées
-> (`docs/images/` est ignoré par git), pas plus que le PDF qui les embarque. Elles se
-> régénèrent en exécutant le notebook.
+> **Les figures sont des coupes scanner de patients**, recadrées sur le cou et sans aucun
+> identifiant incrusté — ni nom, ni date, ni établissement. Celles que ce document cite sont
+> versionnées, pour qu'il reste lisible sur GitHub. `docs/images/` demeure ignoré par git :
+> les rendus que le notebook produit en passant ne sont pas ramassés d'office, et le PDF qui
+> les embarque n'est pas versionné non plus. Toutes se régénèrent en exécutant le notebook.
 
 ---
 
