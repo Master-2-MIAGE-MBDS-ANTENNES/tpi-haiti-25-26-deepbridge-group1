@@ -18,6 +18,7 @@ public interface IMaskRevisionRelay
         Guid analysisId,
         Guid patientId,
         string dicomPath,
+        string modelVariant,
         string author,
         Stream segment,
         string fileName,
