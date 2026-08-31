@@ -32,6 +32,14 @@ public record DatasetSeriesDto
     [JsonPropertyName("path")]
     public required string Path { get; init; }
 
+    /// <summary>
+    /// Préfixe d'URL des coupes. La visionneuse compose `wadouri:{api}{files_url}/{nom}`,
+    /// un identifiant par coupe. Il était OMIS jusqu'ici, faute de route pour le servir :
+    /// publier une URL qui rend 404 aurait rendu la visionneuse pire qu'avec son repli.
+    /// </summary>
+    [JsonPropertyName("files_url")]
+    public required string FilesUrl { get; init; }
+
     [JsonPropertyName("n_slices")]
     public int? SliceCount { get; init; }
 
@@ -54,4 +62,52 @@ public record SegmentationStatusDto
 
     [JsonPropertyName("model")]
     public string? Model { get; init; }
+}
+
+
+/// <summary>
+/// Une coupe dans l'index d'une série.
+///
+/// Le `SOPInstanceUID` n'est pas décoratif : c'est par lui qu'un DICOM SEG se rattache à
+/// ses coupes sources, à la lecture comme à l'écriture d'une révision (B2). Le nom du
+/// répertoire de série porte un AUTRE identifiant que le `SeriesInstanceUID` réel — rien
+/// dans l'arborescence ne permet de deviner la correspondance.
+/// </summary>
+public record SliceDto
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("sop_instance_uid")]
+    public string? SopInstanceUid { get; init; }
+
+    [JsonPropertyName("instance_number")]
+    public int InstanceNumber { get; init; }
+
+    /// <summary>Position axiale réelle, en millimètres. `null` si la coupe ne la porte pas.</summary>
+    [JsonPropertyName("z")]
+    public double? Z { get; init; }
+}
+
+/// <summary>
+/// L'index d'une série : l'ordre d'empilement et le rattachement des coupes.
+///
+/// La visionneuse ne peut déduire ni l'un ni l'autre. Les fichiers s'appellent
+/// `&lt;préfixe&gt;.&lt;n&gt;.dcm` et le tri lexicographique donne `.1, .10, .100` — les coupes
+/// seraient mélangées.
+/// </summary>
+public record SeriesIndexDto
+{
+    [JsonPropertyName("series_instance_uid")]
+    public string? SeriesInstanceUid { get; init; }
+
+    [JsonPropertyName("files_url")]
+    public required string FilesUrl { get; init; }
+
+    /// <summary>`z` quand toutes les coupes portent leur position, `instance_number` sinon.</summary>
+    [JsonPropertyName("sorted_by")]
+    public required string SortedBy { get; init; }
+
+    [JsonPropertyName("slices")]
+    public required IReadOnlyList<SliceDto> Slices { get; init; }
 }

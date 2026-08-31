@@ -22,6 +22,42 @@ public static class DatasetEndpoints
         .WithName("GetDatasetSeries")
         .WithTags("Dataset");
 
+        // L'identifiant est un SEGMENT unique — il ne contient pas de barre oblique, par
+        // construction (voir `ManifestDatasetCatalog`). Un `/` encodé en `%2F` serait décodé
+        // par le routage avant comparaison, et la route ne correspondrait plus.
+        app.MapGet("/dataset/series/{seriesId}/files", async (
+            string seriesId, IDatasetCatalog catalog, CancellationToken ct) =>
+        {
+            var index = await catalog.GetSeriesIndexAsync(seriesId, ct);
+            return index is null
+                ? Results.NotFound(ApiResponse<object>.NotFound($"Série inconnue : {seriesId}"))
+                : Results.Ok(ApiResponse<SeriesIndexDto>.Ok(
+                    index, $"{index.Slices.Count} coupe(s), triées par {index.SortedBy}"));
+        })
+        .RequireAuthorization()
+        .WithName("GetSeriesIndex")
+        .WithTags("Dataset");
+
+        // Une coupe, telle quelle.
+        //
+        // AUTHENTIFIÉE comme le reste : le corpus n'est PAS anonymisé — les captures
+        // portent nom, date de naissance et établissement gravés dans les pixels. Une
+        // route d'images ouverte les distribuerait à qui connaît un chemin.
+        //
+        // Le confinement de chemin est fait par l'adaptateur, qui connaît les racines ;
+        // cette route ne compose aucun chemin elle-même.
+        app.MapGet("/dataset/files/{**path}", (
+            string path, IDatasetCatalog catalog) =>
+        {
+            var file = catalog.ResolveSlicePath(path);
+            return file is null
+                ? Results.NotFound(ApiResponse<object>.NotFound("Coupe refusée ou absente"))
+                : Results.File(file, "application/dicom", Path.GetFileName(file));
+        })
+        .RequireAuthorization()
+        .WithName("GetDatasetFile")
+        .WithTags("Dataset");
+
         app.MapGet("/segment/status", async (ISegmentationStatusProvider provider,
                                              CancellationToken ct) =>
         {
