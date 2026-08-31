@@ -230,14 +230,22 @@ def segment_prompt(req: SegmentPromptRequest) -> SegmentPromptResponse:
         # 501 et non 500 : ce n'est pas une panne, c'est une fonction non installée.
         raise HTTPException(status_code=501, detail=f"MedSAM2 indisponible — {raison}")
 
-    # À implémenter quand les poids seront en place :
+    # INATTEIGNABLE tant que `MedSAM2.predictor_ready` rend False : le contrôle
+    # ci-dessus arrête la requête avant, en nommant le prédicteur manquant. Ce garde-fou
+    # reste pour le cas où quelqu'un rendrait `predictor_ready` vrai sans écrire ce qui
+    # suit — un 501 explicite vaut mieux qu'un masque vide.
+    #
+    # L'inférence s'écrit ICI (docs/medsam2-correction.md §5) :
     #   1. lire la coupe désignée sous req.series_path (pydicom, stop_before_pixels=False)
-    #   2. normaliser en 8 bits selon un fenêtrage vasculaire
+    #   2. normaliser en 8 bits selon un fenêtrage vasculaire — à justifier dans le code,
+    #      c'est ce fenêtrage qui décide de ce que le modèle voit
     #   3. passer l'image et l'invite au prédicteur MedSAM2
-    #   4. encoder le masque rendu en RLE et le renvoyer
+    #   4. encoder le masque rendu en RLE — longueurs alternées, EN COMMENÇANT PAR 0,
+    #      donc la première compte des pixels de fond ; le décodeur du navigateur suit
+    #      la même convention, et l'aller-retour se teste des deux côtés
     raise HTTPException(
         status_code=501,
-        detail="MedSAM2 : poids présents mais prédicteur non branché (main.py, segment_prompt)",
+        detail="MedSAM2 : prédicteur annoncé prêt mais inférence absente (main.py, segment_prompt)",
     )
 
 
