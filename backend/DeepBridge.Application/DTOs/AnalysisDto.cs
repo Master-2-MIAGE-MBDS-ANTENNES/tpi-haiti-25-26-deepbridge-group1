@@ -51,7 +51,16 @@ public record AnalysisDto(
     string ModelVariant,
     string? ModelRequested,
     string? ModelUsed,
-    IReadOnlyList<string> Warnings)
+    IReadOnlyList<string> Warnings,
+    /// <summary>
+    /// La série sur laquelle l'analyse a porté.
+    ///
+    /// Sans elle, la visionneuse ouvrait la PREMIÈRE série du catalogue au lieu de celle
+    /// qui a été analysée : le masque affiché n'aurait alors correspondu à rien de ce
+    /// qu'on voit. Le client l'a fournie en créant l'analyse ; la lui rendre ne divulgue
+    /// rien de plus et lui évite de la retenir.
+    /// </summary>
+    string DicomPath)
 {
     public static AnalysisDto FromEntity(Analysis a) => new(
         a.Id.ToString(),
@@ -87,7 +96,8 @@ public record AnalysisDto(
         a.ModelVariant.ToString().ToLowerInvariant(),
         a.ModelRequested,
         a.ModelUsed,
-        a.Warnings
+        a.Warnings,
+        a.DicomPath
     );
 }
 

@@ -278,10 +278,11 @@ def check_end_to_end(report: Report, api: str, token: str | None, series_path: s
     # `analysis.json` est volontairement retenu : c'est le payload rendu au backend, pas un
     # artefact destiné au client (voir AnalysisOutputEndpoints).
     manquants = ecrits - servis - {"analysis.json"}
+    detail = (f"invisibles : {sorted(manquants)}" if manquants
+              else f"{len(ecrits)} fichier(s) écrit(s), tous listés" if ecrits
+              else "aucun lot écrit sur le disque pour cette analyse")
     report.check(bool(ecrits) and not manquants,
-                 "tout fichier écrit par le lot est LISTÉ par /outputs",
-                 f"invisibles : {sorted(manquants)}" if manquants
-                 else "aucun lot écrit sur le disque pour cette analyse")
+                 "tout fichier écrit par le lot est LISTÉ par /outputs", detail)
 
     if not delete_analysis(analysis_id):
         print(f"     (analyse {analysis_id} NON supprimée — à retirer à la main)")

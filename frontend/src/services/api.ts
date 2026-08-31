@@ -125,9 +125,14 @@ export interface AnalysisResponse {
   // veuillez réessayer » — un conseil faux quand la cause est un côté non mesurable,
   // qui redonnera le même résultat au deuxième essai.
   error_message?: string | null;
-  // Série sur laquelle l'analyse a porté, par son SeriesInstanceUID. OPTIONNEL,
-  // comme les deux champs suivants : le backend .NET ne le renvoie pas encore.
+  // Série sur laquelle l'analyse a porté, par son SeriesInstanceUID. OPTIONNEL : seul le
+  // serveur de fixtures le renvoie. Le backend .NET rend `dicom_path`, ci-dessous, qui
+  // désigne la même série par son chemin.
   source_series_uid?: string | null;
+  /** Chemin de la série analysée, tel que le worker le voit. C'est par lui que la
+   *  visionneuse retrouve la série à ouvrir quand `source_series_uid` manque — sans quoi
+   *  elle afficherait la première du catalogue, et le masque ne correspondrait à rien. */
+  dicom_path?: string | null;
   // Réserves émises par la chaîne de mesure. OPTIONNEL: le backend .NET actuel
   // ne les renvoie pas encore, le worker ML et le serveur de fixtures oui.
   warnings?: string[];
