@@ -24,11 +24,36 @@ logger = logging.getLogger("deepbridge.ml")
 
 MARK_FILE = "crop.json"
 
+# Au-delà de cette taille, une purge automatique est REFUSÉE.
+#
+# `verify` efface pour éviter de relire un masque calculé sur un autre recadrage — c'est
+# juste. Mais le corpus complet représente 3,3 Go que le conteneur ne sait PAS recalculer :
+# il n'a ni les poids en écriture, ni les heures d'inférence. Une empreinte qui diverge par
+# accident — un critère de bornage retouché, une série remplacée — effacerait donc en
+# quelques secondes une douzaine d'heures de calcul, sans rien demander à personne.
+#
+# Au-dessus du seuil, on ne purge pas et on ne relit pas : le cache est traité comme
+# absent, les fichiers restent, et le motif est dit. Réinférer coûte des minutes ; effacer
+# à tort coûte des heures. Le seuil vaut pour UNE étude, pas pour le corpus.
+PURGE_LIMIT_MB = 200
+
 
 def fingerprint(volume, spacing, z0: float) -> dict:
     """Ce qui identifie le recadrage sur lequel un masque a été calculé."""
     return {"shape": list(volume.shape), "z0": round(float(z0), 3),
             "spacing": [round(float(v), 4) for v in spacing]}
+
+
+def size_mb(cache_dir: pathlib.Path, tasks: Iterable[str]) -> float:
+    """Ce que pèsent les fichiers que `purge` effacerait — et rien d'autre."""
+    total = 0
+    for task in tasks:
+        for f in (cache_dir / task).glob("*.nii.gz"):
+            total += f.stat().st_size
+        for f in (cache_dir / f"{task}.nii.gz", cache_dir / "volume.nii.gz"):
+            if f.exists():
+                total += f.stat().st_size
+    return total / 1e6
 
 
 def purge(cache_dir: pathlib.Path, tasks: Iterable[str]) -> bool:
@@ -68,6 +93,15 @@ def verify(cache_dir: pathlib.Path, expected: dict, tasks: Iterable[str],
     mark_file = cache_dir / MARK_FILE
     if mark_file.exists() and json.loads(mark_file.read_text()) == expected:
         return True, []
+    poids = size_mb(cache_dir, tasks)
+    if poids > PURGE_LIMIT_MB:
+        # Refus délibéré, pas une panne : voir PURGE_LIMIT_MB.
+        logger.warning("Purge REFUSÉE dans %s : %.0f Mo au-delà du seuil de %d Mo.",
+                       cache_dir, poids, PURGE_LIMIT_MB)
+        return False, [f"Cache périmé de {poids:.0f} Mo NON purgé : au-delà de "
+                       f"{PURGE_LIMIT_MB} Mo, l'effacement automatique est refusé. Les "
+                       f"masques restent sur le disque et ne sont pas relus. Les retirer "
+                       f"à la main si le recadrage a bien changé : {cache_dir}"]
     if purge(cache_dir, tasks):
         return True, ["Cache ignoré : recadrage différent ou empreinte absente."]
     return False, ["Cache périmé et NON purgeable (montage en lecture seule) : les masques "

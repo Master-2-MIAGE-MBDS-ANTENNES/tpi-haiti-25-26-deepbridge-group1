@@ -10,6 +10,7 @@ import {
   type Artifact, type DatasetSeries,
 } from "@/services/api";
 import { Card, Badge, ErrorState } from "@/components/ui";
+import { severityLabel } from "@/lib/labels";
 
 // ── Avancement ────────────────────────────────────────────────────────────────
 //
@@ -117,7 +118,7 @@ function StenosisGauge({ label, percent, severity, reasons = [] }: {
     <div className="flex-1 bg-gray-50 rounded-xl p-4 border border-gray-200">
       <p className="text-xs text-gray-500 mb-1">{label}</p>
       <div className={`text-3xl font-bold mb-1 ${color}`}>{percent}<span className="text-lg">%</span></div>
-      <p className="text-xs text-gray-500 mb-3 capitalize">{severity}</p>
+      <p className="text-xs text-gray-500 mb-3">{severityLabel(severity)}</p>
       <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-700 ${barColor}`}

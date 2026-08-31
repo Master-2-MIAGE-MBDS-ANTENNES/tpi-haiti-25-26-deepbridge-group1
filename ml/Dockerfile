@@ -28,6 +28,23 @@ COPY analysis_bundle/ ./analysis_bundle/
 COPY usecases/ ./usecases/
 COPY app/ ./app/
 
+# Garde-fou d'IMPORT, à la construction.
+#
+# `highdicom` a manqué dans une image livrée sans que rien ne le dise : l'analyse rendait
+# ses diamètres et ne déposait que deux fichiers sur dix, en annonçant proprement le motif.
+# Le repli était correct — c'est justement pourquoi le trou serait passé inaperçu.
+#
+# Ici, la même omission casse le `docker build`. Une seconde de construction contre un lot
+# de sorties amputé en production.
+# `app.main` n'est PAS importé ici : il résout le mesureur au chargement, ce qui n'a rien
+# à faire dans un build. Ce garde-fou vise les dépendances, pas le démarrage.
+RUN python -c "\
+import analysis_bundle, imaging.seg_revision, measurement, usecases; \
+import highdicom, matplotlib, nibabel, numpy, pydicom, scipy; \
+matplotlib.use('Agg'); \
+from analysis_bundle import build; \
+print('lot de sorties et chaîne de mesure importables')"
+
 EXPOSE 8000
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

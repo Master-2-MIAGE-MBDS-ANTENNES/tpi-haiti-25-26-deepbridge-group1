@@ -9,7 +9,9 @@ const NAV_LINKS = [
   { href: "/patients", label: "Patients"     },
   { href: "/viewer",   label: "Viewer DICOM" },
   { href: "/analysis", label: "Analyses"     },
-  { href: "/reports",  label: "Rapports"     },
+  // `/reports` n'est pas listé : la page existe mais n'affiche que « à construire ».
+  // Une entrée de menu qui ne mène nulle part fait douter de celles qui fonctionnent.
+  // La route reste accessible par URL directe, pour qui la construit.
 ];
 
 export function NavLinks() {
