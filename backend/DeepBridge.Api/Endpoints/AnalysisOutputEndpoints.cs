@@ -75,12 +75,15 @@ public static partial class AnalysisOutputEndpoints
 
             var directory = OutputDirectory(config, analysis);
             if (!Directory.Exists(directory))
-                return Results.Ok(ApiResponse<IReadOnlyList<ArtifactDto>>.OkList(
-                    [], "Aucune sortie pour cette analyse", 0, 0, 0));
+                return Results.NotFound(ApiResponse<object>.NotFound(
+                    "Aucune sortie produite pour cette analyse (worker pas encore passé ou dossier supprimé)"));
 
             var artifacts = Artifacts(directory, id);
+            var message = artifacts.Count == 0
+                ? "Dossier présent mais aucun fichier reconnu (analyse peut-être encore en cours)"
+                : $"{artifacts.Count} sortie(s)";
             return Results.Ok(ApiResponse<IReadOnlyList<ArtifactDto>>.OkList(
-                artifacts, $"{artifacts.Count} sortie(s)", artifacts.Count, 0, artifacts.Count));
+                artifacts, message, artifacts.Count, 0, artifacts.Count));
         })
         .WithName("GetAnalysisOutputs")
         .WithTags("Analyses");
@@ -167,6 +170,7 @@ public static partial class AnalysisOutputEndpoints
 
             await using var contenu = seg.OpenReadStream();
             var revision = await relay.SubmitAsync(id, analysis.PatientId, analysis.DicomPath,
+                                                   analysis.ModelVariant.ToString().ToLowerInvariant(),
                                                    author, contenu, seg.FileName, ct);
             return Results.Ok(ApiResponse<MaskRevisionDto>.Ok(
                 revision, $"Révision {revision.Revision} enregistrée"));

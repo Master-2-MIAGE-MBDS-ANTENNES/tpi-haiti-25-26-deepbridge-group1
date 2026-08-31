@@ -26,6 +26,7 @@ public class MlWorkerMaskRevisionRelay(HttpClient http, ILogger<MlWorkerMaskRevi
         Guid analysisId,
         Guid patientId,
         string dicomPath,
+        string modelVariant,
         string author,
         Stream segment,
         string fileName,
@@ -36,6 +37,9 @@ public class MlWorkerMaskRevisionRelay(HttpClient http, ILogger<MlWorkerMaskRevi
             { new StringContent(analysisId.ToString()), "analysis_id" },
             { new StringContent(patientId.ToString()), "patient_id" },
             { new StringContent(dicomPath), "dicom_path" },
+            // Le worker remesure avec le variant demandé à l'origine : une révision doit
+            // être comparable à l'analyse initiale, ce qui exige le même modèle.
+            { new StringContent(modelVariant), "model_variant" },
             // L'auteur vient du jeton, JAMAIS du corps de la requête : une provenance que
             // l'appelant peut écrire lui-même ne prouve rien.
             { new StringContent(author), "author" },
