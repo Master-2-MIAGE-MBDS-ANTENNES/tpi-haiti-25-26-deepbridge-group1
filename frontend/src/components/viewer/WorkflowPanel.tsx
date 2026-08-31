@@ -168,8 +168,8 @@ export function WorkflowPanel({
           onClick={() => onOutilMpr(outilMpr === "region" ? "croix" : "region")}
           disabled={!croissancePossible}
           title={croissancePossible ? undefined
-            : segmentationChargee ? "Passer en MPR : la croissance travaille sur le volume"
-            : "Charger d'abord la segmentation"}
+            : !segmentationChargee ? "Charger d'abord la segmentation"
+            : "Passer en MPR : la croissance travaille sur le volume"}
           className={`w-full px-2 py-1.5 text-[11px] rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
             outilMpr === "region" && croissancePossible
               ? "bg-sky-600 text-white"
@@ -178,6 +178,13 @@ export function WorkflowPanel({
         >
           Croissance de région
         </button>
+        {!croissancePossible && (
+          <p className="mt-1 text-[11px] text-amber-600/80 leading-snug">
+            {!segmentationChargee
+              ? "Charger la segmentation pour l'activer — panneau Segmentations, au-dessus."
+              : "Passer en vue MPR : la croissance de région travaille sur le volume."}
+          </p>
+        )}
         <p className="mt-1 mb-3 text-[11px] text-slate-500 leading-snug">
           Un clic dans la lumière ; l&apos;algorithme suit le contraste et s&apos;arrête
           à la paroi. Ce n&apos;est <strong>pas</strong> MedSAM2 — c&apos;est un algorithme
@@ -192,8 +199,8 @@ export function WorkflowPanel({
               onClick={() => onOutil(o)}
               disabled={!retoucheManuelle}
               title={retoucheManuelle ? undefined
-                : mpr ? "Le pinceau écrit dans le masque de la pile : repasser en vue axiale"
-                : "Charger d'abord la segmentation"}
+                : !segmentationChargee ? "Charger d'abord la segmentation"
+                : "Le pinceau écrit dans le masque de la pile : repasser en vue axiale"}
               className={`flex-1 px-2 py-1.5 text-[11px] rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                 outil === o ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-300 hover:enabled:bg-slate-700"
               }`}
@@ -209,11 +216,20 @@ export function WorkflowPanel({
             Annuler
           </button>
         </div>
+        {/* Le MASQUE d'abord, la vue ensuite. L'ordre inverse envoyait changer de vue
+            alors que la segmentation n'était pas chargée — un conseil qui n'y changeait
+            rien, et plus déroutant qu'un bouton grisé sans explication. */}
         {!retoucheManuelle && (
+          <p className="mt-1.5 text-[11px] text-amber-600/80 leading-snug">
+            {!segmentationChargee
+              ? "Charger la segmentation pour l'activer — panneau Segmentations, au-dessus."
+              : "Le pinceau écrit dans le masque de la pile : repasser en vue axiale."}
+          </p>
+        )}
+        {retoucheManuelle && (
           <p className="mt-1.5 text-[11px] text-slate-500 leading-snug">
-            {mpr
-              ? "Le pinceau écrit dans le masque de la pile : repasser en vue axiale."
-              : "Charger la segmentation avant de pouvoir la corriger."}
+            Choisir d&apos;abord le segment à modifier dans le panneau <em>Segmentations</em> :
+            sans segment actif, le pinceau n&apos;écrit nulle part.
           </p>
         )}
       </Etape>
