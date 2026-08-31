@@ -77,6 +77,17 @@ public static class DependencyInjection
         services.AddScoped<IMaskRevisionRelay>(
             sp => sp.GetRequiredService<MlWorkerMaskRevisionRelay>());
 
+        // Prompt MedSAM2 : une coupe, délai court (< 30 s sur GPU).
+        services.AddHttpClient<MlWorkerSegmentationPrompter>(client =>
+        {
+            var baseUrl = config["MlWorker:BaseUrl"]
+                ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromSeconds(60);
+        });
+        services.AddScoped<ISegmentationPrompter>(
+            sp => sp.GetRequiredService<MlWorkerSegmentationPrompter>());
+
         // Email — NoOp si Email:Host absent (dev sans Mailpit)
         if (!string.IsNullOrWhiteSpace(config["Email:Host"]))
             services.AddScoped<IEmailService, SmtpEmailService>();
