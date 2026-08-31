@@ -148,6 +148,7 @@ app.MapHealthEndpoints();
 app.MapPatientEndpoints();
 app.MapAnalysisEndpoints();
 app.MapAnalysisOutputEndpoints();
+app.MapDatasetEndpoints();
 
 // DB Migration + Seed
 await DependencyInjection.SeedAsync(app.Services);

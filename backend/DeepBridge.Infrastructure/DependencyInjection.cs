@@ -1,4 +1,5 @@
 using DeepBridge.Application.Ports;
+using DeepBridge.Infrastructure.Dataset;
 using DeepBridge.Domain.Enums;
 using DeepBridge.Infrastructure.BackgroundJobs;
 using DeepBridge.Infrastructure.Email;
@@ -46,6 +47,23 @@ public static class DependencyInjection
         // sur « An invalid request URI was provided ». Même motif que les dépôts plus haut.
         services.AddScoped<IAnalysisEngine>(sp => sp.GetRequiredService<MlWorkerAnalysisEngine>());
 
+        // Client SÉPARÉ de celui de l'analyse, et court : savoir si MedSAM2 est installé
+        // est une question à laquelle l'écran attend une réponse tout de suite. Partager le
+        // client de l'analyse lui imposerait son délai de dix minutes.
+        services.AddHttpClient<MlWorkerSegmentationStatus>(client =>
+        {
+            var baseUrl = config["MlWorker:BaseUrl"]
+                ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromSeconds(5);
+        });
+        // Résolu DEPUIS le client typé, pour la même raison qu'au-dessus : le reconstruire
+        // depuis le conteneur perdrait le BaseAddress.
+        services.AddScoped<ISegmentationStatusProvider>(
+            sp => sp.GetRequiredService<MlWorkerSegmentationStatus>());
+
+        services.AddScoped<IDatasetCatalog, ManifestDatasetCatalog>();
+
         // Une révision se mesure sans inférence — quelques secondes — mais elle passe par
         // le chargement de la série et le recadrage. Deux minutes, donc : bien plus qu'un
         // simple statut, bien moins que les dix minutes d'une analyse complète.
@@ -56,8 +74,6 @@ public static class DependencyInjection
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromMinutes(2);
         });
-        // Résolu DEPUIS le client typé, comme au-dessus : le reconstruire depuis le
-        // conteneur perdrait le BaseAddress.
         services.AddScoped<IMaskRevisionRelay>(
             sp => sp.GetRequiredService<MlWorkerMaskRevisionRelay>());
 

@@ -32,10 +32,23 @@ export function KeycloakProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const w = window as Window & { __kcInit?: boolean; __kc?: KeycloakType };
 
-    // Survivre au Hot Reload
+    // Survivre au Hot Reload.
+    //
+    // `__kcInit` est posé SYNCHRONIQUEMENT, mais `__kc` n'existe qu'une fois
+    // `keycloak-js` importé — deux instants séparés par un aller-retour réseau. En
+    // StrictMode, React invoque cet effet DEUX fois : le second passage trouvait
+    // `__kcInit` vrai et `__kc` encore absent, levait `ready` sans jeton, et laissait
+    // partir les premières requêtes SANS en-tête `Authorization`.
+    //
+    // Invisible contre le serveur de fixtures, qui n'authentifie rien. Contre l'API
+    // .NET, c'était un 401 et une page bloquée sur « Chargement… ».
     if (w.__kcInit) {
-      if (w.__kc?.token) setToken(w.__kc.token);
-      kcRef.current = w.__kc ?? null;
+      const dejaLa = w.__kc;
+      // Initialisation encore en vol : ne rien conclure. Le premier passage de
+      // l'effet posera le jeton puis `ready` quand l'import aura abouti.
+      if (!dejaLa) return;
+      if (dejaLa.token) setToken(dejaLa.token);
+      kcRef.current = dejaLa;
       setReady(true);
       return;
     }
