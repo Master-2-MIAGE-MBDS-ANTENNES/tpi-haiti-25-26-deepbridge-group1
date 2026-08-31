@@ -169,6 +169,29 @@ let _token: string | null = null;
 export function setToken(token: string | null) { _token = token; }
 export function getToken() { return _token; }
 
+/** Télécharge un artefact (image, masque, SEG, rapport) AVEC le jeton.
+ *
+ *  Les routes `/analysis/{id}/outputs/...` sont authentifiées, et doivent le rester : le
+ *  corpus n'est pas anonymisé. Or le navigateur n'attache aucun en-tête aux requêtes qu'il
+ *  déclenche lui-même — celles d'un `<img src>`, d'un `<a href>` ou d'un onglet ouvert. Ces
+ *  accès reçoivent donc 401, et l'échec ne ressemble pas à un refus d'authentification : une
+ *  vignette cassée, ou dcmjs qui annonce « Invalid DICOM file » en recevant l'enveloppe JSON
+ *  d'erreur. Il faut passer par `fetch`, puis servir le résultat depuis un objet local.
+ *
+ *  Cette fonction est le seul endroit qui le sache. Le viewer portait déjà le correctif et
+ *  la page d'analyse ne l'avait pas ; la mettre en commun évite une troisième copie. */
+export async function fetchArtifact(url: string): Promise<Blob> {
+  const token = getToken();
+  const res = await fetch(apiUrl(url),
+    token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+  if (!res.ok) {
+    throw new Error(res.status === 401 || res.status === 403
+      ? "Session expirée : se reconnecter pour consulter les sorties."
+      : `Téléchargement impossible (HTTP ${res.status}).`);
+  }
+  return res.blob();
+}
+
 // ── Fetch helper ────────────────────────────────────────────
 
 interface ApiResponse<T> {

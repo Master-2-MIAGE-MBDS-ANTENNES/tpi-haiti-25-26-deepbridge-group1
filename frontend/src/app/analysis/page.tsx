@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
 import {
-  api, apiUrl,
+  api, fetchArtifact,
   type Patient, type AnalysisResponse, type ModelVariant,
   type Artifact, type DatasetSeries,
 } from "@/services/api";
@@ -187,45 +187,125 @@ function humanBytes(n: number): string {
   return n < 1024 * 1024 ? `${Math.round(n / 1024)} Ko` : `${(n / 1048576).toFixed(1)} Mo`;
 }
 
+/** Les sorties d'une analyse, servies depuis des objets locaux et non depuis l'API.
+ *
+ *  Toutes ces routes sont authentifiées — le corpus n'est pas anonymisé — et le navigateur
+ *  n'attache pas le jeton aux requêtes qu'il déclenche seul. Un `<img src>` pointant vers
+ *  l'API recevait donc 401 et affichait une vignette cassée, sans rien dire de la cause ;
+ *  les liens de téléchargement et le compte-rendu tombaient sur le même refus. Chaque
+ *  artefact est téléchargé par `fetchArtifact`, qui porte le jeton, puis exposé par une URL
+ *  d'objet. */
 function ArtifactsPanel({ artifacts, analysisId }: { artifacts: Artifact[]; analysisId: string }) {
   const previews = artifacts.filter((a) => a.kind === "preview");
   const report   = artifacts.find((a) => a.name === "report.html");
   const autres   = artifacts.filter((a) => a.kind !== "preview" && a !== report);
+
+  const [vignettes, setVignettes] = useState<Record<string, string>>({});
+  const [echecs, setEchecs] = useState<Record<string, string>>({});
+  const [enCours, setEnCours] = useState<string | null>(null);
+
+  // Les URL d'objet sont RÉVOQUÉES au démontage : sans cela, chaque passage sur une analyse
+  // laisserait quelques mégaoctets d'images retenus par l'onglet.
+  useEffect(() => {
+    let vivant = true;
+    const creees: string[] = [];
+
+    Promise.all(previews.map(async (a) => {
+      try {
+        const url = URL.createObjectURL(await fetchArtifact(a.url));
+        creees.push(url);
+        if (vivant) setVignettes((v) => ({ ...v, [a.name]: url }));
+      } catch (e) {
+        if (vivant) setEchecs((f) => ({ ...f, [a.name]: (e as Error).message }));
+      }
+    }));
+
+    return () => {
+      vivant = false;
+      creees.forEach(URL.revokeObjectURL);
+    };
+    // Les aperçus changent quand l'analyse change ; leurs noms suffisent à le détecter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previews.map((a) => a.url).join("|")]);
+
+  /** Télécharge avec le jeton, puis remet le fichier au navigateur sous son vrai nom. */
+  const telecharger = useCallback(async (a: Artifact) => {
+    setEnCours(a.name);
+    setEchecs((f) => ({ ...f, [a.name]: "" }));
+    try {
+      const url = URL.createObjectURL(await fetchArtifact(a.url));
+      const lien = document.createElement("a");
+      lien.href = url;
+      lien.download = a.name;
+      lien.click();
+      // Révoquée après coup : révoquer tout de suite annulerait le téléchargement en cours.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      setEchecs((f) => ({ ...f, [a.name]: (e as Error).message }));
+    } finally {
+      setEnCours(null);
+    }
+  }, []);
+
+  const styleBouton = "px-3 py-1.5 text-xs border rounded-lg transition-colors disabled:opacity-50 disabled:cursor-wait";
 
   return (
     <Card title="Sorties de l'analyse">
       {previews.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
           {previews.map((a) => (
-            <a key={a.name} href={apiUrl(a.url)} target="_blank" rel="noreferrer"
-               className="block rounded-lg border border-gray-200 overflow-hidden hover:border-sky-400 transition-colors">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={apiUrl(a.url)} alt={a.name} className="w-full h-36 object-cover bg-black" />
+            <div key={a.name}
+                 className="rounded-lg border border-gray-200 overflow-hidden">
+              {vignettes[a.name] ? (
+                <a href={vignettes[a.name]} target="_blank" rel="noreferrer"
+                   className="block hover:opacity-90 transition-opacity">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={vignettes[a.name]} alt={a.name}
+                       className="w-full h-36 object-cover bg-black" />
+                </a>
+              ) : (
+                <div className="w-full h-36 bg-gray-50 flex items-center justify-center px-3">
+                  {echecs[a.name] ? (
+                    <p className="text-[11px] text-amber-700 text-center leading-snug">
+                      {echecs[a.name]}
+                    </p>
+                  ) : (
+                    <span className="w-5 h-5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
+                  )}
+                </div>
+              )}
               <p className="text-xs text-gray-500 px-2 py-1.5 truncate">{a.name}</p>
-            </a>
+            </div>
           ))}
         </div>
       )}
 
       <div className="flex flex-wrap gap-2">
         {report && (
-          <a href={apiUrl(report.url)} target="_blank" rel="noreferrer"
-             className="px-3 py-1.5 text-xs font-medium text-sky-700 border border-sky-200 rounded-lg hover:bg-sky-50 transition-colors">
-            Ouvrir le compte-rendu complet
-          </a>
+          <button onClick={() => telecharger(report)} disabled={enCours === report.name}
+                  className={`${styleBouton} font-medium text-sky-700 border-sky-200 hover:bg-sky-50`}>
+            {enCours === report.name ? "Téléchargement…" : "Ouvrir le compte-rendu complet"}
+          </button>
         )}
         <Link href={`/viewer?analysis=${encodeURIComponent(analysisId)}`}
               className="px-3 py-1.5 text-xs font-medium text-sky-700 border border-sky-200 rounded-lg hover:bg-sky-50 transition-colors">
           Ouvrir dans le viewer
         </Link>
         {autres.map((a) => (
-          <a key={a.name} href={apiUrl(a.url)} target="_blank" rel="noreferrer"
-             className="px-3 py-1.5 text-xs text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
+          <button key={a.name} onClick={() => telecharger(a)} disabled={enCours === a.name}
+                  className={`${styleBouton} text-gray-600 border-gray-200 hover:bg-gray-50`}>
             {KIND_LABEL[a.kind] ?? a.kind} · {a.name}{" "}
-            <span className="text-gray-400">({humanBytes(a.bytes)})</span>
-          </a>
+            <span className="text-gray-400">
+              ({enCours === a.name ? "en cours…" : humanBytes(a.bytes)})
+            </span>
+          </button>
         ))}
       </div>
+
+      {Object.entries(echecs).filter(([n, m]) => m && !previews.some((p) => p.name === n))
+        .map(([n, m]) => (
+          <p key={n} className="mt-2 text-xs text-amber-700">{n} : {m}</p>
+        ))}
     </Card>
   );
 }
