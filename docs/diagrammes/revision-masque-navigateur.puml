@@ -87,11 +87,40 @@ end note
 
 == Charger le masque machine ==
 
+FE -> API : GET /analysis/{id}
+activate API
+API --> FE : AnalysisResponse
+deactivate API
+note right of API #FDEDED
+  **L'ÉCART D'AUJOURD'HUI.** Cette réponse ne porte
+  ni `artifacts` ni `source_series_uid`. Le panneau
+  cherche pourtant le masque dans `analyse.artifacts` :
+  contre l'API .NET, le bouton « Charger la
+  segmentation » n'apparaît donc JAMAIS, et tout ce
+  qui suit est inatteignable.
+
+  Le serveur de fixtures, lui, remplit ce champ — ce
+  qui a longtemps masqué l'écart.
+end note
+
+group #EDF7ED Ce qu'il faut : passer par la route qui existe
+  FE -> API : GET /analysis/{id}/outputs
+  activate API
+  API -> VOL : liste le lot (ro), sous liste blanche
+  API --> FE : [{name, kind, bytes, url}]
+  deactivate API
+  note right of API #FFF7E0
+    `kind: "dicom_seg"` porte l'URL du masque.
+    C'est ce que fait déjà l'écran Analyses ; la
+    visionneuse, elle, ne le fait pas encore.
+  end note
+end
+
 Doc -> FE : « Charger la segmentation »
 FE -> API : GET /analysis/{id}/outputs/carotid_seg.dcm
 activate API
 API -> VOL : lit le lot (ro)
-API --> FE : DICOM SEG
+API --> FE : DICOM SEG, octet pour octet
 deactivate API
 FE -> CS : createFromDICOMSegBuffer(coupes, seg)
 CS --> FE : labelmap, deux segments
@@ -178,6 +207,11 @@ deactivate API
 FE --> Doc : NASCET corrigé et **écart** avec la mesure machine
 
 note across #F5F7FA
+  **Routes `/analysis` mises en jeu ici** : `GET /{id}` (l'analyse),
+  `GET /{id}/outputs` (la liste), `GET /{id}/outputs/{fichier}` (le masque),
+  `POST /{id}/outputs/revision` (le dépôt). Les deux autres du groupe —
+  `POST /analysis` et `GET /analysis/patient/{patientId}` — servent ailleurs.
+
   Aucune inférence sur ce chemin : le médecin a déjà tranché ce qui est de la lumière.
   Dix secondes, pas trois minutes. Vérifié : renvoyer le masque de la machine redonne
   **exactement** son chiffre (12 % = 12 %, écart 0 pt) ; une lumière resserrée le déplace.

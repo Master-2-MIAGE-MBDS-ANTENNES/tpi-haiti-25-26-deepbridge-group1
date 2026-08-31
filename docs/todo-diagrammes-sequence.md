@@ -463,13 +463,46 @@ error_message : Bornage cervical impossible : Aucun poumon détecté (air intra-
 
 ---
 
-## Pièges rencontrés — et le garde-fou qui manque
+## Ce qu'un utilisateur voit encore
+
+- [x] **La visionneuse ne peut PAS charger le masque contre l'API .NET.** — RÉGLÉ
+      `SegmentationPanel` cherche le masque dans `analyse.artifacts`, mais
+      `GET /analysis/{id}` ne renvoie ni `artifacts` ni `source_series_uid` — vérifié sur
+      huit analyses réelles. Le bouton « Charger la segmentation » n'apparaît donc jamais,
+      et **tout le parcours de correction (B2) lui est inatteignable**. Le serveur de
+      fixtures remplissant ce champ, l'écart est resté invisible jusqu'ici : l'essai
+      navigateur de B2 tournait contre lui.
+
+      `source_series_uid` manquant a un second effet : la visionneuse ouvre la première
+      série du catalogue au lieu de celle que l'analyse a réellement traitée, si bien que
+      le masque ne correspondrait à rien de ce qui est affiché.
+
+      *Réglé le 31 août, en trois points.* La visionneuse appelle
+      `GET /analysis/{id}/outputs` quand `artifacts` manque — une fois, à l'ouverture ;
+      les porter dans la réponse d'analyse coûterait une lecture de disque à chaque
+      sondage, qui tourne toutes les deux secondes. `AnalysisDto` rend `dicom_path`, par
+      lequel la visionneuse retrouve la série analysée. Et le téléchargement du masque
+      porte enfin le JETON : il partait par un `fetch` nu, l'API rendait 401, et dcmjs
+      annonçait « Invalid DICOM file, expected header is missing » — un message qui ne
+      désigne pas la cause. C'était le QUATRIÈME défaut de cette famille, tous invisibles
+      contre `fixture_server.py`, qui n'authentifie rien.
+
+      Vérifié à l'écran : la bonne série s'ouvre seule, les deux segments sont listés et
+      le bouton d'enregistrement est actif.
+
+- [ ] **`loadArtifacts` avale ses erreurs.** `catch { return [] }` ne distingue pas
+      « route absente » de « erreur serveur » : une panne de la liste blanche `KindOf` se
+      lirait « pas de sorties », sans un mot.
+
+---
+
+## Pièges rencontrés — et le garde-fou posé — **FAIT le 31 août**
 
 Chacun de ces défauts a coûté du temps, et **aucun n'aurait été vu par un lint ou un
 compilateur**. Ils sont écrits ici comme des tâches, pas comme des anecdotes : tant que le
 garde-fou n'existe pas, le piège se retend tout seul.
 
-- [ ] **La liste blanche des sorties se corrige à la main.** `KindOf` compare des noms
+- [x] **La liste blanche des sorties se corrige à la main.** `KindOf` compare des noms
       EXACTS. `carotid_seg.rev1.dcm` a d'abord été écrit sur le disque tout en restant
       **invisible** dans `GET /outputs`, la même liste servant à lister et à télécharger.
       Chaque nouveau fichier du lot rejouera ça en silence.
@@ -477,7 +510,7 @@ garde-fou n'existe pas, le piège se retend tout seul.
       réellement et vérifie que `KindOf` les reconnaît tous. Il tomberait au premier
       artefact ajouté sans mise à jour de la liste.
 
-- [ ] **Une route minimale qui reçoit un `IFormFile` rend 500.** ASP.NET y attache des
+- [x] **Une route minimale qui reçoit un `IFormFile` rend 500.** ASP.NET y attache des
       métadonnées anti-CSRF, et cette application n'appelle pas `app.UseAntiforgery()`. Vu
       deux fois : à l'upload DICOM, puis au dépôt d'une révision. La troisième route
       multipart le revivra.
@@ -485,27 +518,27 @@ garde-fou n'existe pas, le piège se retend tout seul.
       `MapGroup("/analysis")` et de `MapGroup("/patients")`, ou une extension maison qui
       pose `.DisableAntiforgery()` en même temps que le reste.
 
-- [ ] **Une dépendance d'exécution peut manquer dans l'image sans que rien ne le dise
+- [x] **Une dépendance d'exécution peut manquer dans l'image sans que rien ne le dise
       avant l'appel.** `highdicom` manquait : l'analyse a rendu ses diamètres et n'a déposé
       que deux masques sur dix fichiers. Le repli était correct — c'est justement pourquoi
       personne n'aurait remarqué le trou sans lire l'avertissement.
       *Garde-fou :* un test qui importe, dans l'image, tout ce dont le lot a besoin. Il
       coûte une seconde et transforme un échec silencieux en échec de construction.
 
-- [ ] **Les outils de l'hôte cassent sans que `ruff` ni `pytest` ne bronchent.** Déjà
+- [x] **Les outils de l'hôte cassent sans que `ruff` ni `pytest` ne bronchent.** Déjà
       documenté en A1 : ruff triait `imaging` avant `common`, qui pose la racine
       `sys.path`, et les cinq outils ne démarraient plus alors que le lint était vert. Le
       déplacement d'`analysis_bundle` en A3 présentait le même risque.
       *Garde-fou :* un test qui lance `--help` sur les cinq outils. C'est la seule
       vérification qui exerce leur chaîne d'import réelle.
 
-- [ ] **La limite de corps de Kestrel est à ~28,6 Mio, le DICOM SEG à 28,2 Mo.** La marge
+- [x] **La limite de corps de Kestrel est à ~28,6 Mio, le DICOM SEG à 28,2 Mo.** La marge
       est plus mince que la variabilité des séries. Le dépôt d'une révision relève sa
       limite à 128 Mio ; rien ne protège les autres routes.
       *Garde-fou :* fixer la limite explicitement là où un fichier transite, plutôt que
       d'hériter d'un défaut qui rend un 413 ressemblant à une erreur CORS.
 
-- [ ] **Le cache de masques se purge sur empreinte divergente.** Le pas d'échantillonnage
+- [x] **Le cache de masques se purge sur empreinte divergente.** Le pas d'échantillonnage
       est unifié depuis le point 0, mais `verify()` garde le pouvoir d'effacer 3,3 Go que
       le conteneur ne sait pas recalculer. Le montage en lecture seule est ce qui l'en
       empêche aujourd'hui — donc la bascule du point 8 doit s'accompagner de ce garde-fou,
@@ -583,12 +616,19 @@ d'intégration est à **19/19**.
    raison de le garder en lecture seule a disparu. Tant que ce n'est pas fait, le worker ne
    sait pas inférer en conteneur : il sert des masques pré-calculés par l'outillage hôte.
    La bascule redonne à `verify()` le pouvoir de purger, d'où une décision explicite.
-9. Mettre le diagramme à jour, une fois les points 2 à 4 acquis.
-10. **Poser les garde-fous** de la section « Pièges rencontrés » ci-dessus. Aucun n'est
-    urgent pris isolément ; ensemble ils décrivent les endroits où ce dépôt échoue en
-    silence.
+9. ~~**Mettre les diagrammes à jour**~~ — fait le 31 août. Les deux schémas décrivaient un
+   état dépassé, et le seul parcours où le médecin ÉCRIT n'était dessiné nulle part : un
+   troisième, `revision-masque-navigateur`, l'a rejoint. C'est en y portant les routes
+   `/analysis` que l'écart de la visionneuse s'est révélé.
+10. ~~**Poser les garde-fous**~~ — les six sont en place (PR #54). Aucun n'était urgent
+    pris isolément ; ensemble ils fermaient les endroits où ce dépôt échouait en silence.
+    Celui des imports a d'ailleurs servi avant d'être livré : il a révélé que B1 et B2
+    n'étaient pas dans `main`.
 
-**Plus aucun chantier d'interface ouvert.**
+**Il ne reste que DEUX cases**, et aucune n'est un chantier : la purge de `/data/outputs`,
+qui demande une décision plutôt qu'un ramasse-miettes écrit à la volée, et le `catch`
+silencieux de `loadArtifacts`. S'y ajoute le point 8, la bascule de `/data/derived`, dont
+le garde-fou est désormais posé — elle attend ton feu vert, pas du code.
 **Plus aucune flèche des deux diagrammes n'est rouge.** Ce qui reste tient à un montage
 (`/data/derived` en lecture seule, donc pas d'inférence en conteneur), à l'interface (B1,
 B2), et à la purge de `/data/outputs`, que rien n'efface encore.

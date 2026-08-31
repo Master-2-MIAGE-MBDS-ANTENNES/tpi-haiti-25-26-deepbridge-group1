@@ -220,7 +220,23 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
     if (!id) return;
     let vivant = true;
     api.getAnalysis(id)
-      .then((a) => { if (vivant) setAnalyse(a); })
+      .then(async (a) => {
+        if (!vivant) return;
+        setAnalyse(a);
+        // `GET /analysis/{id}` ne porte PAS les artefacts : les lister coûterait une
+        // lecture de disque à chaque sondage, et le sondage tourne toutes les deux
+        // secondes. On les demande donc ici, une fois, par la route prévue pour cela.
+        //
+        // Sans cet appel, `SegmentationPanel` ne trouvait aucun `dicom_seg` et le bouton
+        // « Charger la segmentation » n'apparaissait jamais contre l'API .NET — tout le
+        // parcours de correction était inatteignable. Le serveur de fixtures remplissant
+        // ce champ, l'écart est resté invisible jusqu'ici.
+        if (a.artifacts?.length) return;
+        try {
+          const artifacts = await api.getAnalysisArtifacts(id);
+          if (vivant && artifacts.length > 0) setAnalyse({ ...a, artifacts });
+        } catch { /* lot absent : le panneau dira qu'il n'y a pas de masque */ }
+      })
       .catch(() => { /* analyse absente : le panneau le dira */ });
     return () => { vivant = false; };
   }, []);
@@ -229,9 +245,14 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
   // du catalogue : sans cela, la segmentation ne correspondrait à rien de ce qui
   // est affiché.
   useEffect(() => {
-    const uid = analyse?.source_series_uid;
-    if (!uid || series.length === 0) return;
-    const cible = series.find((s) => s.series_instance_uid === uid);
+    if (!analyse || series.length === 0) return;
+    // Deux façons de désigner la même série, et il en faut deux : le serveur de fixtures
+    // rend le `SeriesInstanceUID`, l'API .NET le chemin. Aucun des deux ne rend l'autre.
+    const cible =
+      (analyse.source_series_uid
+        && series.find((s) => s.series_instance_uid === analyse.source_series_uid))
+      || (analyse.dicom_path
+        && series.find((s) => s.path === analyse.dicom_path));
     if (cible) setSerieId(cible.id);
   }, [analyse, series]);
 

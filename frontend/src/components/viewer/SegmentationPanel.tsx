@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { imageLoader, metaData, getEnabledElementByViewportId } from "@cornerstonejs/core";
 import { segmentation, Enums as csToolsEnums } from "@cornerstonejs/tools";
-import { api, apiUrl, type SeriesIndex, type AnalysisResponse,
+import { api, apiUrl, getToken, type SeriesIndex, type AnalysisResponse,
          type MaskRevision } from "@/services/api";
 import { exportLabelmapAsSeg } from "@/lib/cornerstone/segRevision";
 
@@ -82,7 +82,19 @@ export function SegmentationPanel({
     if (!seg || !index) return;
     try {
       // 1. Le SEG lui-même : ~34 Mo bruts, ~0,1 Mo une fois gzippé par le serveur.
-      const buffer = await (await fetch(apiUrl(seg.url))).arrayBuffer();
+      //
+      // Le JETON est indispensable : cette requête ne passe pas par `fetchAPI`, et la
+      // route est authentifiée — le corpus n'est pas anonymisé. Sans lui, l'API rend 401,
+      // dcmjs reçoit l'enveloppe JSON d'erreur et annonce « Invalid DICOM file, expected
+      // header is missing », ce qui ne désigne pas la cause. Invisible tant que les
+      // artefacts venaient du serveur de fixtures, qui n'authentifie rien.
+      const jeton = getToken();
+      const reponse = await fetch(apiUrl(seg.url),
+        jeton ? { headers: { Authorization: `Bearer ${jeton}` } } : undefined);
+      if (!reponse.ok) {
+        throw new Error(`Le masque n'a pas pu être téléchargé (HTTP ${reponse.status}).`);
+      }
+      const buffer = await reponse.arrayBuffer();
 
       // 2. Quelles coupes référence-t-il ? Le SEG le dit par SOPInstanceUID ; c'est
       //    l'index de la série qui traduit ces UID en fichiers, faute de quoi rien

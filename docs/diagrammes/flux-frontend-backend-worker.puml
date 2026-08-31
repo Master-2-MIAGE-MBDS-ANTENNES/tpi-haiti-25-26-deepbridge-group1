@@ -61,6 +61,13 @@ API -> VOL : écrit dans /data/uploads
 API --> FE : 201
 deactivate API
 
+== Dossier du patient ==
+FE -> API : GET /analysis/patient/{patientId}
+activate API
+API -> DB : SELECT
+API --> FE : analyses du dossier, la plus récente en tête
+deactivate API
+
 == Demande d'analyse ==
 FE -> API : POST /analysis\n{patientId, dicomPath, modelVariant}
 activate API
@@ -147,6 +154,15 @@ end
 FE --> Doc : chiffres, aperçus, avertissements
 
 note across #F5F7FA
+  **Le groupe `/analysis` au complet** : `POST /` (lancer), `GET /{id}` (sonder),
+  `GET /patient/{patientId}` (le dossier), `GET /{id}/outputs` et
+  `GET /{id}/outputs/{fichier}` (les sorties), `POST /{id}/outputs/revision`
+  (déposer une correction). Toutes authentifiées par le groupe.
+
+  **Un écart demeure** : `GET /{id}` ne renvoie ni `artifacts` ni `source_series_uid`.
+  La visionneuse cherchant le masque dans `analyse.artifacts`, le parcours de correction
+  lui est inatteignable tant qu'elle n'appelle pas `GET /{id}/outputs` elle-même.
+
   L'adaptateur HTTP vers le worker et les routes `/outputs` existent, ainsi que
   `/dataset/series`, son index de coupes et le dépôt d'une révision de masque.
 
