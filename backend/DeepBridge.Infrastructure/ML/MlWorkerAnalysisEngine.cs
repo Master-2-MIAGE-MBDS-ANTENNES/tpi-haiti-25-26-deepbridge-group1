@@ -53,8 +53,11 @@ public class MlWorkerAnalysisEngine : IAnalysisEngine
             _logger.LogError(
                 "ML Worker a retourné {StatusCode} pour {AnalysisId}: {Body}",
                 (int)response.StatusCode, analysisId, body);
-            throw new InvalidOperationException(
-                $"ML Worker error {(int)response.StatusCode}: {body}");
+            // Le message part en base via `Fail(ex.Message)` et finit SOUS LES YEUX d'un
+            // médecin. Le worker met déjà une phrase lisible dans `detail` ; l'enrober de
+            // `ML Worker error 422: {"detail":"…"}` lui ferait lire du JSON.
+            throw new InvalidOperationException(WorkerDetail(body)
+                ?? $"Le worker d'analyse a répondu {(int)response.StatusCode}.");
         }
 
         var result = await response.Content.ReadFromJsonAsync<MlAnalysisResult>(JsonOptions, ct)
@@ -82,6 +85,27 @@ public class MlWorkerAnalysisEngine : IAnalysisEngine
             r.NascetPercent, r.EcstPercent, r.Severity);
 
     // ── DTOs internes — miroir du contrat Python (snake_case) ─────────────────
+
+    /// <summary>
+    /// La phrase du champ `detail` d'une erreur FastAPI, ou <c>null</c> si le corps n'a pas
+    /// cette forme — un worker qui tombe en panne peut renvoyer du HTML, et il ne faut pas
+    /// que cette lecture-là devienne à son tour une cause d'échec.
+    /// </summary>
+    internal static string? WorkerDetail(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty("detail", out var detail)
+                   && detail.ValueKind == JsonValueKind.String
+                ? detail.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private record MlAnalyzeRequest(string AnalysisId, string DicomPath, string ModelVariant,
                                     string PatientId);

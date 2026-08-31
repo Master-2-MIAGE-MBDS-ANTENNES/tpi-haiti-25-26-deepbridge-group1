@@ -130,6 +130,13 @@ services:
       context: ../ml
     expose:
       - "8000"
+    ports:
+      # Publié pour l'HÔTE, et pour lui seul : `ml/tools/fixture_server.py` relaie
+      # `/segment/status` et le dépôt d'une révision vers `127.0.0.1:8001`, adresse que
+      # `docs/frontend-viewer.md` cite déjà. Sans cette ligne, ces relais échouaient et le
+      # frontend ne pouvait pas être éprouvé contre le vrai worker. L'API, elle, passe par
+      # le réseau interne (`http://ml:8000`) et n'a pas besoin de ce port.
+      - "127.0.0.1:8001:8000"
     volumes:
       # Mêmes points de montage que l'API (cf. service api) — les droits d'écriture
       # encodent la propriété: l'API écrit les uploads, le worker écrit les masques.

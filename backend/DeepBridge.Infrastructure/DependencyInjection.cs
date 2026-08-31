@@ -64,6 +64,19 @@ public static class DependencyInjection
 
         services.AddScoped<IDatasetCatalog, ManifestDatasetCatalog>();
 
+        // Une révision se mesure sans inférence — quelques secondes — mais elle passe par
+        // le chargement de la série et le recadrage. Deux minutes, donc : bien plus qu'un
+        // simple statut, bien moins que les dix minutes d'une analyse complète.
+        services.AddHttpClient<MlWorkerMaskRevisionRelay>(client =>
+        {
+            var baseUrl = config["MlWorker:BaseUrl"]
+                ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromMinutes(2);
+        });
+        services.AddScoped<IMaskRevisionRelay>(
+            sp => sp.GetRequiredService<MlWorkerMaskRevisionRelay>());
+
         // Email — NoOp si Email:Host absent (dev sans Mailpit)
         if (!string.IsNullOrWhiteSpace(config["Email:Host"]))
             services.AddScoped<IEmailService, SmtpEmailService>();

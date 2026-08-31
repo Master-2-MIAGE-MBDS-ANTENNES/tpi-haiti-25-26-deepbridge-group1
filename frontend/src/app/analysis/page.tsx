@@ -74,6 +74,22 @@ function generalWarnings(warnings: string[] | undefined): string[] {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+/** Le motif réel d'un échec, tel que l'API le renvoie, plutôt qu'un message générique.
+ *
+ *  « Analyse échouée, veuillez réessayer » était faux dans le cas le plus fréquent : un
+ *  côté non mesurable ou un bornage cervical impossible redonnent le même résultat au
+ *  deuxième essai. Le motif vient de `Fail(ex.Message)` côté .NET et traverse déjà tout
+ *  le contrat ; il ne restait qu'à le lire. Le repli générique reste là pour le jour où
+ *  une analyse échoue sans que personne n'ait écrit pourquoi. */
+function failureMessage(failed: AnalysisResponse[]): string {
+  const motifs = Array.from(
+    new Set(failed.map((a) => a.error_message?.trim()).filter((m): m is string => !!m)),
+  );
+  if (motifs.length === 0) return "Analyse échouée, sans motif renvoyé par le serveur.";
+  if (motifs.length === 1) return `Analyse échouée : ${motifs[0]}`;
+  return `Analyses échouées :\n${motifs.map((m) => `\u2022 ${m}`).join("\n")}`;
+}
+
 function formatDate(iso: string | null) {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString("fr-FR", {
@@ -471,9 +487,9 @@ function AnalysisContent() {
         );
         if (allSettled) {
           stopAll();
-          const anyFailed = results.some((a) => a.status === "failed");
-          setPhase(anyFailed ? "error" : "done");
-          if (anyFailed) setError("Analyse échouée. Veuillez réessayer.");
+          const failed = results.filter((a) => a.status === "failed");
+          setPhase(failed.length > 0 ? "error" : "done");
+          if (failed.length > 0) setError(failureMessage(failed));
           else void loadArtifacts(results);
         }
       } catch (e) {

@@ -14,7 +14,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { imageLoader, metaData, getEnabledElementByViewportId } from "@cornerstonejs/core";
 import { segmentation, Enums as csToolsEnums } from "@cornerstonejs/tools";
-import { apiUrl, type SeriesIndex, type AnalysisResponse } from "@/services/api";
+import { api, apiUrl, type SeriesIndex, type AnalysisResponse,
+         type MaskRevision } from "@/services/api";
+import { exportLabelmapAsSeg } from "@/lib/cornerstone/segRevision";
 
 export const SEGMENTATION_ID = "deepbridge-carotides";
 
@@ -54,6 +56,13 @@ export function SegmentationPanel({
   onCharge: (charge: boolean) => void;
 }) {
   const [etat, setEtat] = useState<Etat>({ phase: "absent" });
+  // L'enregistrement d'une correction est une action à part : elle peut échouer sans que
+  // le masque affiché soit en cause, et son résultat — la mesure refaite — doit rester
+  // lisible à côté du masque qu'elle décrit.
+  const [revision, setRevision] = useState<
+    { phase: "repos" } | { phase: "envoi" }
+    | { phase: "faite"; resultat: MaskRevision } | { phase: "erreur"; message: string }
+  >({ phase: "repos" });
   const [visibles, setVisibles] = useState<Record<number, boolean>>({});
   const [opacite, setOpacite] = useState(50);
   // Segment que le pinceau et la gomme modifient. Sans segment actif, le pinceau
@@ -244,6 +253,20 @@ export function SegmentationPanel({
     }
   }
 
+  async function enregistrerCorrection() {
+    if (!analyse) return;
+    setRevision({ phase: "envoi" });
+    try {
+      const seg = await exportLabelmapAsSeg(SEGMENTATION_ID);
+      setRevision({ phase: "faite", resultat: await api.postMaskRevision(analyse.id, seg) });
+    } catch (e) {
+      // Le motif vient du worker quand il vient de lui : « aucun voxel dessiné de ce côté »
+      // se corrige en dessinant, pas en réessayant.
+      setRevision({ phase: "erreur",
+                    message: e instanceof Error ? e.message : "Enregistrement impossible." });
+    }
+  }
+
   return (
     <section className="p-4 border-b border-slate-800">
       <h2 className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-3">
@@ -339,6 +362,62 @@ export function SegmentationPanel({
               </div>
             );
           })}
+
+          {analyse && (
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              <button
+                onClick={enregistrerCorrection}
+                disabled={revision.phase === "envoi"}
+                className="w-full text-xs rounded px-2 py-1.5 bg-sky-600 hover:bg-sky-500
+                           disabled:bg-slate-700 disabled:text-slate-400 text-white transition-colors"
+              >
+                {revision.phase === "envoi"
+                  ? "Mesure de la correction…"
+                  : "Enregistrer la correction et remesurer"}
+              </button>
+              <p className="text-[11px] text-slate-500 leading-snug">
+                La correction s&apos;ajoute — le masque machine est conservé, et sert de
+                référence pour l&apos;écart.
+              </p>
+
+              {revision.phase === "erreur" && (
+                <p className="text-[11px] text-rose-400 leading-snug">{revision.message}</p>
+              )}
+
+              {revision.phase === "faite" && (
+                <div className="text-[11px] space-y-1">
+                  <p className="text-emerald-400">
+                    Révision {revision.resultat.revision} enregistrée
+                    {revision.resultat.author !== "inconnu" && ` par ${revision.resultat.author}`}.
+                  </p>
+                  {(["right", "left"] as const).map((cote) => {
+                    const apres = revision.resultat.measurements[cote];
+                    const avant = cote === "right"
+                      ? analyse.right_carotid?.nascet_percent
+                      : analyse.left_carotid?.nascet_percent;
+                    const nom = cote === "right" ? "Droite" : "Gauche";
+                    if (!apres?.measurable) {
+                      return (
+                        <p key={cote} className="text-amber-500 leading-snug">
+                          {nom} : non mesurable — {apres?.reason ?? "motif non renvoyé"}
+                        </p>
+                      );
+                    }
+                    const ecart = avant != null && apres.nascet_percent != null
+                      ? apres.nascet_percent - avant : null;
+                    return (
+                      <p key={cote} className="text-slate-300 font-mono">
+                        {nom} : NASCET {apres.nascet_percent} %
+                        {avant != null && ` (machine ${avant} %`}
+                        {ecart != null && `, écart ${ecart > 0 ? "+" : ""}${ecart} pt`}
+                        {avant != null && ")"}
+                      </p>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="pt-2">
             <label className="flex items-center justify-between text-[11px] text-slate-400 mb-1">

@@ -54,7 +54,7 @@ seule, donc le worker ne sait pas *inférer* en conteneur : il sert des masques 
 | Interaction du diagramme | État | Écart |
 |---|---|---|
 | OIDC Keycloak, jeton | ✅ | 401 sans jeton, 200 avec |
-| `POST /patients/{id}/dicom/upload` → écrit `/data/uploads` → 201 | ⚠️ | la route marche ; **B1** l'appel du frontend est cassé |
+| `POST /patients/{id}/dicom/upload` → écrit `/data/uploads` → 201 | ✅ | **B1 fait** — un dépôt rend un répertoire de série, analysable tel quel |
 | `POST /analysis` → `INSERT Pending` → `Enqueue` → 201 | ✅ | |
 | `Job` → `MarkRunning` | ✅ | |
 | `Job` résout `IAnalysisEngine` | ✅ | |
@@ -236,6 +236,9 @@ mesure de bouchon de passer pour une mesure** — la garde compte d'autant plus.
 > remontait pas. C'est faux : `ErrorMessage` était **déjà** dans `AnalysisDto` — le
 > compilateur l'a signalé par un doublon. La raison remonte jusqu'au client ; c'est le
 > **frontend** qui ne la lit pas. L'écart existe, il est côté interface (voir B1).
+>
+> *Refermé le 30 août avec B1* : le frontend déclare et affiche `error_message`, et l'API
+> ne l'enrobe plus de JSON avant de le lui rendre.
 
 ### A5 — Servir les sorties — **FAIT le 30 août**
 
@@ -342,7 +345,7 @@ s'arrête à l'écran de connexion Keycloak.
 
 ---
 
-### B2 — Corriger le masque dans le navigateur
+### B2 — Corriger le masque dans le navigateur — **FAIT le 30 août**
 
 Décidé le 30 août ([`decisions.md`](decisions.md) §12), en renversant `flux-analyse.md` §5.2 :
 son estimation — « des semaines de travail » — supposait un éditeur écrit de zéro. Vérifié
@@ -350,35 +353,172 @@ dans ce dépôt : `BrushTool`, `EraserTool` et `RegionSegmentPlusTool` sont **d�
 dans le viewer, la bibliothèque livre les ciseaux et `LabelmapEditWithContour`,
 `createLabelmapMemo` fournit l'annulation, et la **lecture** d'un DICOM SEG est déjà écrite.
 
-- [ ] **Exporter** le labelmap corrigé en DICOM SEG — `generateSegmentation`
-      d'`@cornerstonejs/adapters`, le symétrique exact de `createFromDICOMSegBuffer` déjà
-      utilisé dans `SegmentationPanel.tsx`.
-- [ ] **Une route POST** pour déposer une révision : `AnalysisOutputEndpoints.cs` n'a
-      aujourd'hui aucun `MapPost`. Une révision est un fichier **de plus**
-      (`carotid_seg.revN.dcm`), jamais un remplacement.
-- [ ] **Re-déclencher la mesure** sur le masque corrigé et afficher l'écart avec la mesure
-      machine. Une correction qui ne change aucun chiffre est un outil de dessin.
+- [x] **Exporter** le labelmap corrigé en DICOM SEG. `generateSegmentation` et
+      `generateLabelMaps2DFrom3D` sont bien exportés par la version installée des adapters
+      — vérifié dans `node_modules`, et non supposé d'après ce document.
+- [x] **Une route POST** pour déposer une révision. Elle n'écrit PAS elle-même :
+      `/data/outputs` est monté en lecture seule côté API, en écriture côté worker, et une
+      révision est un masque — la règle de propriété inscrite dans le compose désigne donc
+      le worker. L'API authentifie, tire l'auteur du JETON et **relaie** vers
+      `POST /segment/revision`. Une révision est un fichier de plus
+      (`carotid_seg.revN.dcm`), jamais un remplacement, et c'est le serveur qui numérote —
+      deux onglets ouverts sur la même analyse ne doivent pas se donner le même numéro.
+- [x] **Re-déclencher la mesure** et afficher l'écart. Le worker remesure dans la même
+      requête : il possède la chaîne, et le recadrage étant déterministe, les deux mesures
+      sont comparables par construction. Aucune inférence — dix secondes, pas trois minutes.
 
-*Fin :* un médecin retouche une lumière, la révision est enregistrée avec sa provenance, et
-le NASCET affiché change.
+*Constaté*, sur l'analyse `5563ffda` :
+
+```
+révision 1 : le SEG machine renvoyé tel quel
+  droite 33 %  ->  33 %   IDENTIQUE      (le rattachement par SOPInstanceUID est juste)
+  gauche 42 %  ->  42 %   IDENTIQUE
+
+révision 2 : lumière droite resserrée (61 430 -> 44 119 voxels)
+  droite 33 %  ->  29 %   écart -4 pt
+  gauche 42 %  ->  42 %   écart +0 pt     (côté non touché, donc inchangé)
+```
+
+Le premier essai est l'invariant qui compte : renvoyer le masque de la machine doit
+redonner **exactement** son chiffre. Un décalage de trame ou un recadrage divergent aurait
+rendu un NASCET plausible, donc invérifiable à l'œil.
+
+### Ce que l'essai au navigateur a donné — six défauts, tous corrigés
+
+Éprouvé le 30 août, connecté, masque chargé. Quatre défauts se sont succédé, chacun
+invisible au typecheck :
+
+- [x] `generateLabelMaps2DFrom3D` attend un labelmap de **volume** (`scalarData`,
+      `dimensions`) ; on lui passait un labelmap de **pile**. Signature déclarée `any`,
+      donc rien ne le signalait. Corrigé via `convertStackToVolumeLabelmap`.
+- [x] dcmjs exige `SegmentedPropertyCategoryCodeSequence`, `SegmentedPropertyTypeCodeSequence`,
+      `SegmentLabel` et `SegmentAlgorithmType`. Les codes SNOMED posés sont ceux de
+      `analysis_bundle/masks.py` — une révision décrite autrement que son original ne se
+      comparerait plus.
+- [x] `datasetToBuffer` prend le dataset **naturalisé** : le dénaturaliser d'abord
+      supprimait `_meta` et l'export mourait sur `TransferSyntaxUID`.
+- [x] Le SEG du navigateur ne déclare pas `SpatialLocationsPreserved`, que highdicom
+      exige. Passé outre côté worker — le masque est dessiné SUR les coupes sources, sans
+      rééchantillonnage, donc les positions sont préservées par construction.
+
+- [x] **Un segment perdu.** L'export ne rendait qu'un segment, portant le libellé du
+      SECOND. `collectSegmentSequence` fait `key = segment.SegmentNumber ?? index` : les
+      métadonnées doivent être posées sur l'objet PASSÉ à `generateLabelMaps2DFrom3D` et
+      indexées par numéro de segment, rang 0 laissé vide. Alignées sur 0, la carotide
+      droite prenait la clé 0 — numéro invalide — et disparaissait sans erreur.
+- [x] **Les mauvaises coupes source.** On passait les 1355 images de la série là où le
+      masque n'en couvre que 517 : l'adaptateur référençait les 517 PREMIÈRES coupes de
+      l'examen, et le masque était mesuré à un tout autre étage du cou — diamètres presque
+      doublés à voxels identiques, ce qui rendait le défaut invisible aux compteurs. Les
+      coupes viennent désormais du masque lui-même, par `referencedImageId`, et dans
+      l'ordre inverse qu'impose le rangement `dimensions[2] - 1 - z` de l'adaptateur.
+
+*Constaté au navigateur, révision 4* — l'aller-retour est **exact** :
+
+```
+révision : 2 segments, 1030 trames, 134 127 voxels   (les chiffres du SEG machine)
+  droite  D 3,05 / 3,48 / 7,71 mm -> NASCET 12 %   machine : 12 %   écart 0 pt
+  gauche  D 2,86 / 3,76 / 8,39 mm -> NASCET 24 %   machine : non recevable
+```
+
+Le garde-fou est conservé : `exportLabelmapAsSeg` refuse si le nombre de segments diffère
+de deux. Il passe aujourd'hui, et retiendra la prochaine régression du même genre — un
+NASCET faux présenté comme la correction d'un médecin est la pire défaillance possible de
+ce projet.
 
 ---
 
-### B1 — Réparer l'appel d'upload côté frontend
+### B1 — Réparer l'appel d'upload côté frontend — **FAIT le 30 août**
 
-Le diagramme montre un dépôt de série qui aboutit. La route backend fonctionne, mais l'appel
-du frontend ne peut pas réussir :
+> **Rectification.** Les deux versions précédentes de cette section décrivaient l'appel du
+> frontend comme cassé — champ `files` contre `file`, jeton absent. C'était **faux** : le
+> constat portait sur une copie de travail périmée, et la PR #42 avait déjà tout corrigé.
+> Établi cette fois **en exécutant** : un dépôt de deux coupes réelles rend
+> `{"dicom_path": "/data/uploads/dicom/{patient}/serie_…", "series_ref": …, "file_count": 2}`.
+> La leçon vaut d'être écrite, c'est la deuxième fois dans ce chantier qu'une lecture
+> remplace mal une exécution.
 
-- [ ] `DicomUploadModal` **n'utilise pas `api.uploadDicom`**, qui est pourtant correct
-      (champ `file`, en-tête `Authorization`) : il refait un `fetch` à la main, envoie le
-      champ **`files`** là où l'endpoint attend **`file`**, et **sans jeton**. Le corriger,
-      c'est passer par le client d'API plutôt que réparer le `fetch` en double.
-- [ ] L'upload produit un **fichier** (`{patientId}/{guid}_{nom}`) là où une analyse porte
-      sur un **répertoire** de série : le chemin rendu n'est pas utilisable tel quel par
-      `POST /analysis`. À ranger en `patient/étude/série`.
+- [x] `DicomUploadModal` passe par `api.uploadDicomBatch` : en-tête `Authorization`, champ
+      `files`, et `seriesRef` transmis pour que les lots successifs retombent dans le même
+      dossier.
+- [x] L'upload produit un **répertoire** de série, accepté tel quel par `POST /analysis`.
+- [x] **Afficher `error_message`.** Il remontait jusqu'à l'écran sans jamais être lu :
+      `page.tsx` affichait « Analyse échouée. Veuillez réessayer. » — un conseil FAUX dans
+      le cas le plus fréquent, un côté non mesurable ou un bornage impossible redonnant le
+      même résultat au deuxième essai. Le champ est déclaré dans `AnalysisResponse` et rendu
+      tel quel ; plusieurs analyses échouées listent leurs motifs distincts.
+- [x] **Déballer le motif du worker côté API.** `MlWorkerAnalysisEngine` enrobait l'erreur en
+      `ML Worker error 422: {"detail":"…"}`, et ce texte finit sous les yeux d'un médecin. Le
+      `detail` de FastAPI est extrait ; un corps qui n'a pas cette forme retombe sur une
+      phrase, jamais sur du JSON.
 
-*Fin :* un dépôt depuis l'interface produit un dossier par série, et le chemin rendu est
-accepté par `POST /analysis`.
+*Constaté après correction*, sur une série de deux coupes non mesurable :
+
+```
+statut        : failed
+error_message : Bornage cervical impossible : Aucun poumon détecté (air intra-corporel
+                max 85 mm² < 5000). Le repérage automatique ne s'applique pas à cette
+                série : fournir des bornes manuelles.
+```
+
+---
+
+## Pièges rencontrés — et le garde-fou qui manque
+
+Chacun de ces défauts a coûté du temps, et **aucun n'aurait été vu par un lint ou un
+compilateur**. Ils sont écrits ici comme des tâches, pas comme des anecdotes : tant que le
+garde-fou n'existe pas, le piège se retend tout seul.
+
+- [ ] **La liste blanche des sorties se corrige à la main.** `KindOf` compare des noms
+      EXACTS. `carotid_seg.rev1.dcm` a d'abord été écrit sur le disque tout en restant
+      **invisible** dans `GET /outputs`, la même liste servant à lister et à télécharger.
+      Chaque nouveau fichier du lot rejouera ça en silence.
+      *Garde-fou :* un test qui prend les noms que `analysis_bundle.build` produit
+      réellement et vérifie que `KindOf` les reconnaît tous. Il tomberait au premier
+      artefact ajouté sans mise à jour de la liste.
+
+- [ ] **Une route minimale qui reçoit un `IFormFile` rend 500.** ASP.NET y attache des
+      métadonnées anti-CSRF, et cette application n'appelle pas `app.UseAntiforgery()`. Vu
+      deux fois : à l'upload DICOM, puis au dépôt d'une révision. La troisième route
+      multipart le revivra.
+      *Garde-fou :* le dire à l'endroit où on l'oublie — un commentaire au-dessus de
+      `MapGroup("/analysis")` et de `MapGroup("/patients")`, ou une extension maison qui
+      pose `.DisableAntiforgery()` en même temps que le reste.
+
+- [ ] **Une dépendance d'exécution peut manquer dans l'image sans que rien ne le dise
+      avant l'appel.** `highdicom` manquait : l'analyse a rendu ses diamètres et n'a déposé
+      que deux masques sur dix fichiers. Le repli était correct — c'est justement pourquoi
+      personne n'aurait remarqué le trou sans lire l'avertissement.
+      *Garde-fou :* un test qui importe, dans l'image, tout ce dont le lot a besoin. Il
+      coûte une seconde et transforme un échec silencieux en échec de construction.
+
+- [ ] **Les outils de l'hôte cassent sans que `ruff` ni `pytest` ne bronchent.** Déjà
+      documenté en A1 : ruff triait `imaging` avant `common`, qui pose la racine
+      `sys.path`, et les cinq outils ne démarraient plus alors que le lint était vert. Le
+      déplacement d'`analysis_bundle` en A3 présentait le même risque.
+      *Garde-fou :* un test qui lance `--help` sur les cinq outils. C'est la seule
+      vérification qui exerce leur chaîne d'import réelle.
+
+- [ ] **La limite de corps de Kestrel est à ~28,6 Mio, le DICOM SEG à 28,2 Mo.** La marge
+      est plus mince que la variabilité des séries. Le dépôt d'une révision relève sa
+      limite à 128 Mio ; rien ne protège les autres routes.
+      *Garde-fou :* fixer la limite explicitement là où un fichier transite, plutôt que
+      d'hériter d'un défaut qui rend un 413 ressemblant à une erreur CORS.
+
+- [ ] **Le cache de masques se purge sur empreinte divergente.** Le pas d'échantillonnage
+      est unifié depuis le point 0, mais `verify()` garde le pouvoir d'effacer 3,3 Go que
+      le conteneur ne sait pas recalculer. Le montage en lecture seule est ce qui l'en
+      empêche aujourd'hui — donc la bascule du point 8 doit s'accompagner de ce garde-fou,
+      pas le suivre.
+      *Garde-fou :* refuser la purge et se contenter d'avertir quand le cache dépasse une
+      taille donnée, ou déplacer plutôt qu'effacer.
+
+> **Un piège de méthode, celui qui a le plus coûté.** Trois fois dans ce chantier, une
+> lecture de code a remplacé une exécution, et trois fois elle a menti : le pic mémoire
+> attribué à nnU-Net alors qu'il était dans la transformée de distance, l'appel d'upload
+> déclaré cassé sur une copie de travail périmée, la série « la plus grosse » choisie par
+> un échappement shell fautif. Aucune de ces erreurs n'a survécu à une exécution. Quand un
+> constat porte sur le comportement, il se vérifie en lançant.
 
 ---
 
@@ -432,18 +572,23 @@ d'intégration est à **19/19**.
 5. ~~**A7 — servir les routes attendues par le frontend**~~ — fait le 30 août (PR #46).
    `/patients/` sans paramètres, `/dataset/series`, `/segment/status`. Contrôle
    d'intégration **19/19**.
-6. **B2 — corriger dans le navigateur.** Dépend de A6 (où déposer la révision) et d'une route
-   POST ; le reste est déjà installé. `/segment/status` répond désormais, donc l'écran sait
+6. ~~**B2 — corriger dans le navigateur**~~ — fait le 30 août, éprouvé à l'écran : le
+   médecin retouche, la révision part, le worker remesure, et l'écart s'affiche. Six
+   défauts de l'export ont été trouvés en cliquant, aucun n'était visible au typecheck. `/segment/status` répond désormais, donc l'écran sait
    dire pourquoi MedSAM2 est indisponible au lieu de proposer un bouton mort.
-7. **B1** — l'upload depuis l'interface. Y ajouter l'affichage d'`error_message`, qui remonte
-   déjà de l'API.
+7. ~~**B1 — l'upload depuis l'interface**~~ — fait le 30 août. Le dépôt lui-même l'était
+   depuis la PR #42 ; restaient l'affichage d'`error_message`, qui remontait de l'API sans
+   être lu, et le déballage du motif du worker côté .NET.
 8. **Basculer `/data/derived` en écriture** — le pas d'échantillonnage étant unifié, la
    raison de le garder en lecture seule a disparu. Tant que ce n'est pas fait, le worker ne
    sait pas inférer en conteneur : il sert des masques pré-calculés par l'outillage hôte.
    La bascule redonne à `verify()` le pouvoir de purger, d'où une décision explicite.
 9. Mettre le diagramme à jour, une fois les points 2 à 4 acquis.
+10. **Poser les garde-fous** de la section « Pièges rencontrés » ci-dessus. Aucun n'est
+    urgent pris isolément ; ensemble ils décrivent les endroits où ce dépôt échoue en
+    silence.
 
-**B1 ne dépend de rien** : à prendre en parallèle si quelqu'un travaille sur le frontend.
+**Plus aucun chantier d'interface ouvert.**
 **Plus aucune flèche des deux diagrammes n'est rouge.** Ce qui reste tient à un montage
 (`/data/derived` en lecture seule, donc pas d'inférence en conteneur), à l'interface (B1,
 B2), et à la purge de `/data/outputs`, que rien n'efface encore.

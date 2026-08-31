@@ -30,6 +30,12 @@ public static partial class AnalysisOutputEndpoints
         "diameter_profile.json" => "profile",
         "report.md" or "report.html" => "report",
         _ when PreviewName().IsMatch(fileName) => "preview",
+        // Une révision corrigée par le médecin, et sa provenance. Sans ces deux lignes,
+        // le fichier existerait sur le disque mais serait INVISIBLE dans la liste, la
+        // même règle blanche servant à lister et à télécharger. Une correction qu'on ne
+        // peut pas relire ne vaut rien.
+        _ when RevisionName().IsMatch(fileName) => "revision",
+        _ when RevisionProvenanceName().IsMatch(fileName) => "revision_provenance",
         _ => null,
     };
 
@@ -37,6 +43,12 @@ public static partial class AnalysisOutputEndpoints
     // pas un artefact destiné au client. Il est déjà restitué par GET /analysis/{id}.
     [GeneratedRegex(@"^preview_[a-z]+\.png$")]
     private static partial Regex PreviewName();
+
+    [GeneratedRegex(@"^carotid_seg\.rev[1-9][0-9]*\.dcm$")]
+    private static partial Regex RevisionName();
+
+    [GeneratedRegex(@"^carotid_seg\.rev[1-9][0-9]*\.json$")]
+    private static partial Regex RevisionProvenanceName();
 
     private static readonly Dictionary<string, string> ContentTypes = new()
     {
@@ -120,6 +132,56 @@ public static partial class AnalysisOutputEndpoints
         })
         .WithName("GetAnalysisOutputFile")
         .WithTags("Analyses");
+
+        // Le seul POST de ce fichier, et il n'écrit rien lui-même : `/data/outputs` est
+        // monté en LECTURE SEULE ici. Une révision est un masque, et les masques sont
+        // écrits par le worker — c'est la règle de propriété inscrite dans le compose.
+        // Le worker possède aussi la chaîne de mesure : remesurer là-bas garantit que la
+        // révision et l'analyse partagent le même recadrage, donc qu'elles se comparent.
+        group.MapPost("/{id:guid}/outputs/revision", async (
+            Guid id,
+            IFormFile seg,
+            IAnalysisQueryRepository analyses,
+            IMaskRevisionRelay relay,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var analysis = await analyses.GetByIdAsync(id, ct);
+            if (analysis is null)
+                return Results.NotFound(ApiResponse<object>.NotFound("Analyse non trouvée"));
+
+            if (seg.Length == 0)
+                return Results.BadRequest(ApiResponse<object>.ValidationError(
+                    [new ApiError("seg", "Aucun masque fourni")]));
+
+            if (!Path.GetExtension(seg.FileName).Equals(".dcm", StringComparison.OrdinalIgnoreCase))
+                return Results.UnprocessableEntity(ApiResponse<object>.ValidationError(
+                    [new ApiError("seg", "Une révision est un DICOM SEG (.dcm)")]));
+
+            // L'auteur vient du JETON, jamais du corps : une provenance que l'appelant
+            // peut écrire lui-même ne prouve rien, et c'est une trace de correction sur
+            // des données de santé.
+            var author = http.User.FindFirst("preferred_username")?.Value
+                         ?? http.User.Identity?.Name
+                         ?? "inconnu";
+
+            await using var contenu = seg.OpenReadStream();
+            var revision = await relay.SubmitAsync(id, analysis.PatientId, analysis.DicomPath,
+                                                   author, contenu, seg.FileName, ct);
+            return Results.Ok(ApiResponse<MaskRevisionDto>.Ok(
+                revision, $"Révision {revision.Revision} enregistrée"));
+        })
+        // Le DICOM SEG d'une série cervicale pèse ~27 Mo, et l'enveloppe multipart s'y
+        // ajoute : la limite par défaut de Kestrel (~28,6 Mio) se franchit sans prévenir,
+        // et le 413 qui en résulte ressemble à une erreur CORS côté navigateur.
+        .WithMetadata(new RequestSizeLimitAttribute(128 * 1024 * 1024))
+        .WithName("PostAnalysisMaskRevision")
+        .WithTags("Analyses")
+        // Comme la route d'upload : une route minimale qui reçoit un `IFormFile` exige
+        // sinon `app.UseAntiforgery()`, absent de cette application. La protection CSRF
+        // n'aurait rien à protéger ici — l'authentification passe par un jeton porteur,
+        // pas par un cookie, donc aucun navigateur n'envoie d'identifiant tout seul.
+        .DisableAntiforgery();
     }
 
     /// <summary>
