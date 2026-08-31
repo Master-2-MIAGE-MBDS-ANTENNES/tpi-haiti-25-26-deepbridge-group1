@@ -40,3 +40,19 @@ matplotlib==3.10.7
 # comportement voulu — un lot incomplet ne fait pas échouer une mesure — mais la
 # dépendance manquait bel et bien.
 highdicom==0.28.1
+
+# MedSAM2 — segmentation interactive d'UNE coupe, guidée par des points (docs/medsam2-
+# correction.md). Il ne mesure aucun diamètre et ne remplace pas TotalSegmentator.
+#
+# Le paquet vient du dépôt des auteurs, et non de PyPI : `pip install sam2` livre le SAM2
+# de Meta, dont les configurations ne couvrent pas les variantes MedSAM2. Le checkpoint
+# déposé par `ml-weights` est un state_dict SAM2 NU — 471 tenseurs, 38,96 M paramètres,
+# `patch_embed` à 96 canaux, 12 blocs de tronc, soit SAM2.1 hiera_tiny. Sans le code ET la
+# configuration correspondante, il ne se charge pas.
+#
+# ÉPINGLÉ SUR UN COMMIT, faute de version publiée : le dépôt n'a aucun tag, et suivre
+# `main` ferait changer le modèle sous nos pieds d'une construction à l'autre.
+# 332f30d — 11 juillet 2025.
+#
+# CC-BY-SA-4.0 : l'attribution est obligatoire — `wanglab/MedSAM2`, arXiv:2504.03600.
+MedSAM2 @ https://github.com/bowang-lab/MedSAM2/archive/332f30d420f1d1b08e2a79b3ae6a602458808383.zip

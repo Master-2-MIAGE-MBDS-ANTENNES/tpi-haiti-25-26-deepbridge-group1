@@ -7,12 +7,13 @@ réintroduit une copie locale, elles échouent — mais ce que ce fichier vérif
 désormais, ce sont les FRONTIÈRES des seuils, aux valeurs où la gradation bascule.
 """
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 import main as worker
 from domain import decision, stenosis
-from imaging import carotid_measure as cm
+from imaging import carotid_measure as cm, slice_prompt
 
 
 class TestResolveModel:
@@ -39,6 +40,14 @@ class TestResolveModel:
 
 
 class TestMedSam2:
+    """Disponibilité et invite.
+
+    Ces tests ne dépendent PAS de la présence réelle du paquet `sam2` : ils forcent la
+    réponse de `predictor_ready`. Sans cela ils diraient une chose sur le poste de
+    développement et une autre dans le conteneur, ce qui est la définition d'un test
+    inutile.
+    """
+
     def test_unavailable_without_weights_and_reason_names_them(self, monkeypatch):
         """« Indisponible » sans motif enverrait chercher. L'écran affiche cette phrase
         telle quelle, c'est elle qui doit désigner le fichier manquant."""
@@ -48,21 +57,34 @@ class TestMedSam2:
         assert "/chemin/qui/nexiste/pas.pt" in reason
 
     def test_weights_alone_do_not_make_it_available(self, tmp_path, monkeypatch):
-        """Déposer les poids ne suffit PAS à annoncer « prêt ».
+        """Les poids seuls ne suffisent PAS : il faut aussi le code d'inférence.
 
-        Sans ce contrôle, un fichier posé sous /data/models faisait passer l'étape 2 du
-        viewer au vert pendant que chaque clic retombait sur un 501 : une capacité
-        annoncée que le système n'a pas. Le motif doit nommer le prédicteur, sans quoi
-        on part chercher du côté des poids, qui eux sont bien là.
+        Sans ce second contrôle, un fichier posé sous /data/models faisait passer l'étape 2
+        du viewer au vert pendant que chaque clic retombait sur un 501. Le motif doit
+        nommer ce qui manque VRAIMENT — le paquet — sans quoi on part chercher du côté des
+        poids, qui eux sont bien là.
         """
         poids = tmp_path / "medsam2.pt"
         poids.write_bytes(b"ce ne sont pas de vrais poids")
         monkeypatch.setattr(worker, "MEDSAM2_WEIGHTS", str(poids))
+        monkeypatch.setattr(worker.medsam2(), "predictor_ready",
+                            lambda: (False, "paquet `sam2` absent de l'environnement"))
 
         pret, reason = worker.medsam2_pret()
 
         assert not pret
-        assert "prédicteur" in reason.lower()
+        assert "sam2" in reason
+
+    def test_available_when_weights_and_predictor_are_both_there(self, tmp_path, monkeypatch):
+        """Les deux réunis : disponible. C'est le seul cas où l'étape 2 passe au vert."""
+        poids = tmp_path / "medsam2.pt"
+        poids.write_bytes(b"ce ne sont pas de vrais poids")
+        monkeypatch.setattr(worker, "MEDSAM2_WEIGHTS", str(poids))
+        monkeypatch.setattr(worker.medsam2(), "predictor_ready", lambda: (True, "branché"))
+
+        pret, _ = worker.medsam2_pret()
+
+        assert pret
 
     def test_prompt_route_refuses_with_the_same_reason(self, tmp_path, monkeypatch):
         """La route dit la MÊME chose que l'état affiché — 501, et le motif du contrôle.
@@ -74,16 +96,73 @@ class TestMedSam2:
         poids = tmp_path / "medsam2.pt"
         poids.write_bytes(b"ce ne sont pas de vrais poids")
         monkeypatch.setattr(worker, "MEDSAM2_WEIGHTS", str(poids))
+        monkeypatch.setattr(worker.medsam2(), "predictor_ready",
+                            lambda: (False, "paquet `sam2` absent de l'environnement"))
 
         client = TestClient(worker.app)
         reponse = client.post("/segment/prompt", json={
             "series_path": "/data/dataset/peu-importe",
             "sop_instance_uid": "1.2.3.4",
-            "points": [{"x": 256, "y": 256, "label": 1}],
+            "points": [{"x": 256, "y": 256, "positive": True}],
         })
 
         assert reponse.status_code == 501
-        assert "prédicteur" in reponse.json()["detail"].lower()
+        assert "sam2" in reponse.json()["detail"]
+
+    def test_missing_slice_is_404_not_500(self, tmp_path, monkeypatch):
+        """Coupe introuvable, modèle absent, invite vide : trois causes, trois codes.
+
+        Les confondre empêcherait le frontend de dire au médecin laquelle le concerne.
+        """
+        poids = tmp_path / "medsam2.pt"
+        poids.write_bytes(b"ce ne sont pas de vrais poids")
+        monkeypatch.setattr(worker, "MEDSAM2_WEIGHTS", str(poids))
+        monkeypatch.setattr(worker.medsam2(), "predictor_ready", lambda: (True, "branché"))
+
+        client = TestClient(worker.app)
+        reponse = client.post("/segment/prompt", json={
+            "series_path": str(tmp_path / "serie-qui-nexiste-pas"),
+            "sop_instance_uid": "1.2.3.4",
+            "points": [{"x": 256, "y": 256, "positive": True}],
+        })
+
+        assert reponse.status_code == 404
+
+
+class TestEncodageRLE:
+    """Le contrat : longueurs alternées, EN COMMENÇANT PAR LE FOND.
+
+    Un décodeur qui suppose l'inverse rend le masque en négatif — sans lever d'erreur, et
+    de façon à peine visible sur une structure de 3 mm. L'aller-retour se teste donc ici,
+    et le décodeur du navigateur suit la même convention.
+    """
+
+    @pytest.mark.parametrize("masque", [
+        np.zeros((4, 4), bool),
+        np.ones((4, 4), bool),
+        np.array([[1, 1, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], bool),
+        np.array([[0, 1, 1, 0], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 0, 0]], bool),
+        np.random.default_rng(0).random((32, 32)) > 0.7,
+    ], ids=["vide", "plein", "commence-plein", "commence-vide", "aléatoire"])
+    def test_round_trip(self, masque):
+        rle = slice_prompt.encode_rle(masque)
+        assert sum(rle) == masque.size, "les longueurs doivent couvrir toute l'image"
+        assert np.array_equal(slice_prompt.decode_rle(rle, *masque.shape), masque)
+
+    def test_starts_with_background_even_when_mask_starts_full(self):
+        """Masque plein dès le premier pixel : la première longueur vaut 0, pas 16."""
+        rle = slice_prompt.encode_rle(np.ones((4, 4), bool))
+        assert rle[0] == 0
+
+    def test_window_matches_the_viewer_preset(self):
+        """Le fenêtrage du worker est celui de l'écran — ww 800, wc 300.
+
+        Un fenêtrage différent ferait segmenter une AUTRE image que celle sur laquelle le
+        médecin a cliqué.
+        """
+        assert (slice_prompt.WINDOW_WIDTH, slice_prompt.WINDOW_CENTER) == (800.0, 300.0)
+        hu = np.array([[-1000.0, 300.0, 700.0]], dtype=np.float32)
+        assert slice_prompt.to_8bit(hu).tolist() == [[0, 127, 255]]
 
 
 class TestFormules:

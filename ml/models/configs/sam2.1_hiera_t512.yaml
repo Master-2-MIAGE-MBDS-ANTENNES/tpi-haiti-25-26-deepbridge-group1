@@ -1,0 +1,138 @@
+# @package _global_
+#
+# ↑ CETTE LIGNE DOIT RESTER LA PREMIÈRE. Hydra ne lit la directive `@package` que
+# dans l'en-tête du fichier : précédée de commentaires, elle est ignorée en silence,
+# la configuration se retrouve imbriquée sous `configs.` et `instantiate` rend le
+# dictionnaire au lieu du modèle. L'erreur qui suit — « Missing key load_state_dict »
+# — ne désigne pas la cause.
+# Configuration d'architecture SAM2.1 hiera_tiny en résolution 512, celle qu'attend le
+# checkpoint MedSAM2 déposé par le service `ml-weights`.
+#
+# ─────────────────────────────────────────────────────────────────────────────────────
+# POURQUOI CE FICHIER EST DANS LE DÉPÔT
+#
+# La roue MedSAM2 installée par `ml/requirements.txt` livre le code Python mais AUCUNE
+# configuration : `importlib.metadata.files('MedSAM2')` ne déclare pas un seul `.yaml`, et
+# le répertoire `sam2/configs/` du paquet installé est vide. C'est une omission de leur
+# `setup.py`, qui n'empaquette pas les données.
+#
+# Sans configuration, `build_sam2` ne peut rien construire : le checkpoint est un
+# state_dict NU — 471 tenseurs, aucune structure. Le fichier est donc embarqué ici, et le
+# Dockerfile le dépose dans le paquet installé, à l'endroit où Hydra le cherche.
+#
+# Il est repris À L'IDENTIQUE de bowang-lab/MedSAM2, commit 332f30d, chemin
+# `sam2/configs/sam2.1_hiera_t512.yaml` — le même commit que celui épinglé dans
+# `ml/requirements.txt`. Les modifier séparément désaccorderait le code et l'architecture.
+#
+# Source : bowang-lab/MedSAM2 (arXiv:2504.03600) — CC-BY-SA-4.0.
+# ─────────────────────────────────────────────────────────────────────────────────────
+
+
+# Model
+model:
+  _target_: sam2.modeling.sam2_base.SAM2Base
+  image_encoder:
+    _target_: sam2.modeling.backbones.image_encoder.ImageEncoder
+    scalp: 1
+    trunk:
+      _target_: sam2.modeling.backbones.hieradet.Hiera
+      embed_dim: 96
+      num_heads: 1
+      stages: [1, 2, 7, 2]
+      global_att_blocks: [5, 7, 9]
+      window_pos_embed_bkg_spatial_size: [7, 7]
+    neck:
+      _target_: sam2.modeling.backbones.image_encoder.FpnNeck
+      position_encoding:
+        _target_: sam2.modeling.position_encoding.PositionEmbeddingSine
+        num_pos_feats: 256
+        normalize: true
+        scale: null
+        temperature: 10000
+      d_model: 256
+      backbone_channel_list: [768, 384, 192, 96]
+      fpn_top_down_levels: [2, 3]
+      fpn_interp_model: nearest
+
+  memory_attention:
+    _target_: sam2.modeling.memory_attention.MemoryAttention
+    d_model: 256
+    pos_enc_at_input: true
+    layer:
+      _target_: sam2.modeling.memory_attention.MemoryAttentionLayer
+      activation: relu
+      dim_feedforward: 2048
+      dropout: 0.1
+      pos_enc_at_attn: false
+      self_attention:
+        _target_: sam2.modeling.sam.transformer.RoPEAttention
+        rope_theta: 10000.0
+        feat_sizes: [32, 32]
+        embedding_dim: 256
+        num_heads: 1
+        downsample_rate: 1
+        dropout: 0.1
+      d_model: 256
+      pos_enc_at_cross_attn_keys: true
+      pos_enc_at_cross_attn_queries: false
+      cross_attention:
+        _target_: sam2.modeling.sam.transformer.RoPEAttention
+        rope_theta: 10000.0
+        feat_sizes: [32, 32]
+        rope_k_repeat: True
+        embedding_dim: 256
+        num_heads: 1
+        downsample_rate: 1
+        dropout: 0.1
+        kv_in_dim: 64
+    num_layers: 4
+
+  memory_encoder:
+      _target_: sam2.modeling.memory_encoder.MemoryEncoder
+      out_dim: 64
+      position_encoding:
+        _target_: sam2.modeling.position_encoding.PositionEmbeddingSine
+        num_pos_feats: 64
+        normalize: true
+        scale: null
+        temperature: 10000
+      mask_downsampler:
+        _target_: sam2.modeling.memory_encoder.MaskDownSampler
+        kernel_size: 3
+        stride: 2
+        padding: 1
+      fuser:
+        _target_: sam2.modeling.memory_encoder.Fuser
+        layer:
+          _target_: sam2.modeling.memory_encoder.CXBlock
+          dim: 256
+          kernel_size: 7
+          padding: 3
+          layer_scale_init_value: 1e-6
+          use_dwconv: True
+        num_layers: 2
+
+  num_maskmem: 7
+  image_size: 512
+  sigmoid_scale_for_mem_enc: 20.0
+  sigmoid_bias_for_mem_enc: -10.0
+  use_mask_input_as_output_without_sam: true
+  directly_add_no_mem_embed: true
+  no_obj_embed_spatial: true
+  use_high_res_features_in_sam: true
+  multimask_output_in_sam: true
+  iou_prediction_use_sigmoid: True
+  use_obj_ptrs_in_encoder: true
+  add_tpos_enc_to_obj_ptrs: true
+  proj_tpos_enc_in_obj_ptrs: true
+  use_signed_tpos_enc_to_obj_ptrs: true
+  only_obj_ptrs_in_the_past_for_eval: true
+  pred_obj_scores: true
+  pred_obj_scores_mlp: true
+  fixed_no_obj_ptr: true
+  multimask_output_for_tracking: true
+  use_multimask_token_for_obj_ptr: true
+  multimask_min_pt_num: 0
+  multimask_max_pt_num: 1
+  use_mlp_for_obj_ptr_proj: true
+  compile_image_encoder: False
