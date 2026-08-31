@@ -48,7 +48,7 @@ end box
 
 database "/data\n(volumes Docker)" as FS #EDEDED
 
-API -> Route : POST /analyze\n{analysis_id, dicom_path, model_variant}
+API -> Route : POST /analyze\n{analysis_id, dicom_path, model_variant,\npatient_id, patient_display_name}
 activate Route
 
 Route -> UC : AnalysisCommand(...)
@@ -67,10 +67,15 @@ alt série absente ou illisible
   Route --> API : 422 + motif
 else série présente
 
-  loop pour chaque côté : right, left
-
-    UC -> Adapter : measure(dicom_path, side, model)
-    activate Adapter
+  UC -> Adapter : measure_sides(dicom_path, model, outputs)
+  activate Adapter
+  note over Adapter #EDF7ED
+    **Une seule passe pour les deux côtés.**
+    La granularité par côté rechargeait la série
+    et refaisait le recadrage : 7,65 Go contre
+    4,96 pour un seul côté, assez pour faire tuer
+    le conteneur.
+  end note
 
     Adapter -> Vol : load_series(dicom_path)
     activate Vol
@@ -123,29 +128,46 @@ else série présente
       il ne sait plus faire tourner un modèle.
     end note
 
-    Adapter -> Mes : diameter_profile + pick_diameters
-    activate Mes
-    note over Mes #FFF7E0
-      Sphère inscrite, distance 3D,
-      espacement réel en argument.
-      Plancher = 2 voxels dans le plan.
-    end note
-    alt minimum au plancher (trou de masque)
-      Mes --> Adapter : côté NON recevable
-      Adapter --> UC : ValueError
-    else mesure recevable
-      Mes --> Adapter : d_stenosis, d_distal, d_bulb (mm)
+    loop pour chaque côté : right, left
+      Adapter -> Mes : diameter_profile + pick_diameters
+      activate Mes
+      note over Mes #FFF7E0
+        Sphère inscrite, distance 3D, espacement réel
+        en argument. Plancher = 2 voxels dans le plan.
+        La transformée est calculée sur la BOÎTE
+        ENGLOBANTE du masque : 1,3 Go de float64 sinon,
+        pour une carotide qui occupe moins d'un
+        centième du volume.
+      end note
+      alt minimum au plancher (trou de masque)
+        Mes --> Adapter : côté NON recevable
+        Adapter --> UC : ValueError
+      else mesure recevable
+        Mes --> Adapter : d_stenosis, d_distal, d_bulb (mm)
+      end
+      deactivate Mes
     end
-    deactivate Mes
 
-    Adapter --> UC : trois diamètres
+    opt patient_id fourni
+      Adapter -> FS : analysis_bundle.build(...)\n/data/outputs/{patient}/analyses/{analyse}/
+      note over Adapter #FFF7E0
+        Masques, DICOM SEG, aperçus, profil, rapport
+        et payload. Écrit dans la MÊME passe, pendant
+        que la segmentation est en main. Un lot qui
+        échoue n'emporte pas la mesure : les diamètres
+        sont le livrable, l'échec est ANNONCÉ.
+      end note
+    end
+
+    Adapter --> UC : SidesMeasurement\n{sides, warnings, bundle}
     deactivate Adapter
 
-    UC -> Dom : assess(d_stenosis, d_distal, d_bulb)
-    activate Dom
-    Dom --> UC : StenosisAssessment\nNASCET, ECST, gradation
-    deactivate Dom
-  end
+    loop pour chaque côté
+      UC -> Dom : assess(d_stenosis, d_distal, d_bulb)
+      activate Dom
+      Dom --> UC : StenosisAssessment\nNASCET, ECST, gradation
+      deactivate Dom
+    end
 
   alt un côté non mesurable
     UC --> Route : **MeasurementRefused**
@@ -166,9 +188,13 @@ end
 deactivate Route
 
 note across #F5F7FA
-  Le port `DiameterMeasurer` a une granularité **par côté** : la boucle refait
-  `load_series` et `find_neck` une seconde fois. Le cache absorbe la segmentation,
-  qui est la partie coûteuse, mais pas la relecture DICOM. À replier si le temps
-  d'analyse devient un sujet.
+  **Le repliement a eu lieu.** Le port rend désormais les deux côtés en une passe :
+  une lecture, un recadrage, une segmentation. Pic mémoire ramené de 7,64 à 1,02 Gio,
+  après que le vrai coupable eut été trouvé — non pas nnU-Net, mais la transformée de
+  distance calculée sur le volume entier.
+
+  `outputs` est optionnel : sans `patient_id`, il n'y a pas de hiérarchie où déposer un
+  lot. Les sondes du contrôle d'intégration mesurent donc sans rien écrire, plutôt que
+  d'être refusées ou de semer des dossiers orphelins.
 end note
 @enduml

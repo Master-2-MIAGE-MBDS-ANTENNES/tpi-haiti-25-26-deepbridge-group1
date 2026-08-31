@@ -40,17 +40,20 @@ Le détail de chaque étape est dans [`pipeline-analyse.md`](pipeline-analyse.md
 
 ![Flux entre frontend, backend et worker](diagrammes/flux-frontend-backend-worker.png)
 
-Le schéma distingue **ce qui tourne aujourd'hui** (bloc rouge) de **ce qui est visé**
-(blocs verts). Deux écarts, tous deux vérifiables dans le code :
+Le parcours complet est en place : authentification Keycloak, dépôt DICOM, création d'une
+analyse, mise en file dans un `ConcurrentQueue` en processus, appel réel du worker,
+écriture du lot de sorties, puis restitution.
 
-| Écart | Constat |
+Les deux écarts que ce schéma signalait autrefois sont fermés :
+
+| Écart d'alors | Aujourd'hui |
 |---|---|
-| Le worker n'est jamais appelé | `DependencyInjection.cs` enregistre `MockAnalysisEngine`. Aucun client HTTP vers `http://ml:8000/analyze` n'existe. Le service `ml` est derrière le profil Compose « ml » et n'expose aucun port hôte. |
-| Les routes de sortie n'existent pas | `AnalysisEndpoints.cs` déclare `POST /analysis`, `GET /analysis/{id}` et `GET /analysis/patient/{patientId}`. Ni `/outputs`, ni `/outputs/{fichier}`. |
+| Le worker n'était jamais appelé — `MockAnalysisEngine` était enregistré | `IAnalysisEngine` est résolu DEPUIS le client typé `MlWorkerAnalysisEngine`. Le reconstruire depuis le conteneur perdait son `BaseAddress`, et chaque analyse échouait sur « An invalid request URI was provided ». |
+| Les routes de sortie n'existaient pas | `GET /analysis/{id}/outputs` et `/outputs/{fichier}` servent le lot, sous liste blanche et authentification. |
 
-Ce qui existe et fonctionne : l'authentification Keycloak, le dépôt DICOM, la création
-d'une analyse, sa mise en file dans un `ConcurrentQueue` en processus, le passage en
-`Running` puis `Completed`, et le sondage par le frontend.
+**Ce qui reste** tient à un montage : `/data/derived`, le cache de masques, est en lecture
+seule pour le worker. Il sert donc des masques pré-calculés par l'outillage de l'hôte et ne
+sait pas encore inférer en conteneur.
 
 ### Ce que les volumes encodent
 
@@ -70,6 +73,37 @@ conteneurs.
 
 Le frontend, lui, **n'est pas dans le `docker-compose`** : il tourne sur l'hôte en serveur
 de développement.
+
+---
+
+## 3. Corriger un masque au navigateur
+
+![Correction d'un masque et remesure](diagrammes/revision-masque-navigateur.png)
+
+Le seul parcours où le médecin *écrit*. Il n'apparaissait dans aucun des deux schémas
+précédents, alors qu'il traverse toutes les couches — la visionneuse, cornerstone, l'API,
+le worker et les volumes.
+
+Trois décisions s'y lisent, et chacune répond à une contrainte, pas à une préférence :
+
+**Le worker écrit, l'API relaie.** `/data/outputs` est monté en lecture seule côté API. Une
+révision *est* un masque, et la règle des volumes désigne donc le worker. Il possède par
+ailleurs la chaîne de mesure : remesurer là-bas garantit que la révision et l'analyse
+d'origine partagent le même recadrage, donc qu'elles se comparent.
+
+**Le rattachement se fait par `SOPInstanceUID`, jamais par indice de trame.** Le médecin ne
+corrige presque jamais toutes les coupes : un DICOM SEG de quarante trames pour une série
+qui en compte six cents est le cas normal. Compter les trames décalerait le masque sans
+lever d'erreur — et un masque décalé rend un NASCET plausible, donc invérifiable à l'œil.
+
+**Une révision s'ajoute, elle ne remplace pas.** Écraser le masque machine ferait
+disparaître la seule référence permettant de dire ce que la correction a changé. Le serveur
+numérote, et la provenance — auteur tiré du jeton, horodatage, mesures — vit dans un JSON à
+côté du fichier.
+
+L'export refuse d'ailleurs de produire un fichier dont le nombre de segments n'est pas
+deux. Le garde-fou passe aujourd'hui ; il a été posé le jour où l'export perdait une
+carotide en silence, et rendait des diamètres presque doublés sur les deux côtés.
 
 ---
 

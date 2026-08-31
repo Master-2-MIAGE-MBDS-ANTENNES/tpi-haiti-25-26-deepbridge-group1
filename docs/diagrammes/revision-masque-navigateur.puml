@@ -1,0 +1,185 @@
+@startuml revision-masque-navigateur
+' Le médecin corrige un masque et la mesure est refaite dessus.
+' Source de vérité : frontend/src/components/viewer/SegmentationPanel.tsx,
+' frontend/src/lib/cornerstone/{init.ts,segRevision.ts},
+' backend/DeepBridge.Api/Endpoints/{DatasetEndpoints,AnalysisOutputEndpoints}.cs,
+' backend/DeepBridge.Infrastructure/{Dataset,ML}/, ml/app/main.py, ml/imaging/seg_revision.py.
+' Rendu : plantuml -tpng docs/diagrammes/revision-masque-navigateur.puml
+
+skinparam backgroundColor #FEFEFE
+skinparam shadowing false
+skinparam BoxPadding 10
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 12
+skinparam sequence {
+  ArrowColor #33475B
+  LifeLineBorderColor #99A7B8
+  ParticipantBorderColor #33475B
+  ParticipantBackgroundColor #EEF3F8
+  GroupBackgroundColor #F5F7FA
+  GroupBorderColor #99A7B8
+}
+
+actor "Médecin" as Doc
+
+box "Navigateur" #FDF6EC
+  participant "SegmentationPanel\nDicomViewer" as FE
+  participant "cornerstone\n+ adapters" as CS
+end box
+
+box "Docker" #EEF3F8
+  participant "api  (.NET)" as API
+  participant "ml  (worker)" as ML
+end box
+
+collections "Volumes Docker" as VOL #EDEDED
+
+note over VOL #F5F7FA
+  **Les droits d'écriture encodent la propriété.**
+  /data/outputs : **ml écrit**, api LIT SEULEMENT.
+  Une révision EST un masque : c'est donc le worker
+  qui l'écrit, et l'API qui relaie.
+end note
+
+== Afficher la série ==
+
+Doc -> FE : ouvre le viewer sur une analyse
+FE -> API : GET /dataset/series
+activate API
+API -> VOL : manifeste du corpus **et** dépôts
+API --> FE : [{id, label, path, files_url, n_slices}]
+deactivate API
+note right of API #FFF7E0
+  Deux racines : `scan~…` pour le corpus,
+  `uploads~…` pour une série déposée, visible
+  dès le premier lot. L'identifiant ne contient
+  **aucune barre oblique** — un `%2F` serait
+  décodé par le routage et la route ne
+  correspondrait plus.
+end note
+
+FE -> API : GET /dataset/series/{id}/files
+activate API
+API -> VOL : lit les EN-TÊTES DICOM (fo-dicom)
+API --> FE : {series_instance_uid, sorted_by, slices[]}
+deactivate API
+note right of API #FFF7E0
+  Tri sur `ImagePositionPatient`, jamais sur le
+  nom : `.1`, `.10`, `.100` se suivent
+  lexicographiquement. Chaque coupe porte son
+  `SOPInstanceUID` — c'est par lui que le SEG se
+  rattache, et rien dans l'arborescence ne
+  permet de le deviner.
+end note
+
+loop pour chaque coupe affichée
+  CS -> API : GET /dataset/files/{racine}/{série}/{coupe}.dcm\nBearer <token>
+  activate API
+  API --> CS : DICOM, octet pour octet
+  deactivate API
+end
+note over CS #FFF7E0
+  Le jeton est posé par le crochet `beforeSend` du
+  chargeur : cornerstone charge les coupes par son
+  propre XHR, **pas** par le client d'API. Le corpus
+  n'étant pas anonymisé, la route reste authentifiée.
+end note
+
+== Charger le masque machine ==
+
+Doc -> FE : « Charger la segmentation »
+FE -> API : GET /analysis/{id}/outputs/carotid_seg.dcm
+activate API
+API -> VOL : lit le lot (ro)
+API --> FE : DICOM SEG
+deactivate API
+FE -> CS : createFromDICOMSegBuffer(coupes, seg)
+CS --> FE : labelmap, deux segments
+
+== Corriger ==
+
+Doc -> FE : pinceau, gomme, croissance de région
+note over Doc, CS #F5F7FA
+  La correction vit d'abord dans le navigateur.
+  Rien n'est envoyé tant que le médecin ne le
+  demande pas.
+end note
+
+== Déposer la révision et remesurer ==
+
+Doc -> FE : « Enregistrer la correction et remesurer »
+FE -> CS : convertStackToVolumeLabelmap\ngenerateLabelMaps2DFrom3D + generateSegmentation
+activate CS
+alt le masque ne porte pas DEUX segments
+  CS --> FE : **export refusé**
+  FE --> Doc : motif, aucun chiffre rendu
+  note right of FE #FDEDED
+    Un NASCET faux présenté comme la correction
+    d'un médecin est la pire défaillance possible
+    de ce projet. Un bouton qui refuse vaut mieux.
+  end note
+else deux segments, 1 droite et 2 gauche
+  CS --> FE : DICOM SEG
+end
+deactivate CS
+
+FE -> API : POST /analysis/{id}/outputs/revision\nmultipart, Bearer <token>
+activate API
+API -> API : auteur tiré du JETON, jamais du corps
+note right of API #FFF7E0
+  Une provenance que l'appelant peut écrire
+  lui-même ne prouve rien.
+end note
+API -> ML : POST /segment/revision\n{analysis_id, patient_id, dicom_path, author} + SEG
+activate ML
+
+ML -> ML : load_series, find_neck, crop_indices
+note over ML #F5F7FA
+  **Le même recadrage** que l'analyse d'origine —
+  il est déterministe. Sans cela les deux mesures
+  ne seraient pas comparables.
+end note
+
+ML -> ML : masks_from_seg — rattachement par SOPInstanceUID
+note over ML #FFF7E0
+  Jamais par indice de trame : le médecin ne
+  corrige presque jamais toutes les coupes, et un
+  SEG de 40 trames pour une série de 617 est le
+  cas NORMAL. Un masque décalé rendrait un NASCET
+  plausible, donc invérifiable à l'œil.
+end note
+
+alt un côté sans voxel dessiné
+  ML -> ML : côté déclaré non mesurable, avec son motif
+  note over ML #FDEDED
+    On ne recopie PAS la mesure machine :
+    cela ferait passer une correction pour
+    une confirmation.
+  end note
+else masque exploitable
+  ML -> ML : diameter_profile + pick_diameters + assess
+end
+
+ML -> VOL : écrit carotid_seg.rev**N**.dcm + rev**N**.json
+note over VOL #FFF7E0
+  Une révision s'AJOUTE, elle ne remplace pas :
+  le masque machine reste la référence de l'écart.
+  Le SERVEUR numérote — deux onglets ouverts ne
+  doivent pas se donner le même numéro. La
+  provenance (auteur, horodatage, mesures) vit
+  dans le JSON à côté.
+end note
+
+ML --> API : 200 {revision, file, author, measurements}
+deactivate ML
+API --> FE : 200 enveloppe
+deactivate API
+
+FE --> Doc : NASCET corrigé et **écart** avec la mesure machine
+
+note across #F5F7FA
+  Aucune inférence sur ce chemin : le médecin a déjà tranché ce qui est de la lumière.
+  Dix secondes, pas trois minutes. Vérifié : renvoyer le masque de la machine redonne
+  **exactement** son chiffre (12 % = 12 %, écart 0 pt) ; une lumière resserrée le déplace.
+end note
+@enduml

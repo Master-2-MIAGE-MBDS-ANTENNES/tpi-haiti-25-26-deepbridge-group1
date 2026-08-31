@@ -382,16 +382,16 @@ accepté par `POST /analysis`.
 
 ---
 
-## Le diagramme lui-même est à corriger
+## Le diagramme lui-même est à corriger — **FAIT le 31 août**
 
 Faire respecter un diagramme suppose qu'il dise encore la vérité. **`flux-frontend-backend-worker.puml`
 est périmé sur deux points**, tous deux en sa faveur :
 
-- [ ] Le bloc `alt` oppose « **AUJOURD'HUI** — MockAnalysisEngine » à « **CIBLE** —
+- [x] Le bloc `alt` oppose « **AUJOURD'HUI** — MockAnalysisEngine » à « **CIBLE** —
       adaptateur HTTP ». La branche cible est atteinte depuis le 30 août : `MlWorkerAnalysisEngine`
       est enregistré et l'appel `http://ml:8000/analyze` a lieu. Le `alt` n'a plus de raison
       d'être — garder la seule branche réelle.
-- [ ] La note finale dit « **Ce qui manque** : l'adaptateur HTTP vers le worker, et les deux
+- [x] La note finale dit « **Ce qui manque** : l'adaptateur HTTP vers le worker, et les deux
       routes `/outputs` ». Ni l'un ni les autres ne manquent plus (A5). Ce qui manque
       aujourd'hui est l'**écriture** des sorties par le worker (A3).
 
