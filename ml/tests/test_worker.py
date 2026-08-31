@@ -8,6 +8,7 @@ désormais, ce sont les FRONTIÈRES des seuils, aux valeurs où la gradation bas
 """
 
 import pytest
+from fastapi.testclient import TestClient
 
 import main as worker
 from domain import decision, stenosis
@@ -45,6 +46,44 @@ class TestMedSam2:
         pret, reason = worker.medsam2_pret()
         assert not pret
         assert "/chemin/qui/nexiste/pas.pt" in reason
+
+    def test_weights_alone_do_not_make_it_available(self, tmp_path, monkeypatch):
+        """Déposer les poids ne suffit PAS à annoncer « prêt ».
+
+        Sans ce contrôle, un fichier posé sous /data/models faisait passer l'étape 2 du
+        viewer au vert pendant que chaque clic retombait sur un 501 : une capacité
+        annoncée que le système n'a pas. Le motif doit nommer le prédicteur, sans quoi
+        on part chercher du côté des poids, qui eux sont bien là.
+        """
+        poids = tmp_path / "medsam2.pt"
+        poids.write_bytes(b"ce ne sont pas de vrais poids")
+        monkeypatch.setattr(worker, "MEDSAM2_WEIGHTS", str(poids))
+
+        pret, reason = worker.medsam2_pret()
+
+        assert not pret
+        assert "prédicteur" in reason.lower()
+
+    def test_prompt_route_refuses_with_the_same_reason(self, tmp_path, monkeypatch):
+        """La route dit la MÊME chose que l'état affiché — 501, et le motif du contrôle.
+
+        Deux messages divergents enverraient le médecin chercher deux causes pour un
+        seul défaut. 501 et non 500 : ce n'est pas une panne, c'est une fonction non
+        installée.
+        """
+        poids = tmp_path / "medsam2.pt"
+        poids.write_bytes(b"ce ne sont pas de vrais poids")
+        monkeypatch.setattr(worker, "MEDSAM2_WEIGHTS", str(poids))
+
+        client = TestClient(worker.app)
+        reponse = client.post("/segment/prompt", json={
+            "series_path": "/data/dataset/peu-importe",
+            "sop_instance_uid": "1.2.3.4",
+            "points": [{"x": 256, "y": 256, "label": 1}],
+        })
+
+        assert reponse.status_code == 501
+        assert "prédicteur" in reponse.json()["detail"].lower()
 
 
 class TestFormules:
