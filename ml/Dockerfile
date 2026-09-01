@@ -5,8 +5,20 @@ WORKDIR /app
 # Les poids de TotalSegmentator vivent sur le VOLUME, pas dans l'image (docs/decisions.md
 # §11) : le code et les poids n'ont pas le même cycle de vie, et un build qui télécharge
 # cesse d'être reproductible. Le service `ml-weights` du compose les y dépose.
+# `PIP_DEFAULT_TIMEOUT` et `PIP_RETRIES` ne sont pas du confort. Le défaut de pip est de
+# 15 s, et il ne tient pas ici : les roues de cette image se comptent en centaines de
+# mégaoctets, la liaison observée le 1er septembre plafonne à ~1,3 Mo/s, et un creux de
+# quinze secondes au milieu d'un transfert de 400 Mo fait tomber toute la construction sur
+# un ReadTimeoutError. Mesuré : mort à 629 s sur files.pythonhosted.org, sans que rien ne
+# soit en cause côté paquets.
+#
+# Dix tentatives avec le recul progressif de pip, plutôt qu'une seule : ce qu'on rattrape
+# ainsi, c'est la coupure passagère, pas le paquet absent — celui-là échoue dix fois et la
+# construction s'arrête, ce qui est le comportement voulu.
 ENV TOTALSEG_HOME_DIR=/data/models/totalsegmentator \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10
 
 # torch AVANT le reste, et depuis l'index CPU : la roue par défaut embarque CUDA, soit
 # plusieurs gigaoctets qui ne serviront jamais sur cette cible. `--index-url` et non
@@ -26,7 +38,30 @@ COPY requirements.txt .
 # échouerait ou produirait une extension inutilisable. `ALLOW_ERRORS` couvre le cas où
 # une autre extension facultative refuserait de se construire : l'inférence par points
 # n'en dépend pas.
-RUN SAM2_BUILD_CUDA=0 SAM2_BUILD_ALLOW_ERRORS=1 pip install --no-cache-dir -r requirements.txt
+#
+# MedSAM2 est installé À PART, et SANS ISOLATION DE BUILD. La raison est mesurée, deux
+# fois, le 1er septembre : son `pyproject.toml` déclare `torch>=2.5.1` en dépendance de
+# CONSTRUCTION, et l'isolation de pip lui monte un environnement neuf où elle résout ce
+# torch depuis PyPI — donc la variante CUDA. L'index CPU de la ligne ci-dessus ne s'y
+# applique pas : il vaut pour l'environnement d'exécution, pas pour celui du build.
+#
+# Ce que pip télécharge alors, pour exécuter un `setup.py` puis tout jeter :
+# torch 427 Mo, cudnn 445 Mo, cusparselt 221 Mo, nccl 206 Mo, cublas 543 Mo, et le reste
+# — plus de 2 Go, ~25 min sur une liaison ordinaire. Les deux tentatives sont mortes en
+# route sur un `ReadTimeoutError` de files.pythonhosted.org, à 1 414 s et à 1 230 s.
+# Sept gros transferts enchaînés : l'échec n'est pas un accident, c'est l'issue probable.
+#
+# `--no-build-isolation` fait construire MedSAM2 dans l'environnement courant, où torch
+# 2.13.0+cpu et setuptools 79 sont DÉJÀ là, posés par les deux étapes précédentes. Les
+# deux gigaoctets disparaissent, et avec eux la fenêtre de coupure.
+#
+# L'épingle reste dans requirements.txt et n'est pas recopiée ici : deux endroits, et le
+# commit installé cesserait un jour de correspondre à celui qui est documenté.
+RUN grep -v '^MedSAM2 @' requirements.txt > /tmp/requirements-hors-medsam2.txt && \
+    SAM2_BUILD_CUDA=0 SAM2_BUILD_ALLOW_ERRORS=1 \
+        pip install --no-cache-dir -r /tmp/requirements-hors-medsam2.txt && \
+    SAM2_BUILD_CUDA=0 SAM2_BUILD_ALLOW_ERRORS=1 \
+        pip install --no-cache-dir --no-build-isolation "$(grep '^MedSAM2 @' requirements.txt)"
 
 # `domain/` et `measurement/` accompagnent `app/` : le worker importe
 # `from domain import stenosis`, `from models import ...`, `from measurement import ...`, `from usecases import ...`.
