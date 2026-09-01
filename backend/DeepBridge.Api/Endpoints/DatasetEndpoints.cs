@@ -74,14 +74,40 @@ public static class DatasetEndpoints
 
         app.MapPost("/segment/prompt", async (
             SegmentPromptRequestDto req,
+            IAnalysisQueryRepository analyses,
             ISegmentationPrompter prompter,
             CancellationToken ct) =>
         {
+            // Le chemin de la série est DÉDUIT de l'analyse, jamais reçu du navigateur.
+            // Sans cela, un utilisateur authentifié pourrait désigner n'importe quelle
+            // série montée sous /data.
+            var analysis = await analyses.GetByIdAsync(req.AnalysisId, ct);
+            if (analysis is null)
+            {
+                return Results.NotFound(ApiResponse<object>.NotFound(
+                    $"Analyse {req.AnalysisId} introuvable."));
+            }
+
+            var worker = new SegmentPromptWorkerRequestDto
+            {
+                SeriesPath = analysis.DicomPath,
+                SopInstanceUid = req.SopInstanceUid,
+                SegmentIndex = req.SegmentIndex,
+                Points = req.Points,
+                Box = req.Box,
+            };
+
             try
             {
-                var mask = await prompter.PromptAsync(req, ct);
+                var mask = await prompter.PromptAsync(worker, ct);
                 return Results.Ok(ApiResponse<SegmentPromptResponseDto>.Ok(
                     mask, $"Masque RLE — {mask.Rows}×{mask.Columns}, segment {mask.SegmentIndex}"));
+            }
+            catch (SegmentationBusyException ex)
+            {
+                // 409 : une analyse tourne, la mémoire est prise. Le service marche —
+                // annoncer 503 ferait croire à une fonction absente.
+                return Results.Problem(ex.Message, statusCode: 409);
             }
             catch (InvalidOperationException ex)
             {
@@ -91,6 +117,55 @@ public static class DatasetEndpoints
         })
         .RequireAuthorization()
         .WithName("PostSegmentPrompt")
+        .WithTags("Dataset");
+
+        app.MapPost("/segment/propagate", async (
+            SegmentPropagateRequestDto req,
+            IAnalysisQueryRepository analyses,
+            ISegmentationPrompter prompter,
+            CancellationToken ct) =>
+        {
+            // Même règle que /segment/prompt : le chemin vient de l'analyse, pas du
+            // navigateur. C'est le second appelant, et c'est pour lui que la décision a
+            // été prise avant qu'il n'existe.
+            var analysis = await analyses.GetByIdAsync(req.AnalysisId, ct);
+            if (analysis is null)
+            {
+                return Results.NotFound(ApiResponse<object>.NotFound(
+                    $"Analyse {req.AnalysisId} introuvable."));
+            }
+
+            var worker = new SegmentPropagateWorkerRequestDto
+            {
+                SeriesPath = analysis.DicomPath,
+                SopInstanceUid = req.SopInstanceUid,
+                SegmentIndex = req.SegmentIndex,
+                Points = req.Points,
+                Box = req.Box,
+                Direction = req.Direction,
+                SliceCount = req.SliceCount,
+            };
+
+            try
+            {
+                var masks = await prompter.PropagateAsync(worker, ct);
+                return Results.Ok(ApiResponse<SegmentPropagateResponseDto>.Ok(
+                    masks, $"{masks.Slices.Count} coupes segmentées, segment {masks.SegmentIndex}"));
+            }
+            catch (SegmentationBusyException ex)
+            {
+                // 409 : la mémoire du worker est prise. Le service marche — annoncer 503
+                // ferait croire à une fonction absente.
+                return Results.Problem(ex.Message, statusCode: 409);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // 501 ou worker injoignable : le motif vient du worker, déjà lisible.
+                return Results.Problem(ex.Message, statusCode: 503);
+            }
+        })
+        .RequireAuthorization()
+        .WithName("PostSegmentPropagate")
         .WithTags("Dataset");
     }
 }

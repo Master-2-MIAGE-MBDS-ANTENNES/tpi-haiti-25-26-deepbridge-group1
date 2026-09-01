@@ -155,7 +155,20 @@ export function SegmentationPanel({
         segmentationId: SEGMENTATION_ID,
         representation: {
           type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          data: { imageIds: images.map((i) => i.imageId) },
+          // `referencedImageIds` n'est PAS décoratif : c'est lui qui dit à cornerstone
+          // quelle coupe source correspond à quelle image de labelmap. Sans ce champ,
+          // `getReferencedImageIdForImageIndex` retombe sur `layer.referencedImageIds ??
+          // imageIds` et clé sa table par les imageIds DU LABELMAP. Toute recherche
+          // partant d'une coupe source rendait alors `undefined`.
+          //
+          // Le clic simple y échappait — il passe par le viewport — mais la propagation
+          // en z n'a que cette table : elle rendait « 17 coupes segmentées mais non
+          // écrites », mesuré au navigateur le 1er septembre. Le worker travaillait, le
+          // navigateur jetait tout.
+          //
+          // L'ordre est celui de `referencedImageIds` : l'adaptateur construit
+          // `labelMapImages[i]` depuis `referencedImageIds[i]`, dans la même boucle.
+          data: { imageIds: images.map((i) => i.imageId), referencedImageIds },
         },
         config: {
           label: "Carotides",

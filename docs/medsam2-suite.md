@@ -12,7 +12,7 @@
 | | Chantier | Ce qui manque |
 |---|---|---|
 | **A** | **Points d'exclusion** | Le contrat porte déjà `positive: false` ; aucun geste de l'interface ne l'émet. C'est ce qui manque pour rattraper un masque qui déborde sur la jugulaire voisine. |
-| **B** | **Propagation en z** | Un clic ne concerne qu'une coupe. Le décrochage annoncé fait 17 coupes à droite, 14 à gauche : autant de clics. |
+| **B** | ~~**Propagation en z**~~ — **fait**, voir [`medsam2-propagation-z.md`](medsam2-propagation-z.md) | Un clic ne concerne qu'une coupe. Le décrochage annoncé fait 17 coupes à droite, 14 à gauche : autant de clics. |
 
 Aucun des deux n'est difficile en soi. Ce qui suit explique pourquoi les ouvrir tout de
 suite serait prématuré.
@@ -133,6 +133,13 @@ propagation.
 Trois postures possibles, à choisir et à écrire : refuser avec un motif, mettre en file, ou
 accepter la lenteur. Refuser reste le plus honnête tant que le mur mémoire tient.
 
+> **✅ Tranché le 1er septembre 2026 — refuser avec un motif.** Le worker n'accepte qu'un
+> travail lourd à la fois, et son refus NOMME le détenteur : *« une propagation MedSAM2
+> détient sa mémoire »*. 409 et non 503 — le service marche, c'est l'état du moment qui s'y
+> oppose. L'analyse, elle, attend son tour au lieu d'échouer : elle est le livrable
+> clinique, une correction ne l'est pas. Voir
+> [`medsam2-propagation-z.md`](medsam2-propagation-z.md) §2.
+
 ---
 
 ## 3. Fusionner les PR ouvertes avant d'empiler
@@ -166,20 +173,36 @@ Deux pistes à explorer avant de concevoir quoi que ce soit :
 propagation maison sans avoir regardé celle que la bibliothèque fournit serait du travail
 perdu.
 
+> **✅ Vérifié le 1er septembre 2026 — il le remplace.** `build_sam2_video_predictor_npz`
+> est ce que le worker utilise ; il n'y a pas de boucle d'invites. Mesuré sur l'interruption
+> gauche de `790b617c` : **un seul geste contre quatorze**, plus grand saut d'aire 14 px
+> contre 17, décroissance monotone sans exception. La crainte des « trente secondes
+> d'attente » se confirme et se borne : 17 coupes en 14,4 s, 33 — le plafond — en 28,7 s.
+> Le cache d'encodage par coupe n'a PAS été exploré : le prédicteur vidéo rend la question
+> sans objet pour la propagation, elle resterait ouverte pour des clics répétés sur une
+> même coupe. Voir [`medsam2-propagation-z.md`](medsam2-propagation-z.md) §4.
+
 ---
 
 ## L'ordre retenu
 
 1. ~~**Mesurer** à la bifurcation (§1)~~ — **fait**, le critère est rempli.
-2. **Trancher** `series_path` et l'invite pendant analyse (§2).
+2. **Trancher** `series_path` et l'invite pendant analyse (§2) — l'invite pendant analyse
+   est ~~tranchée~~ ; `series_path` **reste ouvert**, et la propagation a ajouté le second
+   appelant que le §2 annonçait.
 3. **Fusionner** les PR ouvertes (§3).
-4. **Regarder le prédicteur vidéo** avant de concevoir la propagation (§4).
-5. Alors seulement : chantier A, puis chantier B.
+4. ~~**Regarder le prédicteur vidéo** avant de concevoir la propagation (§4)~~ — **fait**,
+   et il remplace la propagation maison.
+5. ~~Chantier B~~ — **fait**, voir
+   [`medsam2-propagation-z.md`](medsam2-propagation-z.md). Reste le **chantier A**, les
+   points d'exclusion.
 
 ---
 
 ## Voir aussi
 
+- [`medsam2-propagation-z.md`](medsam2-propagation-z.md) — le chantier B, tel qu'il a été
+  fait et mesuré
 - [`medsam2-correction.md`](medsam2-correction.md) — l'activation, les trois chantiers, les
   six décisions
 - [`annotation-3d.md`](annotation-3d.md) §8 — SAM corrige, Slicer produit les étiquettes

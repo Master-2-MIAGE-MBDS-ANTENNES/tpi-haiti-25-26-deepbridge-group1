@@ -73,6 +73,21 @@ export interface SegmentPromptResult {
   model_version: string;
 }
 
+/** Les masques rendus par une propagation en z.
+ *
+ *  Chaque coupe est désignée par son UID, jamais par un rang : le rang obligerait le
+ *  navigateur à refaire l'arithmétique de la fenêtre côté worker, et une divergence d'un
+ *  cran décalerait tous les masques sans lever d'erreur.
+ *
+ *  Les coupes que le modèle n'a pas atteintes sont ABSENTES de la liste, et non rendues
+ *  vides : un masque vide effacerait ce que le médecin a déjà corrigé. */
+export interface SegmentPropagateResult {
+  segment_index: number;
+  slices: { sop_instance_uid: string; rows: number; columns: number; rle: number[] }[];
+  model: string;
+  model_version: string;
+}
+
 /** Index des coupes d'une série.
  *
  *  Le navigateur ne peut déduire NI l'ordre d'empilement (les fichiers sont nommés
@@ -235,7 +250,11 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
   const json: ApiResponse<T> = await res.json();
 
   if (!res.ok || !json.success) {
-    throw new Error(json.message || `Erreur API ${res.status}`);
+    // `Results.Problem` rend un ProblemDetails — le motif y est sous `detail`, pas
+    // `message`. Sans ce second champ, le refus du worker (« une analyse est en cours »,
+    // « poids absents ») serait remplacé par un « Erreur API 409 » qui n'apprend rien.
+    const problem = (json as unknown as { detail?: string }).detail;
+    throw new Error(json.message || problem || `Erreur API ${res.status}`);
   }
 
   return json.data as T;
@@ -380,12 +399,41 @@ export const api = {
    *  Le worker répond 501 tant que le modèle n'est pas installé, et l'API relaie en 503 ;
    *  le motif vient du worker et se lit tel quel — c'est lui qui nomme ce qui manque. */
   segmentPrompt(req: {
-    series_path: string;
+    /** L'ANALYSE, pas le chemin : le serveur en déduit la série. Le navigateur n'a pas à
+     *  désigner un répertoire sous /data, et ne le peut plus. */
+    analysis_id: string;
     sop_instance_uid: string;
     segment_index: number;
     points: { x: number; y: number; positive: boolean }[];
   }): Promise<SegmentPromptResult> {
     return fetchAPI<SegmentPromptResult>("/segment/prompt", {
+      method: "POST",
+      body: JSON.stringify(req),
+    });
+  },
+
+  /** Étend une invite MedSAM2 aux coupes voisines — la propagation en z.
+   *
+   *  Le décrochage du masque à la bifurcation fait dix-sept coupes : autant de clics
+   *  sans cet appel. Le worker s'appuie sur le prédicteur VIDÉO de SAM2, qui garde une
+   *  mémoire d'une coupe à l'autre — c'est ce qui rend les contours plus réguliers
+   *  qu'une répétition d'invites indépendantes.
+   *
+   *  Compter en dizaines de secondes : ~1 s par coupe machine au repos, jusqu'à 4 sous
+   *  charge. Une 409 signifie que la mémoire du worker est prise par une analyse — ce
+   *  n'est pas une panne, et le message dit quoi attendre. */
+  segmentPropagate(req: {
+    analysis_id: string;
+    /** La coupe du clic. Elle reçoit un masque, elle aussi. */
+    sop_instance_uid: string;
+    segment_index: number;
+    points: { x: number; y: number; positive: boolean }[];
+    /** Dans l'ordre des coupes du viewer : `forward` vers la fin de la série. */
+    direction: "forward" | "backward";
+    /** Coupes APRÈS celle du clic. Le worker plafonne à 32. */
+    slice_count: number;
+  }): Promise<SegmentPropagateResult> {
+    return fetchAPI<SegmentPropagateResult>("/segment/propagate", {
       method: "POST",
       body: JSON.stringify(req),
     });

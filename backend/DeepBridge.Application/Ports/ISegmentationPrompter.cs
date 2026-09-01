@@ -10,5 +10,10 @@ namespace DeepBridge.Application.Ports;
 /// </summary>
 public interface ISegmentationPrompter
 {
-    Task<SegmentPromptResponseDto> PromptAsync(SegmentPromptRequestDto request, CancellationToken ct = default);
+    Task<SegmentPromptResponseDto> PromptAsync(SegmentPromptWorkerRequestDto request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Propage une invite sur les coupes voisines. Un geste, dix-sept coupes.
+    /// </summary>
+    Task<SegmentPropagateResponseDto> PropagateAsync(SegmentPropagateWorkerRequestDto request, CancellationToken ct = default);
 }

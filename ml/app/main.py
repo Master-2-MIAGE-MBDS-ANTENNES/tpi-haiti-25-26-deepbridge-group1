@@ -12,10 +12,12 @@ Contrat attendu par le backend .NET (voir DeepBridge.Application.Ports.IAnalysis
     POST /segment/prompt  -> masque 2D d'une coupe, guidé par des points ou une boîte
 """
 
+import contextlib
 import json
 import logging
 import os
 import pathlib
+import threading
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -50,6 +52,48 @@ MEDSAM2_WEIGHTS = os.environ.get("MEDSAM2_WEIGHTS", "/data/models/medsam2.pt")
 # Consigné dans la réponse : un masque corrigé doit pouvoir être rattaché au modèle qui
 # l'a produit, des mois plus tard.
 MEDSAM2_VERSION = "MedSAM2 @332f30d — SAM2.1 hiera_tiny 512"
+
+# Un seul travail lourd à la fois dans CE worker, et il DIT lequel.
+#
+# L'arbitrage est décidé ici et pas dans l'API, parce que c'est ce processus qui détient
+# la mémoire. L'API connaît l'état des analyses en base, mais entre sa vérification et
+# l'appel, une analyse peut démarrer : seul le worker peut répondre sans course.
+#
+# Les mesures qui motivent ce garde-fou : une analyse complète a été relevée jusqu'à
+# 7,65 Go, une propagation atteint 2,04 Go à son plafond, et le conteneur en a 8. La
+# somme ne passe pas — et ce qui serait tué, c'est l'analyse, c'est-à-dire le
+# livrable clinique, pour un geste de confort.
+#
+# Le nom du détenteur est porté avec le verrou parce que le refus l'affiche. Un message
+# qui dirait toujours « une analyse est en cours » mentirait dès qu'une propagation tient
+# la mémoire, et enverrait chercher la mauvaise cause.
+_HEAVY_WORK = threading.Lock()
+_HEAVY_WORK_HOLDER = "un travail"
+
+
+@contextlib.contextmanager
+def heavy_work(label: str, *, wait: bool):
+    """Réserve la mémoire du worker pour `label`, ou dit qui la détient déjà.
+
+    `wait=True` pour l'analyse : c'est le livrable clinique, elle patiente plutôt que
+    d'échouer. `wait=False` pour les gestes de correction : le médecin préfère un refus
+    immédiat et lisible à une requête qui pend sans rien dire.
+    """
+    global _HEAVY_WORK_HOLDER
+    if not _HEAVY_WORK.acquire(blocking=wait):
+        # 409 et non 503 : le service marche, c'est l'état du moment qui s'y oppose. Le
+        # médecin peut réessayer dans un instant, et le message dit quoi attendre.
+        raise HTTPException(
+            status_code=409,
+            detail=f"Le worker est occupé — {_HEAVY_WORK_HOLDER} détient sa mémoire. "
+                   f"« {label} » partagerait cette mémoire et ferait tuer les deux. "
+                   "Réessayer une fois le travail en cours terminé.")
+    _HEAVY_WORK_HOLDER = label
+    try:
+        yield
+    finally:
+        _HEAVY_WORK_HOLDER = "un travail"
+        _HEAVY_WORK.release()
 
 _MEDSAM2: MedSAM2 | None = None
 
@@ -205,6 +249,60 @@ class SegmentPromptResponse(BaseModel):
     model_version: str
 
 
+# Plafond de la propagation, en coupes après celle de l'invite.
+#
+# L'interruption la plus longue relevée sur le corpus fait 17 coupes ; le plafond doit
+# donc la couvrir, sinon la fonction s'arrête au milieu du défaut qu'elle vise. 32 laisse
+# de la marge sans ouvrir la porte à une propagation sur les 1 230 coupes de la série.
+#
+# MESURÉ à ce plafond, sur l'analyse 790b617c : 33 coupes en 28,7 s, pointe du conteneur
+# à 2,04 Go contre 1,18 au repos. C'est le plafond qui borne cette pointe — sans lui,
+# l'état d'inférence grandirait avec la fenêtre demandée.
+MAX_PROPAGATION_SLICES = 32
+
+
+class SegmentPropagateRequest(BaseModel):
+    """Une invite sur UNE coupe, un masque sur toute une fenêtre de coupes.
+
+    La direction est celle de l'index de série — l'ordre exact dans lequel le viewer fait
+    défiler les coupes (`ManifestDatasetCatalog`, tri sur la position anatomique). Le
+    médecin propage donc dans le sens où il fait défiler, et non dans un ordre de fichiers
+    qu'il ne voit pas.
+    """
+    series_path: str = Field(..., description="Répertoire de série monté sous /data")
+    sop_instance_uid: str = Field(..., description="Coupe de l'invite, par son SOPInstanceUID")
+    segment_index: int = Field(1, ge=1, description="Segment à écrire dans le masque")
+    points: list[PromptPoint] = Field(default_factory=list)
+    box: list[int] | None = Field(
+        None, description="[x0, y0, x1, y1] en pixels de la coupe, optionnel",
+    )
+    direction: Literal["forward", "backward"] = Field(
+        "forward", description="Sens de propagation dans l'index de série")
+    slice_count: int = Field(
+        16, ge=1, le=MAX_PROPAGATION_SLICES,
+        description="Nombre de coupes à propager APRÈS celle de l'invite")
+
+
+class PropagatedSlice(BaseModel):
+    """Le masque d'une coupe, DÉSIGNÉ PAR SON UID et non par un rang.
+
+    Le rang obligerait le navigateur à refaire l'arithmétique de la fenêtre pour savoir
+    quelle coupe recevoir quel masque ; une divergence d'un cran décalerait tous les
+    masques sans lever d'erreur. L'UID ne se décale pas.
+    """
+    sop_instance_uid: str
+    rows: int
+    columns: int
+    rle: list[int] = Field(..., description="Longueurs alternées, en commençant par 0")
+
+
+class SegmentPropagateResponse(BaseModel):
+    segment_index: int
+    slices: list[PropagatedSlice]
+    model: str
+    model_version: str
+
+
 def medsam2_pret() -> tuple[bool, str]:
     """Le modèle est-il utilisable ? Rend aussi la RAISON quand il ne l'est pas —
     c'est elle que le frontend affiche, plutôt qu'un « indisponible » opaque."""
@@ -248,6 +346,15 @@ def segment_prompt(req: SegmentPromptRequest) -> SegmentPromptResponse:
         # 501 et non 500 : ce n'est pas une panne, c'est une fonction non installée.
         raise HTTPException(status_code=501, detail=f"MedSAM2 indisponible — {raison}")
 
+    # Le verrou est PRIS, et pas seulement consulté : entre un test et l'inférence, une
+    # analyse peut démarrer. Un clic coûte peu, mais le tenir protège aussi l'analyse qui
+    # arriverait au milieu.
+    with heavy_work("une invite MedSAM2", wait=False):
+        return _segment_prompt(req)
+
+
+def _segment_prompt(req: SegmentPromptRequest) -> SegmentPromptResponse:
+    """Le corps de l'invite. Séparé pour que le verrou tienne sur tout, sans indenter."""
     from imaging import slice_prompt
 
     try:
@@ -282,6 +389,69 @@ def segment_prompt(req: SegmentPromptRequest) -> SegmentPromptResponse:
     )
 
 
+@app.post("/segment/propagate", response_model=SegmentPropagateResponse)
+def segment_propagate(req: SegmentPropagateRequest) -> SegmentPropagateResponse:
+    """Un clic, dix-sept coupes — le décrochage à la bifurcation en un geste.
+
+    C'est le prédicteur VIDÉO qui travaille, pas une boucle sur `/segment/prompt` : il
+    garde une mémoire d'une coupe à l'autre, et rend des contours plus réguliers que des
+    invites indépendantes (docs/medsam2-suite.md §4).
+
+    Le masque de la coupe d'invite est rendu lui aussi : c'est celui du clic, et le
+    navigateur n'a pas à le demander deux fois.
+    """
+    pret, raison = medsam2_pret()
+    if not pret:
+        raise HTTPException(status_code=501, detail=f"MedSAM2 indisponible — {raison}")
+
+    # Une propagation, c'est 2 Go et une demi-minute au plafond. Une analyse a été
+    # mesurée à 7,65 Go dans un conteneur de 8 : l'addition ne passe pas.
+    with heavy_work("une propagation MedSAM2", wait=False):
+        return _segment_propagate(req)
+
+
+def _segment_propagate(req: SegmentPropagateRequest) -> SegmentPropagateResponse:
+    """Le corps de la propagation. Séparé pour que le verrou tienne sur tout."""
+    from imaging import slice_prompt
+
+    try:
+        window, images, prompt_index = slice_prompt.load_slice_window(
+            req.series_path, req.sop_instance_uid, req.slice_count,
+            backward=req.direction == "backward")
+    except slice_prompt.SliceNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    points = [(p.x, p.y, 1 if p.positive else 0) for p in req.points]
+    try:
+        masques = medsam2().propagate_slices(
+            images, prompt_index, points=points, box=req.box,
+            backward=req.direction == "backward")
+    except ValueError as exc:                    # invite vide, coupe hors fenêtre
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:                     # noqa: BLE001
+        logger.exception("MedSAM2 : propagation en échec depuis %s", req.sop_instance_uid)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Propagation MedSAM2 en échec : {type(exc).__name__} — {exc}") from exc
+
+    # Les coupes que la propagation n'a pas atteintes sont OMISES, pas rendues vides. Un
+    # masque vide effacerait ce que le médecin a déjà corrigé sur cette coupe.
+    slices = [
+        PropagatedSlice(
+            sop_instance_uid=ref.sop_instance_uid,
+            rows=int(masque.shape[0]), columns=int(masque.shape[1]),
+            rle=slice_prompt.encode_rle(masque),
+        )
+        for ref, masque in zip(window, masques, strict=True) if masque is not None
+    ]
+    return SegmentPropagateResponse(
+        segment_index=req.segment_index,
+        slices=slices,
+        model="MedSAM2",
+        model_version=MEDSAM2_VERSION,
+    )
+
+
 def _rationale(result: CarotidAnalysis) -> str:
     """La phrase destinée au médecin. C'est de la présentation, donc c'est ici."""
     reco = result.recommendation
@@ -310,7 +480,18 @@ def analyze(req: AnalyzeRequest) -> AnalysisResult:
     Aucune règle clinique ici. Les seuils sont dans `domain/`, l'enchaînement dans
     `usecases/`, la façon de mesurer derrière un port. Cette fonction ne fait que parler
     HTTP — y compris pour les erreurs, qui arrivent en exceptions métier.
+
+    Le verrou tenu pendant tout le corps fait refuser les gestes MedSAM2 : ils
+    partageraient une mémoire qui manque déjà. Voir `heavy_work`. L'analyse ATTEND son
+    tour plutôt que d'échouer — elle est le livrable clinique, une correction ne l'est
+    pas.
     """
+    with heavy_work("une analyse", wait=True):
+        return _analyze(req)
+
+
+def _analyze(req: AnalyzeRequest) -> AnalysisResult:
+    """Le corps de l'analyse. Séparé pour que le verrou tienne sur tout, sans indenter."""
     logger.info("Analyse %s — dicom_path=%s, modèle demandé=%s",
                 req.analysis_id, req.dicom_path, req.model_variant)
 
