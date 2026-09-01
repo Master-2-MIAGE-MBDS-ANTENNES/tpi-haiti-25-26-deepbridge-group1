@@ -13,19 +13,21 @@ import {
   RenderingEngine, Enums, eventTarget, getEnabledElement, getEnabledElementByViewportId,
   cache, volumeLoader, setVolumesForViewports, utilities as csUtilities, type Types,
 } from "@cornerstonejs/core";
-import { ToolGroupManager } from "@cornerstonejs/tools";
+import { ToolGroupManager, segmentation } from "@cornerstonejs/tools";
 import {
   api, apiUrl,
   type DatasetSeries, type SeriesIndex, type AnalysisResponse,
 } from "@/services/api";
 import {
   ensureCornerstone, ensureToolGroup, ensureMprToolGroup, setPrimaryTool, setMprPrimaryTool,
+  libererBoutonPrimaire,
   activerEchelle, TOOL_GROUP_ID, MPR_TOOL_GROUP_ID,
   type PrimaryTool, type OutilMpr,
 } from "@/lib/cornerstone/init";
 import { SegmentationPanel, SEGMENTATION_ID } from "./SegmentationPanel";
 import { InspectorPanel, type Sonde } from "./InspectorPanel";
 import { WorkflowPanel } from "./WorkflowPanel";
+import { decodeRle, writeMaskToActiveSlice } from "@/lib/cornerstone/promptMask";
 
 const RENDERING_ENGINE_ID = "deepbridge-engine";
 const VIEWPORT_ID = "deepbridge-axial";
@@ -114,6 +116,15 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
   const [segChargee, setSegChargee] = useState(false);
   const [mode, setMode] = useState<"axial" | "mpr">("axial");
   const [outilMpr, setOutilMpr] = useState<OutilMpr>("croix");
+  /** L'invite MedSAM2 : active ou non, et ce que le dernier clic a donné.
+   *  `annuler` défait la dernière écriture — un clic malheureux ne doit pas obliger à
+   *  recharger la segmentation, ce qui perdrait les corrections déjà faites. */
+  const [invite, setInvite] = useState<{
+    actif: boolean;
+    phase: "repos" | "envoi" | "erreur";
+    message?: string;
+    dernier?: { ecrits: number; annuler: () => void };
+  }>({ actif: false, phase: "repos" });
   const [mpr, setMpr] = useState<
     | { phase: "absent" }
     | { phase: "chargement"; faites: number; total: number }
@@ -600,6 +611,74 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
     setSonde({ monde: [monde[0], monde[1], monde[2]], voxel, valeur, segment: segmentSous(monde, vp) });
   }, []);
 
+  /** Un clic pendant l'invite MedSAM2 : la coupe part au worker, le masque revient.
+   *
+   *  Le bouton gauche a été libéré de tout outil cornerstone (`libererBoutonPrimaire`),
+   *  sinon ce clic déclencherait AUSSI l'outil actif.
+   */
+  const inviter = useCallback(async (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!invite.actif || invite.phase === "envoi") return;
+
+    const chemin = analyse?.dicom_path;
+    if (!chemin) {
+      setInvite((v) => ({ ...v, phase: "erreur",
+        message: "Aucune analyse ouverte : le chemin de la série est inconnu." }));
+      return;
+    }
+
+    // Même remontée d'ancêtres que la sonde : cornerstone insère ses propres éléments,
+    // la cible de l'événement n'est jamais celui qu'on lui a confié.
+    let enabled: ReturnType<typeof getEnabledElement> | undefined;
+    for (let n: HTMLElement | null = e.target as HTMLElement; n && !enabled; n = n.parentElement) {
+      try { enabled = getEnabledElement(n as HTMLDivElement); } catch { /* pas celui-ci */ }
+    }
+    const vp = enabled?.viewport as Types.IStackViewport | undefined;
+    if (!vp?.canvasToWorld) return;
+
+    const rect = (enabled!.viewport.element as HTMLElement).getBoundingClientRect();
+    const monde = vp.canvasToWorld([e.clientX - rect.left, e.clientY - rect.top]);
+    const donnees = vp.getImageData?.();
+    if (!donnees) return;
+    const [i, j] = csUtilities.transformWorldToIndex(donnees.imageData, monde);
+    const [dx, dy] = donnees.dimensions;
+    if (i < 0 || j < 0 || i >= dx || j >= dy) return;      // clic hors image
+
+    // Le SOPInstanceUID de la coupe AFFICHÉE : c'est lui qui désigne la coupe au worker.
+    const rang = vp.getCurrentImageIdIndex?.() ?? 0;
+    const uid = index?.slices?.[rang]?.sop_instance_uid;
+    if (!uid) {
+      setInvite((v) => ({ ...v, phase: "erreur",
+        message: "Cette coupe n'a pas de SOPInstanceUID dans l'index de la série." }));
+      return;
+    }
+
+    const segmentActif = segmentation.segmentIndex.getActiveSegmentIndex(SEGMENTATION_ID) ?? 1;
+    setInvite((v) => ({ ...v, phase: "envoi", message: undefined }));
+    try {
+      const reponse = await api.segmentPrompt({
+        series_path: chemin,
+        sop_instance_uid: uid,
+        segment_index: segmentActif,
+        // Un clic = un point POSITIF. Les points d'exclusion viendront avec le second
+        // geste ; le contrat les porte déjà.
+        points: [{ x: Math.round(i), y: Math.round(j), positive: true }],
+      });
+      const masque = decodeRle(reponse.rle, reponse.rows, reponse.columns);
+      const ecriture = writeMaskToActiveSlice(VIEWPORT_ID, SEGMENTATION_ID, segmentActif, masque);
+      setInvite((v) => ({ ...v, phase: "repos", dernier: ecriture }));
+    } catch (err) {
+      setInvite((v) => ({ ...v, phase: "erreur",
+        message: err instanceof Error ? err.message : String(err) }));
+    }
+  }, [invite.actif, invite.phase, analyse?.dicom_path, index]);
+
+  /** Activer l'invite LIBÈRE le bouton gauche ; la quitter rend l'outil précédent. */
+  const basculerInvite = useCallback((actif: boolean) => {
+    if (actif) libererBoutonPrimaire();
+    else setPrimaryTool(outil);
+    setInvite({ actif, phase: "repos" });
+  }, [outil]);
+
   // Compteurs de coupe des vues reconstruites, rafraîchis quand une caméra bouge.
   useEffect(() => {
     if (mpr.phase !== "prete") return;
@@ -881,6 +960,7 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
           className="flex-1 relative min-w-0 flex flex-col"
           onMouseMove={sonder}
           onMouseLeave={() => setSonde(null)}
+          onClick={inviter}
         >
           <div className={`flex-1 relative min-h-0 ${mode === "mpr" ? "hidden" : ""}`}>
             <div
@@ -1171,6 +1251,8 @@ npm run dev`}
             serieAffichee={series.find((s) => s.id === serieId) ?? null}
             lancement={lancement}
             onLancer={lancerAnalyse}
+            invite={invite}
+            onInvite={basculerInvite}
           />
         </aside>
       </div>

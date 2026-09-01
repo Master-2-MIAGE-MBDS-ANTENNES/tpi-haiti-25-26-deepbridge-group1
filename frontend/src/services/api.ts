@@ -57,6 +57,22 @@ export interface SliceEntry {
   z: number | null;
 }
 
+/** Masque d'UNE coupe, encodé en RLE.
+ *
+ *  `rle` porte des longueurs ALTERNÉES en commençant par le FOND — la première compte
+ *  donc des pixels à 0, quitte à valoir 0 elle-même. Le worker encode selon la même
+ *  convention ; un décodeur qui suppose l'inverse rendrait le masque en négatif, sans
+ *  lever d'erreur et de façon à peine visible sur une structure de 3 mm. */
+export interface SegmentPromptResult {
+  sop_instance_uid: string;
+  rows: number;
+  columns: number;
+  segment_index: number;
+  rle: number[];
+  model: string;
+  model_version: string;
+}
+
 /** Index des coupes d'une série.
  *
  *  Le navigateur ne peut déduire NI l'ordre d'empilement (les fichiers sont nommés
@@ -354,6 +370,25 @@ export const api = {
       throw new Error(body?.message ?? `Révision refusée (HTTP ${res.status}).`);
     }
     return body.data as MaskRevision;
+  },
+
+  /** Segmente UNE coupe à partir de points tracés dessus (MedSAM2).
+   *
+   *  Passe par le relais .NET, jamais par le worker : celui-ci écoute sur 127.0.0.1:8001
+   *  et n'authentifie rien, alors que le corpus n'est pas anonymisé.
+   *
+   *  Le worker répond 501 tant que le modèle n'est pas installé, et l'API relaie en 503 ;
+   *  le motif vient du worker et se lit tel quel — c'est lui qui nomme ce qui manque. */
+  segmentPrompt(req: {
+    series_path: string;
+    sop_instance_uid: string;
+    segment_index: number;
+    points: { x: number; y: number; positive: boolean }[];
+  }): Promise<SegmentPromptResult> {
+    return fetchAPI<SegmentPromptResult>("/segment/prompt", {
+      method: "POST",
+      body: JSON.stringify(req),
+    });
   },
 
   getAnalysisArtifacts(analysisId: string): Promise<Artifact[]> {

@@ -21,7 +21,7 @@ const PASTILLE: Record<EtatEtape, string> = {
 
 export function WorkflowPanel({
   analyse, outil, onOutil, segmentationChargee, mpr, outilMpr, onOutilMpr,
-  patientId, serieAffichee, lancement, onLancer,
+  patientId, serieAffichee, lancement, onLancer, invite, onInvite,
 }: {
   analyse: AnalysisResponse | null;
   outil: PrimaryTool;
@@ -41,8 +41,19 @@ export function WorkflowPanel({
   mpr: boolean;
   outilMpr: OutilMpr;
   onOutilMpr: (o: OutilMpr) => void;
+  /** L'invite MedSAM2 : son état, et de quoi la piloter. */
+  invite: {
+    actif: boolean;
+    phase: "repos" | "envoi" | "erreur";
+    message?: string;
+    dernier?: { ecrits: number; annuler: () => void };
+  };
+  onInvite: (actif: boolean) => void;
 }) {
   const aDesReserves = (analyse?.warnings?.length ?? 0) > 0;
+  // L'invite écrit dans le masque de la PILE, comme le pinceau : même contrainte, mêmes
+  // deux conditions — un masque chargé, et la vue axiale.
+  const inviteUtilisable = segmentationChargee && !mpr;
 
   const etat1: EtatEtape = !analyse ? "indisponible" : aDesReserves ? "reserve" : "fait";
   // Le serveur de fixtures ne possède qu'un seul lot : une analyse lancée depuis une
@@ -148,10 +159,65 @@ export function WorkflowPanel({
           coupe, SAM et ses dérivés travaillant coupe par coupe.
         </p>
         <p className={`mt-1.5 leading-snug ${medsam.available ? "text-emerald-400" : "text-slate-500"}`}>
-          {/* Le motif vient du worker : « poids absents », « torch non installé »,
+          {/* Le motif vient du worker : « poids absents », « paquet absent »,
               « injoignable »… Un « indisponible » nu enverrait chercher. */}
           {medsam.reason}
         </p>
+
+        {medsam.available && (
+          <div className="mt-2.5">
+            <button
+              onClick={() => onInvite(!invite.actif)}
+              disabled={!inviteUtilisable || invite.phase === "envoi"}
+              title={inviteUtilisable ? undefined
+                : !segmentationChargee ? "Charger d'abord la segmentation"
+                : "L'invite écrit dans le masque de la pile : repasser en vue axiale"}
+              className={`w-full px-2 py-1.5 text-[11px] rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                invite.actif && inviteUtilisable
+                  ? "bg-sky-600 text-white"
+                  : "bg-slate-800 text-slate-300 hover:enabled:bg-slate-700"
+              }`}
+            >
+              {invite.phase === "envoi" ? "Segmentation en cours…"
+                : invite.actif ? "Clic actif — cliquer dans la lumière"
+                : "Segmenter au clic"}
+            </button>
+
+            {!inviteUtilisable && (
+              <p className="mt-1 text-[11px] text-amber-600/80 leading-snug">
+                {!segmentationChargee
+                  ? "Charger la segmentation pour l'activer — panneau Segmentations, au-dessus."
+                  : "L'invite écrit dans le masque de la pile : repasser en vue axiale."}
+              </p>
+            )}
+
+            {invite.actif && inviteUtilisable && invite.phase !== "erreur" && (
+              <p className="mt-1 text-[11px] text-slate-500 leading-snug">
+                Un clic dans la lumière du vaisseau, sur la coupe affichée. Le masque
+                s&apos;écrit dans le segment actif — comptez une dizaine de secondes au
+                premier clic, le temps que le modèle se charge.
+              </p>
+            )}
+
+            {invite.phase === "erreur" && invite.message && (
+              <p className="mt-1 text-[11px] text-amber-500 leading-snug">{invite.message}</p>
+            )}
+
+            {invite.dernier && invite.phase === "repos" && (
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="text-[11px] text-emerald-400">
+                  {invite.dernier.ecrits} pixels ajoutés
+                </span>
+                <button
+                  onClick={invite.dernier.annuler}
+                  className="px-2 py-0.5 text-[11px] rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700 transition-colors"
+                >
+                  Annuler ce clic
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </Etape>
 
       {/* ③ Correction et validation */}

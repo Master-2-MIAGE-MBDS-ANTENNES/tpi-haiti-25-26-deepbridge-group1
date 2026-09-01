@@ -166,6 +166,17 @@ export function activerEchelle(toolGroupId: string) {
   catch { /* aucun viewport : la règle attendra */ }
 }
 
+/** Libère le bouton gauche : plus aucun outil cornerstone ne le prend.
+ *
+ *  Nécessaire pour l'invite MedSAM2, dont le clic est traité par le composant lui-même.
+ *  Sans cela, le clic déclencherait AUSSI l'outil actif — le fenêtrage se dérèglerait au
+ *  moindre glissement pendant que le médecin désigne la lumière du vaisseau. */
+export function libererBoutonPrimaire() {
+  const groupe = ToolGroupManager.getToolGroup(TOOL_GROUP_ID);
+  if (!groupe) return;
+  for (const nom of Object.values(PRIMARY_TOOL_NAME)) groupe.setToolPassive(nom);
+}
+
 /** Affecte le bouton gauche à un outil, en désactivant le précédent. */
 export function setPrimaryTool(outil: PrimaryTool) {
   const groupe = ToolGroupManager.getToolGroup(TOOL_GROUP_ID);
