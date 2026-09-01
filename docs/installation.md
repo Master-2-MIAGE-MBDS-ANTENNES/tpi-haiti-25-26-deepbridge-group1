@@ -213,7 +213,7 @@ pris en compte :
 docker compose -f infra/docker-compose.yml up -d --force-recreate
 ```
 
-### 3.3 Télécharger les poids TotalSegmentator
+### 3.3 Télécharger les poids
 
 Les poids ne sont pas dans l'image Docker — le code et les poids n'ont pas le même cycle de
 vie, et un build qui télécharge cesse d'être reproductible ([decisions.md](decisions.md)
@@ -223,9 +223,31 @@ vie, et un build qui télécharge cesse d'être reproductible ([decisions.md](de
 docker compose -f infra/docker-compose.yml --profile weights up ml-weights
 ```
 
-Compter plusieurs gigaoctets et un bon moment. Il télécharge les deux tâches nécessaires
-(`total` et `headneck_bones_vessels`) sous `$DEEPBRIDGE_DATA_ROOT/models/totalsegmentator`.
-C'est le seul service qui monte `/data/models` en écriture ; le worker reste lecteur.
+Une seule commande, deux modèles :
+
+| Modèle | Ce qu'il dépose | Taille | Licence |
+|---|---|---|---|
+| **TotalSegmentator** | les deux tâches `total` et `headneck_bones_vessels`, sous `models/totalsegmentator/` | plusieurs Go | Apache-2.0 |
+| **MedSAM2** | `models/medsam2.pt` | 156 Mo | **CC-BY-SA-4.0** |
+
+Compter un bon moment pour TotalSegmentator. `ml-weights` est le seul service qui monte
+`/data/models` **en écriture** ; le worker reste lecteur.
+
+Le téléchargement de MedSAM2 passe par le magasin de poids du projet, qui **compare la
+taille annoncée par la source à celle du registre** (`ml/models/registry.py`) et refuse si
+elle a changé — des poids remplacés en amont ne doivent pas entrer sans qu'on l'ait vu.
+L'écriture se fait dans un fichier `.partial` renommé à la fin : jamais de fichier tronqué
+portant le nom définitif, que le worker prendrait pour des poids valides.
+
+Les étapes sont chaînées : la première qui échoue arrête le service sur un code non nul.
+Vérifier que tout est là :
+
+```bash
+ls -l "$DEEPBRIDGE_DATA_ROOT/models"          # medsam2.pt (156040129 octets) + totalsegmentator/
+```
+
+> **MedSAM2 est sous CC-BY-SA-4.0** : l'attribution est obligatoire, et doit figurer dans le
+> rapport — `wanglab/MedSAM2` (Hugging Face), arXiv:2504.03600.
 
 ### 3.4 Lancer le worker ML
 
@@ -258,6 +280,43 @@ De même, les poids finetunés CHU Nice n'existent pas encore : le worker retomb
 modèle de base **en le signalant** (`model_used`, `warnings`), jamais en silence. Déposer un
 checkpoint dans `$DEEPBRIDGE_DATA_ROOT/models/totalseg_chu_nice.pt` suffit à l'activer.
 Voir [../ml/README.md](../ml/README.md).
+
+### 3.6 MedSAM2 — segmentation interactive dans le viewer
+
+Les poids déposés au §3.3 servent la **correction du masque par le médecin**, coupe par
+coupe. MedSAM2 ne mesure aucun diamètre et ne remplace pas TotalSegmentator.
+
+Une fois les poids en place et le worker relancé, l'étape 2 du viewer passe à **« prêt »**.
+Vérifier sans passer par l'écran :
+
+```bash
+curl -s http://127.0.0.1:8001/segment/status        # le worker, depuis l'hôte
+```
+
+```json
+{"available": true, "reason": "prêt",
+ "model": "MedSAM2", "weights_path": "/data/models/medsam2.pt"}
+```
+
+**La disponibilité teste DEUX choses** : le fichier de poids, et le paquet `MedSAM2`
+installé par `ml/requirements.txt`. Les poids seuls ne suffisent pas — sans le code
+d'inférence, le checkpoint n'est qu'un state_dict sans structure. Si l'une des deux manque,
+`reason` dit laquelle, et `POST /segment/prompt` refuse avec **le même motif** : deux
+messages divergents feraient chercher deux causes pour un seul défaut.
+
+> **Le paquet ne livre pas ses configurations.** La roue MedSAM2 installe le code mais aucun
+> `.yaml` — omission de son `setup.py`. Le dépôt embarque donc
+> `ml/models/configs/sam2.1_hiera_t512.yaml`, repris à l'identique du commit épinglé, et le
+> `Dockerfile` le dépose dans le paquet installé, là où Hydra le cherche. Sans lui, rien ne
+> se charge.
+
+**Compter une dizaine de secondes au premier clic**, le temps de charger le modèle ; les
+suivants répondent en une à deux secondes. Le prédicteur reste résident d'une invite à
+l'autre — le médecin clique plusieurs fois de suite sur la même coupe pour affiner.
+
+Ce que MedSAM2 fait et ne fait pas, et les décisions qui restent ouvertes — notamment le
+partage de la mémoire avec une analyse en cours — sont dans
+[medsam2-correction.md](medsam2-correction.md).
 
 ---
 

@@ -21,12 +21,29 @@ RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/c
 
 # Dépendances d'abord : cette couche est mise en cache tant que requirements.txt ne change pas
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# `SAM2_BUILD_CUDA=0` : le `setup.py` de SAM2, dont MedSAM2 hérite, tente de compiler une
+# extension CUDA. Cette cible est CPU — il n'y a ni nvcc ni carte — et la compilation
+# échouerait ou produirait une extension inutilisable. `ALLOW_ERRORS` couvre le cas où
+# une autre extension facultative refuserait de se construire : l'inférence par points
+# n'en dépend pas.
+RUN SAM2_BUILD_CUDA=0 SAM2_BUILD_ALLOW_ERRORS=1 pip install --no-cache-dir -r requirements.txt
 
 # `domain/` et `measurement/` accompagnent `app/` : le worker importe
 # `from domain import stenosis`, `from models import ...`, `from measurement import ...`, `from usecases import ...`.
 COPY domain/ ./domain/
 COPY models/ ./models/
+# La configuration d'architecture, DÉPOSÉE dans le paquet installé.
+#
+# La roue MedSAM2 livre le code mais aucun `.yaml` — omission de leur `setup.py`. Hydra la
+# cherche sous le module `sam2` (leur `sam2/__init__.py` appelle
+# `initialize_config_module("sam2")`), donc c'est là qu'elle doit atterrir. Sans elle,
+# `build_sam2` n'a aucune structure à donner au state_dict, et le chargement échoue au
+# premier clic du médecin plutôt qu'à la construction.
+RUN python -c "import pathlib, shutil, sam2; \
+    d = pathlib.Path(sam2.__file__).parent / 'configs'; \
+    d.mkdir(parents=True, exist_ok=True); \
+    shutil.copy('models/configs/sam2.1_hiera_t512.yaml', d); \
+    print('configuration SAM2 déposée dans', d)"
 COPY imaging/ ./imaging/
 COPY measurement/ ./measurement/
 # Le lot de sorties : masques, aperçus, profil, rapport (A3).
