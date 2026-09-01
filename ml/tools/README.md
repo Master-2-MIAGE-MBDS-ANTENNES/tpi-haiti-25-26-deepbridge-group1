@@ -151,7 +151,37 @@ Trois choses apprises en les faisant tourner, qu'il ne faut pas défaire :
 Le cache est écrit sous `$DEEPBRIDGE_DATA_ROOT/derived/<série>/`, **hors du dépôt** : un
 masque dérivé d'un scanner reste une donnée patient (`docs/decisions.md` §5).
 
-## 6. `notebook_pdf.py` — exporter un notebook en PDF
+## 6. `eval_medsam2_bifurcation.py` — MedSAM2 tient-il là où on en a besoin ?
+
+Cet outil tourne **dans le conteneur** et non sur l'hôte : il lui faut MedSAM2 et les poids
+montés sur `/data/models`.
+
+```sh
+docker cp ml/tools/eval_medsam2_bifurcation.py backend-ml-1:/tmp/
+docker exec -e PYTHONPATH=/app backend-ml-1 python /tmp/eval_medsam2_bifurcation.py \
+  --seg /data/outputs/<patient>/analyses/<analyse>/carotid_seg.dcm \
+  --series /data/dataset/scan/<etude>/<serie>
+```
+
+Il juge le modèle **là où le masque de TotalSegmentator s'interrompt**, c'est-à-dire à la
+bifurcation. Trois mesures, et la troisième est celle qui rend les deux autres lisibles :
+
+| Mesure | Ce qu'elle dit |
+|---|---|
+| **Bords** de l'interruption | IoU contre la référence, juste avant qu'elle disparaisse |
+| **Interruption** | Aucun IoU possible — la référence n'existe pas. On juge la **continuité** : aire et centre sautent-ils d'une coupe à l'autre ? |
+| **Témoins**, loin de la bifurcation | IoU là où TotalSegmentator est fiable. **Sans eux, un IoU faible aux bords n'apprend rien** : on ne saurait pas s'il accuse le modèle ou la référence |
+
+Deux pièges qui ont coûté un faux départ, et que le code commente : un DICOM SEG n'écrit
+**pas** de trame vide — l'interruption s'y lit comme un saut de position, pas comme un
+masque vide ; et les coupes de l'interruption n'existant pas dans le SEG, il faut les
+prendre dans la série.
+
+Résultat de la première passe : [`docs/medsam2-suite.md`](../../docs/medsam2-suite.md) §1.
+
+---
+
+## 7. `notebook_pdf.py` — exporter un notebook en PDF
 
 ```bash
 ml/tools/.venv/bin/python ml/tools/notebook_pdf.py ml/notebooks/02-*.ipynb
