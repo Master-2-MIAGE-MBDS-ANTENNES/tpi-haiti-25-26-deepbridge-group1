@@ -46,6 +46,24 @@ OUTPUT_ROOT = "/data/outputs"   # seul emplacement où le worker a le droit d'é
 # `resolve_model` et `MODELS` restent exposés ici : c'est la surface que le contrat et les
 # tests appellent.
 MEDSAM2_WEIGHTS = os.environ.get("MEDSAM2_WEIGHTS", "/data/models/medsam2.pt")
+# Le commit épinglé dans ml/requirements.txt, et la variante qu'attend le checkpoint.
+# Consigné dans la réponse : un masque corrigé doit pouvoir être rattaché au modèle qui
+# l'a produit, des mois plus tard.
+MEDSAM2_VERSION = "MedSAM2 @332f30d — SAM2.1 hiera_tiny 512"
+
+_MEDSAM2: MedSAM2 | None = None
+
+
+def medsam2() -> MedSAM2:
+    """L'instance PARTAGÉE. Le prédicteur y reste résident d'une invite à l'autre.
+
+    Reconstruite si le chemin des poids a changé : les tests remplacent `MEDSAM2_WEIGHTS`
+    par monkeypatch, et une instance capturée au chargement leur rendrait l'ancien chemin.
+    """
+    global _MEDSAM2
+    if _MEDSAM2 is None or _MEDSAM2.weights != MEDSAM2_WEIGHTS:
+        _MEDSAM2 = MedSAM2(MEDSAM2_WEIGHTS)
+    return _MEDSAM2
 
 MODELS = {v: {"weights": s.weights, "label": registry.label(v)}
           for v, s in registry.by_variant().items()}
@@ -192,7 +210,7 @@ def medsam2_pret() -> tuple[bool, str]:
     c'est elle que le frontend affiche, plutôt qu'un « indisponible » opaque."""
     # MEDSAM2_WEIGHTS est lu ICI, à l'appel, et non capturé au chargement : les tests
     # le remplacent par monkeypatch sur ce module.
-    pret, motif = MedSAM2(MEDSAM2_WEIGHTS).available()
+    pret, motif = medsam2().available()
     if not pret:
         return False, motif
     try:
@@ -230,22 +248,37 @@ def segment_prompt(req: SegmentPromptRequest) -> SegmentPromptResponse:
         # 501 et non 500 : ce n'est pas une panne, c'est une fonction non installée.
         raise HTTPException(status_code=501, detail=f"MedSAM2 indisponible — {raison}")
 
-    # INATTEIGNABLE tant que `MedSAM2.predictor_ready` rend False : le contrôle
-    # ci-dessus arrête la requête avant, en nommant le prédicteur manquant. Ce garde-fou
-    # reste pour le cas où quelqu'un rendrait `predictor_ready` vrai sans écrire ce qui
-    # suit — un 501 explicite vaut mieux qu'un masque vide.
-    #
-    # L'inférence s'écrit ICI (docs/medsam2-correction.md §5) :
-    #   1. lire la coupe désignée sous req.series_path (pydicom, stop_before_pixels=False)
-    #   2. normaliser en 8 bits selon un fenêtrage vasculaire — à justifier dans le code,
-    #      c'est ce fenêtrage qui décide de ce que le modèle voit
-    #   3. passer l'image et l'invite au prédicteur MedSAM2
-    #   4. encoder le masque rendu en RLE — longueurs alternées, EN COMMENÇANT PAR 0,
-    #      donc la première compte des pixels de fond ; le décodeur du navigateur suit
-    #      la même convention, et l'aller-retour se teste des deux côtés
-    raise HTTPException(
-        status_code=501,
-        detail="MedSAM2 : prédicteur annoncé prêt mais inférence absente (main.py, segment_prompt)",
+    from imaging import slice_prompt
+
+    try:
+        image = slice_prompt.load_slice_8bit(req.series_path, req.sop_instance_uid)
+    except slice_prompt.SliceNotFound as exc:
+        # 404 : la coupe demandée n'existe pas. Distinct d'une invite mal formée (422) et
+        # d'un modèle absent (501) — trois causes, trois codes, sinon le frontend ne peut
+        # pas dire au médecin laquelle le concerne.
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    # Le contrat parle de points POSITIFS ou négatifs ; SAM attend 1 ou 0. La
+    # traduction se fait ici, à la frontière, et pas dans l'adaptateur.
+    points = [(p.x, p.y, 1 if p.positive else 0) for p in req.points]
+    try:
+        masque = medsam2().segment_slice(image, points=points, box=req.box)
+    except ValueError as exc:                    # invite vide
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:                     # noqa: BLE001
+        logger.exception("MedSAM2 : inférence en échec sur %s", req.sop_instance_uid)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Inférence MedSAM2 en échec : {type(exc).__name__} — {exc}") from exc
+
+    rows, columns = masque.shape
+    return SegmentPromptResponse(
+        sop_instance_uid=req.sop_instance_uid,
+        rows=int(rows), columns=int(columns),
+        segment_index=req.segment_index,
+        rle=slice_prompt.encode_rle(masque),
+        model="MedSAM2",
+        model_version=MEDSAM2_VERSION,
     )
 
 

@@ -94,7 +94,7 @@ services:
       - "1025:1025"   # SMTP
     restart: unless-stopped
 
-  # ── Approvisionnement des poids TotalSegmentator ─────────────────
+  # ── Approvisionnement des poids (TotalSegmentator et MedSAM2) ────
   # Les poids ne sont PAS dans l'image (docs/decisions.md §11) : le code et les poids n'ont
   # pas le même cycle de vie, et un build qui télécharge cesse d'être reproductible. Ce
   # service les dépose une fois sur le volume commun, puis s'arrête.
@@ -111,12 +111,23 @@ services:
       - TOTALSEG_HOME_DIR=/data/models/totalsegmentator
     volumes:
       - ${DEEPBRIDGE_DATA_ROOT:-../data}/models:/data/models
-    # Les deux tâches du §2 de docs/plan-implementation-segmentation.md, et elles seules.
-    # Toutes deux sous Apache-2.0, sans clé de licence.
+    # Deux fournisseurs, deux mécanismes — d'où les deux formes ci-dessous.
+    #
+    # TotalSegmentator : les deux tâches du §2 de
+    # docs/plan-implementation-segmentation.md, par son utilitaire dédié. Apache-2.0.
+    #
+    # MedSAM2 : une URL, donc le magasin de poids du projet, qui vérifie la taille
+    # annoncée contre celle du registre et refuse si la source a changé. CC-BY-SA-4.0,
+    # l'attribution est obligatoire (docs/medsam2-correction.md §4).
+    #
+    # Les étapes sont chaînées par `&&` : la première qui échoue arrête le service sur un
+    # code non nul. Sans cela une installation incomplète se terminerait sur 0 et
+    # passerait pour réussie.
     command: >
       sh -c "totalseg_download_weights -t total &&
              totalseg_download_weights -t headneck_bones_vessels &&
-             echo 'Poids déposés dans /data/models/totalsegmentator'"
+             python -c 'from models.store import FileWeightStore; print(\"MedSAM2 :\", FileWeightStore(\"/data/models\").fetch(\"medsam2\"))' &&
+             echo 'Poids déposés dans /data/models'"
     restart: "no"
 
   # ── Worker ML Python (squelette — mesures simulées) ─────────────
