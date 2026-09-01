@@ -11,7 +11,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   RenderingEngine, Enums, eventTarget, getEnabledElement, getEnabledElementByViewportId,
-  cache, volumeLoader, setVolumesForViewports, utilities as csUtilities, type Types,
+  cache, volumeLoader, setVolumesForViewports, utilities as csUtilities,
+  metaData, imageLoader, type Types,
 } from "@cornerstonejs/core";
 import { ToolGroupManager } from "@cornerstonejs/tools";
 import {
@@ -760,13 +761,39 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
     setVoi({ ww, wc });
   }, []);
 
-  const allerACoupe = useCallback((i: number) => {
+  const allerACoupe = useCallback(async (i: number) => {
     const vp = engineRef.current?.getViewport(VIEWPORT_ID) as Types.IStackViewport | undefined;
     if (!vp) return;
-    // Un saut vers une coupe pas encore chargée peut être rejeté par cornerstone
-    // (métadonnées absentes). Sans ce `catch`, la promesse rejetée remonte en erreur
-    // non gérée et fait tomber la page — pour un simple déplacement de curseur.
-    vp.setImageIdIndex(i).catch(() => { /* coupe non disponible, on reste où on est */ });
+
+    // La coupe visée est CHARGÉE AVANT d'y aller, si ses métadonnées manquent encore.
+    //
+    // Ce n'est pas de la prudence : c'est la cause du défaut. Quand une segmentation est
+    // affichée, chaque changement de coupe fait demander à cornerstone si le masque
+    // s'applique à la nouvelle — `isReferenceViewable(..., { asOverlay: true })` appelle
+    // `matchImagesForOverlay`, qui lit
+    //
+    //     metaData.get(IMAGE_PLANE, imageId).imageOrientationPatient
+    //
+    // SANS vérifier que `get` a rendu quelque chose (StackViewport.js:1213). Or les
+    // métadonnées d'une coupe n'existent qu'une fois celle-ci lue : viser au curseur une
+    // coupe jamais chargée la désigne avant que son en-tête ne soit connu, et le
+    // déréférencement lève « Cannot read properties of undefined ».
+    //
+    // Le rejet part d'une chaîne interne à cornerstone, PAS de celle que rend
+    // `setImageIdIndex` : ni `.catch()` ni `try` posés ici ne l'attrapent. La seule prise
+    // que nous ayons est en amont — faire exister les métadonnées avant de bouger.
+    const imageId = vp.getImageIds()?.[i];
+    if (imageId && !metaData.get("imagePlaneModule", imageId)) {
+      try {
+        await imageLoader.loadAndCacheImage(imageId);
+      } catch {
+        return;                       // coupe illisible : on reste où on est
+      }
+    }
+
+    try {
+      await vp.setImageIdIndex(i);
+    } catch { /* coupe non disponible : on reste où on est */ }
   }, []);
 
   const reinitialiser = useCallback(() => {
