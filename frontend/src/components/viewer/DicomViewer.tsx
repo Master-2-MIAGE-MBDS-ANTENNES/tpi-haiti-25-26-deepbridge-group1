@@ -28,7 +28,7 @@ import {
 import { SegmentationPanel, SEGMENTATION_ID } from "./SegmentationPanel";
 import { InspectorPanel, type Sonde } from "./InspectorPanel";
 import { WorkflowPanel } from "./WorkflowPanel";
-import { decodeRle, writeMaskToActiveSlice } from "@/lib/cornerstone/promptMask";
+import { decodeRle, writeMaskToActiveSlice, writeMasksToSlices } from "@/lib/cornerstone/promptMask";
 
 const RENDERING_ENGINE_ID = "deepbridge-engine";
 const VIEWPORT_ID = "deepbridge-axial";
@@ -117,14 +117,19 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
   const [segChargee, setSegChargee] = useState(false);
   const [mode, setMode] = useState<"axial" | "mpr">("axial");
   const [outilMpr, setOutilMpr] = useState<OutilMpr>("croix");
-  /** L'invite MedSAM2 : active ou non, et ce que le dernier clic a donné.
+  /** L'invite MedSAM2 : active ou non, et ce que le dernier geste a donné.
    *  `annuler` défait la dernière écriture — un clic malheureux ne doit pas obliger à
-   *  recharger la segmentation, ce qui perdrait les corrections déjà faites. */
+   *  recharger la segmentation, ce qui perdrait les corrections déjà faites.
+   *
+   *  `clic` retient le dernier clic RÉUSSI. C'est lui que la propagation rejoue sur les
+   *  coupes voisines : redemander au médecin de désigner la lumière une seconde fois
+   *  pour le même vaisseau n'apporterait rien et ferait diverger les deux invites. */
   const [invite, setInvite] = useState<{
     actif: boolean;
-    phase: "repos" | "envoi" | "erreur";
+    phase: "repos" | "envoi" | "propagation" | "erreur";
     message?: string;
-    dernier?: { ecrits: number; annuler: () => void };
+    dernier?: { ecrits: number; coupes?: number; ignorees?: number; annuler: () => void };
+    clic?: { sop_instance_uid: string; x: number; y: number };
   }>({ actif: false, phase: "repos" });
   const [mpr, setMpr] = useState<
     | { phase: "absent" }
@@ -618,12 +623,14 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
    *  sinon ce clic déclencherait AUSSI l'outil actif.
    */
   const inviter = useCallback(async (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!invite.actif || invite.phase === "envoi") return;
+    // Une propagation tient la mémoire du worker : le clic qui part pendant qu'elle
+    // tourne revient en 409 et remplace son avancement par un message d'erreur.
+    if (!invite.actif || invite.phase === "envoi" || invite.phase === "propagation") return;
 
-    const chemin = analyse?.dicom_path;
-    if (!chemin) {
+    const analysisId = analyse?.id;
+    if (!analysisId) {
       setInvite((v) => ({ ...v, phase: "erreur",
-        message: "Aucune analyse ouverte : le chemin de la série est inconnu." }));
+        message: "Aucune analyse ouverte : rien ne désigne la série à segmenter." }));
       return;
     }
 
@@ -657,7 +664,8 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
     setInvite((v) => ({ ...v, phase: "envoi", message: undefined }));
     try {
       const reponse = await api.segmentPrompt({
-        series_path: chemin,
+        // L'ANALYSE, pas le chemin : le serveur en déduit la série.
+        analysis_id: analysisId,
         sop_instance_uid: uid,
         segment_index: segmentActif,
         // Un clic = un point POSITIF. Les points d'exclusion viendront avec le second
@@ -666,12 +674,82 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
       });
       const masque = decodeRle(reponse.rle, reponse.rows, reponse.columns);
       const ecriture = writeMaskToActiveSlice(VIEWPORT_ID, SEGMENTATION_ID, segmentActif, masque);
-      setInvite((v) => ({ ...v, phase: "repos", dernier: ecriture }));
+      setInvite((v) => ({
+        ...v, phase: "repos", dernier: ecriture,
+        clic: { sop_instance_uid: uid, x: Math.round(i), y: Math.round(j) },
+      }));
     } catch (err) {
       setInvite((v) => ({ ...v, phase: "erreur",
         message: err instanceof Error ? err.message : String(err) }));
     }
-  }, [invite.actif, invite.phase, analyse?.dicom_path, index]);
+  }, [invite.actif, invite.phase, analyse?.id, index]);
+
+  /** Le clic mémorisé appartient à UNE série. Changer d'analyse le rend caduc, et le
+   *  garder ferait propager depuis une coupe qui n'existe plus — une 404 côté worker,
+   *  après une minute d'attente. */
+  useEffect(() => {
+    setInvite((v) => (v.clic ? { ...v, clic: undefined, dernier: undefined } : v));
+  }, [analyse?.id]);
+
+  /** Rejoue le dernier clic sur les coupes voisines — la propagation en z.
+   *
+   *  Le décrochage du masque à la bifurcation fait dix-sept coupes : autant de clics
+   *  sans cela. C'est le prédicteur vidéo de SAM2 qui travaille côté worker, et sa
+   *  mémoire d'une coupe à l'autre rend des contours plus réguliers qu'une répétition
+   *  d'invites indépendantes.
+   *
+   *  Les masques reviennent DÉSIGNÉS PAR UID : le rang obligerait à refaire ici
+   *  l'arithmétique de la fenêtre du worker, et une divergence d'un cran les décalerait
+   *  tous sans lever d'erreur.
+   */
+  const propager = useCallback(async (
+    direction: "forward" | "backward", coupes: number,
+  ) => {
+    const analysisId = analyse?.id;
+    const clic = invite.clic;
+    if (!analysisId || !clic || invite.phase === "envoi" || invite.phase === "propagation") return;
+
+    const segmentActif = segmentation.segmentIndex.getActiveSegmentIndex(SEGMENTATION_ID) ?? 1;
+    setInvite((v) => ({ ...v, phase: "propagation", message: undefined }));
+    try {
+      const reponse = await api.segmentPropagate({
+        analysis_id: analysisId,
+        sop_instance_uid: clic.sop_instance_uid,
+        segment_index: segmentActif,
+        points: [{ x: clic.x, y: clic.y, positive: true }],
+        direction,
+        slice_count: coupes,
+      });
+
+      // UID -> imageId de la coupe SOURCE. `index.slices` et `imageIds` sont construits
+      // dans le même ordre, celui de l'index de série ; c'est le seul endroit du
+      // navigateur qui connaisse ce rattachement.
+      const parUid = new Map(index?.slices?.map((s, i) => [s.sop_instance_uid, imageIds[i]]) ?? []);
+      const aEcrire = reponse.slices.flatMap((c) => {
+        const sourceImageId = parUid.get(c.sop_instance_uid);
+        return sourceImageId
+          ? [{ sourceImageId, masque: decodeRle(c.rle, c.rows, c.columns) }]
+          : [];
+      });
+
+      const ecriture = writeMasksToSlices(SEGMENTATION_ID, segmentActif, aEcrire);
+      setInvite((v) => ({
+        ...v, phase: "repos",
+        dernier: {
+          ecrits: ecriture.ecrits,
+          coupes: ecriture.coupesEcrites,
+          // Les coupes hors du labelmap s'ajoutent à celles que cornerstone a refusées :
+          // toutes deux sont des coupes rendues par le modèle et non écrites, et les
+          // séparer à l'écran n'aiderait pas le médecin.
+          ignorees: ecriture.coupesIgnorees + (reponse.slices.length - aEcrire.length),
+          annuler: ecriture.annuler,
+        },
+      }));
+    } catch (err) {
+      setInvite((v) => ({ ...v, phase: "erreur",
+        message: err instanceof Error ? err.message : String(err) }));
+    }
+  }, [analyse?.id, invite.clic, invite.phase, index, imageIds]);
 
   /** Activer l'invite LIBÈRE le bouton gauche ; la quitter rend l'outil précédent. */
   const basculerInvite = useCallback((actif: boolean) => {
@@ -1280,6 +1358,7 @@ npm run dev`}
             onLancer={lancerAnalyse}
             invite={invite}
             onInvite={basculerInvite}
+            onPropager={propager}
           />
         </aside>
       </div>

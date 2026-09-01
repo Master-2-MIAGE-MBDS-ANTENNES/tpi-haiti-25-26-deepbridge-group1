@@ -77,13 +77,17 @@ public static class DependencyInjection
         services.AddScoped<IMaskRevisionRelay>(
             sp => sp.GetRequiredService<MlWorkerMaskRevisionRelay>());
 
-        // Prompt MedSAM2 : une coupe, délai court (< 30 s sur GPU).
+        // Prompt MedSAM2 : une coupe en ~2 s. Mais le MÊME client relaie la propagation,
+        // qui en traite jusqu'à 33 : mesurée à 28,7 s sur une machine au repos, et jusqu'à
+        // 3,9 s par coupe machine chargée — soit deux bonnes minutes dans le pire cas. Le
+        // délai est celui du plus long des deux appels, sans quoi la propagation
+        // s'interromprait côté API alors que le worker travaille encore.
         services.AddHttpClient<MlWorkerSegmentationPrompter>(client =>
         {
             var baseUrl = config["MlWorker:BaseUrl"]
                 ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
             client.BaseAddress = new Uri(baseUrl);
-            client.Timeout = TimeSpan.FromSeconds(60);
+            client.Timeout = TimeSpan.FromMinutes(3);
         });
         services.AddScoped<ISegmentationPrompter>(
             sp => sp.GetRequiredService<MlWorkerSegmentationPrompter>());

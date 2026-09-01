@@ -21,7 +21,7 @@ const PASTILLE: Record<EtatEtape, string> = {
 
 export function WorkflowPanel({
   analyse, outil, onOutil, segmentationChargee, mpr, outilMpr, onOutilMpr,
-  patientId, serieAffichee, lancement, onLancer, invite, onInvite,
+  patientId, serieAffichee, lancement, onLancer, invite, onInvite, onPropager,
 }: {
   analyse: AnalysisResponse | null;
   outil: PrimaryTool;
@@ -44,11 +44,14 @@ export function WorkflowPanel({
   /** L'invite MedSAM2 : son état, et de quoi la piloter. */
   invite: {
     actif: boolean;
-    phase: "repos" | "envoi" | "erreur";
+    phase: "repos" | "envoi" | "propagation" | "erreur";
     message?: string;
-    dernier?: { ecrits: number; annuler: () => void };
+    dernier?: { ecrits: number; coupes?: number; ignorees?: number; annuler: () => void };
+    /** Le dernier clic réussi. Sans lui il n'y a rien à propager. */
+    clic?: { sop_instance_uid: string; x: number; y: number };
   };
   onInvite: (actif: boolean) => void;
+  onPropager: (direction: "forward" | "backward", coupes: number) => void;
 }) {
   const aDesReserves = (analyse?.warnings?.length ?? 0) > 0;
   // L'invite écrit dans le masque de la PILE, comme le pinceau : même contrainte, mêmes
@@ -179,6 +182,7 @@ export function WorkflowPanel({
               }`}
             >
               {invite.phase === "envoi" ? "Segmentation en cours…"
+                : invite.phase === "propagation" ? "Propagation en cours…"
                 : invite.actif ? "Clic actif — cliquer dans la lumière"
                 : "Segmenter au clic"}
             </button>
@@ -207,14 +211,31 @@ export function WorkflowPanel({
               <div className="mt-1.5 flex items-center gap-2">
                 <span className="text-[11px] text-emerald-400">
                   {invite.dernier.ecrits} pixels ajoutés
+                  {invite.dernier.coupes !== undefined && ` sur ${invite.dernier.coupes} coupes`}
                 </span>
                 <button
                   onClick={invite.dernier.annuler}
                   className="px-2 py-0.5 text-[11px] rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700 transition-colors"
                 >
-                  Annuler ce clic
+                  {invite.dernier.coupes === undefined ? "Annuler ce clic" : "Tout annuler"}
                 </button>
               </div>
+            )}
+
+            {/* Les coupes rendues par le modèle mais hors du masque de travail. Le taire
+                laisserait croire que la propagation a couvert toute la plage demandée. */}
+            {invite.phase === "repos" && (invite.dernier?.ignorees ?? 0) > 0 && (
+              <p className="mt-1 text-[11px] text-amber-600/80 leading-snug">
+                {invite.dernier?.ignorees} coupes segmentées mais non écrites : la
+                segmentation chargée ne les référence pas.
+              </p>
+            )}
+
+            {invite.clic && inviteUtilisable && (
+              <PropagationZ
+                occupe={invite.phase === "envoi" || invite.phase === "propagation"}
+                onPropager={onPropager}
+              />
             )}
           </div>
         )}
@@ -300,6 +321,59 @@ export function WorkflowPanel({
         )}
       </Etape>
     </section>
+  );
+}
+
+/** Étendre le clic aux coupes voisines, dans un sens ou dans l'autre.
+ *
+ *  N'apparaît qu'APRÈS un clic réussi : c'est ce clic qui est rejoué, et le proposer
+ *  avant laisserait un bouton sans rien à propager.
+ *
+ *  Le sens est celui du défilement des coupes, pas une orientation anatomique — le
+ *  décrochage se trouve d'un côté ou de l'autre de la coupe où le médecin est, et c'est
+ *  la seule chose qu'il ait besoin de désigner.
+ */
+function PropagationZ({ occupe, onPropager }: {
+  occupe: boolean;
+  onPropager: (direction: "forward" | "backward", coupes: number) => void;
+}) {
+  // 16 par défaut : le décrochage relevé sur le corpus fait 17 coupes d'un côté et 14 de
+  // l'autre. Le worker plafonne à 32, et refuse au-delà.
+  const [coupes, setCoupes] = useState(16);
+
+  return (
+    <div className="mt-2 pt-2 border-t border-slate-800">
+      <p className="text-[11px] text-slate-400 leading-snug">
+        Étendre ce clic aux coupes voisines. Le modèle garde une mémoire d&apos;une coupe
+        à l&apos;autre — comptez une seconde par coupe, davantage si le worker est
+        chargé.
+      </p>
+      <div className="mt-1.5 flex items-center gap-1.5">
+        <button
+          onClick={() => onPropager("backward", coupes)}
+          disabled={occupe}
+          className="flex-1 px-2 py-1 text-[11px] rounded-md bg-slate-800 text-slate-300 hover:enabled:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          ↑ Coupes précédentes
+        </button>
+        <select
+          value={coupes}
+          onChange={(e) => setCoupes(Number(e.target.value))}
+          disabled={occupe}
+          aria-label="Nombre de coupes à propager"
+          className="px-1.5 py-1 text-[11px] rounded-md bg-slate-800 text-slate-300 disabled:opacity-40"
+        >
+          {[4, 8, 16, 24, 32].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <button
+          onClick={() => onPropager("forward", coupes)}
+          disabled={occupe}
+          className="flex-1 px-2 py-1 text-[11px] rounded-md bg-slate-800 text-slate-300 hover:enabled:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          Coupes suivantes ↓
+        </button>
+      </div>
+    </div>
   );
 }
 

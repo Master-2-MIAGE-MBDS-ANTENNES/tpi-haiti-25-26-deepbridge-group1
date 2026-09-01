@@ -49,7 +49,89 @@ export function writeMaskToActiveSlice(
       "Cette coupe n'a pas de masque de travail : la segmentation ne la référence pas.",
     );
   }
+  const { ecrits, defaire } = ecrireDansLabelmap(labelmapImageId, segmentIndex, masque);
+  segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
+  return {
+    ecrits,
+    annuler: () => {
+      defaire();
+      segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
+    },
+  };
+}
 
+/** Une coupe de propagation : le masque, et la coupe SOURCE à laquelle il appartient.
+ *
+ *  `sourceImageId` est l'`imageId` de la coupe DICOM, pas celui du labelmap. C'est
+ *  cornerstone qui fait la correspondance, et c'est important : le labelmap ne couvre
+ *  que les coupes que la segmentation référence, si bien qu'un rang dans la série et un
+ *  rang dans le labelmap ne coïncident pas.
+ */
+export type SliceMask = { sourceImageId: string; masque: Uint8Array };
+
+/** Écrit les masques d'une propagation, sur plusieurs coupes, en un seul geste.
+ *
+ *  Les écritures sont groupées : un seul événement de rafraîchissement pour toute la
+ *  propagation, et une seule annulation. Défaire dix-sept coupes en dix-sept fois
+ *  obligerait le médecin à cliquer dix-sept fois pour revenir en arrière.
+ *
+ *  Les coupes que cornerstone ne sait pas rattacher au labelmap sont IGNORÉES et
+ *  comptées : la propagation dépasse volontiers la plage couverte par la segmentation,
+ *  et s'arrêter à la première serait pire que d'écrire les autres. Le compte est rendu
+ *  pour que l'interface puisse le dire.
+ */
+export function writeMasksToSlices(
+  segmentationId: string,
+  segmentIndex: number,
+  coupes: SliceMask[],
+): { ecrits: number; coupesEcrites: number; coupesIgnorees: number; annuler: () => void } {
+  const defaires: (() => void)[] = [];
+  let ecrits = 0;
+  let coupesEcrites = 0;
+  let coupesIgnorees = 0;
+
+  for (const { sourceImageId, masque } of coupes) {
+    const labelmapImageIds =
+      segmentation.getLabelmapImageIdsForImageId(sourceImageId, segmentationId);
+    const labelmapImageId = labelmapImageIds?.[0];
+    if (!labelmapImageId) {
+      coupesIgnorees += 1;
+      continue;
+    }
+    try {
+      const resultat = ecrireDansLabelmap(labelmapImageId, segmentIndex, masque);
+      defaires.push(resultat.defaire);
+      ecrits += resultat.ecrits;
+      coupesEcrites += 1;
+    } catch (e) {
+      if (!(e instanceof MaskWriteError)) throw e;
+      coupesIgnorees += 1;
+    }
+  }
+
+  segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
+
+  return {
+    ecrits,
+    coupesEcrites,
+    coupesIgnorees,
+    annuler: () => {
+      for (const defaire of defaires) defaire();
+      segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
+    },
+  };
+}
+
+/** Le cœur de l'écriture : un labelmap, un masque, et de quoi revenir en arrière.
+ *
+ *  Ne déclenche AUCUN événement — c'est l'appelant qui décide quand rafraîchir : une
+ *  fois pour un clic, une fois pour toute une propagation.
+ */
+function ecrireDansLabelmap(
+  labelmapImageId: string,
+  segmentIndex: number,
+  masque: Uint8Array,
+): { ecrits: number; defaire: () => void } {
   const image = cache.getImage(labelmapImageId);
   const voxels = image?.voxelManager;
   if (!voxels) {
@@ -77,13 +159,10 @@ export function writeMaskToActiveSlice(
     ecrits += 1;
   }
 
-  segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
-
   return {
     ecrits,
-    annuler: () => {
+    defaire: () => {
       for (const [i, valeur] of avant) voxels.setAtIndex(i, valeur);
-      segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
     },
   };
 }
