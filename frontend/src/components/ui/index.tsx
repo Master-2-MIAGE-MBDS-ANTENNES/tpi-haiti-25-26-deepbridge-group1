@@ -85,14 +85,14 @@ export function ErrorState({
   retryLabel?: string;
 }) {
   return (
-    <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
-      <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+    <div className="bg-red-500/8 border border-red-500/30 rounded-xl p-5 flex items-start gap-3">
+      <svg className="w-5 h-5 text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
       </svg>
       <div>
-        <p className="text-sm font-medium text-red-700">{message}</p>
+        <p className="text-sm text-red-300 leading-relaxed">{message}</p>
         {onRetry && (
-          <button onClick={onRetry} className="text-xs text-red-600 hover:text-red-800 underline mt-1">
+          <button onClick={onRetry} className="text-xs text-red-400 hover:text-red-300 underline mt-2">
             {retryLabel}
           </button>
         )}

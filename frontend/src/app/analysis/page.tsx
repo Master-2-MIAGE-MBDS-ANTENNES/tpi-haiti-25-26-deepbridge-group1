@@ -113,10 +113,10 @@ function StenosisGauge({ label, percent, severity, reasons = [] }: {
   // coûteuse que cet écran puisse provoquer.
   if (percent == null) {
     return (
-      <div className="flex-1 bg-gray-50 rounded-xl p-4 border border-dashed border-gray-300">
-        <p className="text-xs text-gray-500 mb-1">{label}</p>
-        <div className="text-lg font-semibold text-gray-500 mb-1">Non mesurée</div>
-        <p className="text-xs text-amber-700 leading-snug">
+      <div className="flex-1 bg-slate-700/30 rounded-xl p-4 border border-dashed border-slate-600">
+        <p className="text-xs text-slate-500 mb-1">{label}</p>
+        <div className="text-lg font-semibold text-slate-400 mb-1">Non mesurée</div>
+        <p className="text-xs text-slate-500 leading-snug">
           {reasons.length > 0
             ? reasons.join(" ")
             : "La chaîne de mesure n'a pas produit de valeur pour ce côté. Ne pas interpréter comme une absence de sténose."}
@@ -126,26 +126,25 @@ function StenosisGauge({ label, percent, severity, reasons = [] }: {
   }
 
   const isCritical = percent >= 70;
-  const isMild = percent < 50;
-  const color = isCritical ? "text-red-600" : isMild ? "text-emerald-600" : "text-amber-600";
-  const barColor = isCritical ? "bg-red-500" : isMild ? "bg-emerald-500" : "bg-amber-500";
+  const color = isCritical ? "text-red-400" : "text-white";
+  const barColor = isCritical ? "bg-red-500" : "bg-sky-500";
 
   return (
-    <div className="flex-1 bg-gray-50 rounded-xl p-4 border border-gray-200">
-      <p className="text-xs text-gray-500 mb-1">{label}</p>
+    <div className="flex-1 bg-slate-700/30 rounded-xl p-4 border border-slate-600">
+      <p className="text-xs text-slate-500 mb-1">{label}</p>
       <div className={`text-3xl font-bold mb-1 ${color}`}>{percent}<span className="text-lg">%</span></div>
-      <p className="text-xs text-gray-500 mb-3">{severityLabel(severity)}</p>
-      <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
+      <p className="text-xs text-slate-400 mb-3">{severityLabel(severity)}</p>
+      <div className="h-2 bg-slate-700 rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-700 ${barColor}`}
           style={{ width: `${Math.min(percent, 100)}%` }}
         />
       </div>
-      <div className="flex justify-between text-[10px] text-gray-400 mt-1">
+      <div className="flex justify-between text-[10px] text-slate-600 mt-1">
         <span>0%</span><span>50%</span><span>100%</span>
       </div>
       {reasons.length > 0 && (
-        <p className="mt-3 pt-3 border-t border-amber-200 text-xs text-amber-800 leading-snug">
+        <p className="mt-3 pt-3 border-t border-slate-600 text-xs text-slate-400 leading-snug">
           {reasons.join(" ")}
         </p>
       )}
@@ -158,15 +157,15 @@ function StenosisGauge({ label, percent, severity, reasons = [] }: {
 function WarningsPanel({ warnings }: { warnings: string[] }) {
   if (warnings.length === 0) return null;
   return (
-    <div className="bg-amber-50 border border-amber-300 rounded-xl p-5">
-      <p className="text-sm font-semibold text-amber-900 mb-2">
+    <div className="bg-slate-700/30 border border-slate-600 rounded-xl p-5">
+      <p className="text-sm font-semibold text-slate-300 mb-2">
         {warnings.length === 1
           ? "Réserve sur cette analyse"
           : `${warnings.length} réserves sur cette analyse`}
       </p>
       <ul className="space-y-1.5">
         {warnings.map((w, i) => (
-          <li key={i} className="text-sm text-amber-900 leading-relaxed flex gap-2">
+          <li key={i} className="text-sm text-slate-400 leading-relaxed flex gap-2">
             <span aria-hidden className="shrink-0">•</span>
             <span>{w}</span>
           </li>
@@ -314,20 +313,17 @@ function RecommendationCard({ recommendation, rationale }: {
   recommendation: string;
   rationale: string;
 }) {
-  const cfg: Record<string, { bg: string; border: string; text: string; icon: string; label: string }> = {
-    surgery:    { bg: "bg-red-50",     border: "border-red-200",     text: "text-red-700",     icon: "🏥", label: "Chirurgie recommandée" },
-    medical:    { bg: "bg-blue-50",    border: "border-blue-200",    text: "text-blue-700",    icon: "💊", label: "Traitement médical" },
-    monitoring: { bg: "bg-emerald-50", border: "border-emerald-200", text: "text-emerald-700", icon: "👁", label: "Surveillance" },
+  const cfg: Record<string, { border: string; text: string; label: string }> = {
+    surgery:    { border: "border-red-500/40",     text: "text-red-300",    label: "Chirurgie recommandée" },
+    medical:    { border: "border-sky-500/40",     text: "text-sky-300",    label: "Traitement médical" },
+    monitoring: { border: "border-slate-600",      text: "text-slate-300",  label: "Surveillance" },
   };
   const c = cfg[recommendation] ?? cfg.monitoring;
 
   return (
-    <div className={`rounded-xl p-5 border ${c.bg} ${c.border}`}>
-      <div className="flex items-center gap-3 mb-2">
-        <span className="text-2xl">{c.icon}</span>
-        <span className={`text-base font-semibold ${c.text}`}>{c.label}</span>
-      </div>
-      {rationale && <p className="text-sm text-gray-600 leading-relaxed">{rationale}</p>}
+    <div className={`rounded-xl p-5 border bg-slate-700/30 ${c.border}`}>
+      <span className={`text-sm font-semibold ${c.text}`}>{c.label}</span>
+      {rationale && <p className="text-sm text-slate-400 leading-relaxed mt-2">{rationale}</p>}
     </div>
   );
 }
@@ -431,7 +427,7 @@ function PatientPicker({ onSelect }: { onSelect: (p: Patient) => void }) {
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           placeholder="Rechercher un patient par nom ou n° dossier…"
-          className="w-full pl-9 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
+          className="w-full pl-9 pr-4 py-2.5 border border-slate-600 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent bg-slate-700 text-slate-200 placeholder-slate-500"
         />
         {loading && (
           <span className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
@@ -439,19 +435,19 @@ function PatientPicker({ onSelect }: { onSelect: (p: Patient) => void }) {
       </div>
 
       {open && results.length > 0 && (
-        <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden max-h-64 overflow-y-auto">
+        <div className="absolute z-20 mt-1 w-full bg-slate-800 border border-slate-600 rounded-lg shadow-2xl overflow-hidden max-h-64 overflow-y-auto">
           {results.map((p) => (
             <button
               key={p.id}
               onMouseDown={() => { onSelect(p); setQuery(""); setOpen(false); }}
-              className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-sky-50 text-left transition-colors"
+              className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-sky-600/20 text-left transition-colors border-b border-slate-700/50 last:border-0"
             >
               <div>
-                <p className="text-sm font-medium text-gray-900">{p.first_name} {p.last_name}</p>
-                <p className="text-xs font-mono text-gray-400">{p.medical_record_number}</p>
+                <p className="text-sm font-medium text-slate-200">{p.first_name} {p.last_name}</p>
+                <p className="text-xs font-mono text-slate-500">{p.medical_record_number}</p>
               </div>
               {p.symptomatic && (
-                <span className="text-[10px] px-1.5 py-0.5 bg-red-100 text-red-600 rounded font-medium">Symptomatique</span>
+                <span className="text-[10px] px-1.5 py-0.5 bg-red-500/20 text-red-300 border border-red-500/30 rounded font-medium">Symptomatique</span>
               )}
             </button>
           ))}
@@ -477,6 +473,8 @@ function AnalysisContent() {
   const [selectedModel, setSelectedModel] = useState<ModelChoice>("base");
   const [series, setSeries] = useState<DatasetSeries[]>(DICOM_SERIES);
   const [seriesFromApi, setSeriesFromApi] = useState(false);
+  const [seriesSearch, setSeriesSearch] = useState("");
+  const [showOnlyTsa, setShowOnlyTsa] = useState(true);
   const [artifacts, setArtifacts] = useState<Record<string, Artifact[]>>({});
   // Identifiant d'analyse -> modèle demandé. Voir `variantDemandee`.
   const [demandes, setDemandes] = useState<Record<string, ModelVariant>>({});
@@ -623,6 +621,17 @@ function AnalysisContent() {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
+  const isTsaSeries = (s: DatasetSeries) => {
+    const txt = ((s.desc ?? "") + " " + s.label).toUpperCase();
+    return txt.includes("TSA") || txt.includes("TSAO");
+  };
+  const filteredSeries = series.filter((s) => {
+    if (showOnlyTsa && !isTsaSeries(s)) return false;
+    if (!seriesSearch) return true;
+    const q = seriesSearch.toLowerCase();
+    return s.label.toLowerCase().includes(q) || (s.desc ?? "").toLowerCase().includes(q);
+  });
+
   const isRunning = phase === "launching" || phase === "polling";
   // Avancement lu sur le `status` de l'analyse la moins avancée — en mode comparé,
   // deux analyses tournent et l'écran doit refléter la plus lente.
@@ -633,19 +642,19 @@ function AnalysisContent() {
     : 1;
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-slate-900">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
         {/* Breadcrumb */}
         {patient ? (
-          <Link href={`/patients/${patient.id}`} className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 transition-colors">
+          <Link href={`/patients/${patient.id}`} className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-sky-300 transition-colors">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
             {patient.first_name} {patient.last_name}
           </Link>
         ) : (
-          <Link href="/patients" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 transition-colors">
+          <Link href="/patients" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-sky-300 transition-colors">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
@@ -653,13 +662,16 @@ function AnalysisContent() {
           </Link>
         )}
 
-        <h1 className="text-2xl font-bold text-gray-900">Analyse carotidienne</h1>
+        <div>
+          <p className="text-sky-400 text-xs font-mono uppercase tracking-widest mb-1">Pipeline · NASCET / ECST</p>
+          <h1 className="text-2xl font-bold text-white">Analyse carotidienne</h1>
+        </div>
 
         {/* ── Carte patient + lancement ── */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
+        <div className="bg-slate-800 rounded-xl border border-slate-700 shadow-xl p-6 space-y-5">
           {/* Sélection / Info patient */}
           <div>
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Patient</p>
+            <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider mb-3">Patient</p>
 
             {/* Picker — visible seulement si pas encore de patient ET phase idle */}
             {!patient && phase === "idle" && (
@@ -670,19 +682,19 @@ function AnalysisContent() {
             {patient && (
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-slate-700 flex items-center justify-center text-sm font-bold text-white shrink-0">
+                  <div className="w-9 h-9 rounded-full bg-sky-600 flex items-center justify-center text-sm font-bold text-white shrink-0">
                     {patient.first_name[0]}{patient.last_name[0]}
                   </div>
                   <div>
-                    <p className="text-base font-bold text-gray-900">{patient.first_name} {patient.last_name}</p>
-                    <p className="text-xs font-mono text-gray-400">{patient.medical_record_number}</p>
+                    <p className="text-base font-bold text-white">{patient.first_name} {patient.last_name}</p>
+                    <p className="text-xs font-mono text-slate-400">{patient.medical_record_number}</p>
                   </div>
                 </div>
                 {/* Changer de patient — seulement si idle */}
                 {phase === "idle" && (
                   <button
                     onClick={() => setPatient(null)}
-                    className="text-xs text-gray-400 hover:text-gray-600 underline"
+                    className="text-xs text-slate-400 hover:text-sky-300 transition-colors"
                   >
                     Changer
                   </button>
@@ -693,14 +705,14 @@ function AnalysisContent() {
 
           {/* Statut lancement */}
           {phase === "launching" && (
-            <div className="flex items-center gap-2 text-sm text-sky-600">
-              <span className="w-4 h-4 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+            <div className="flex items-center gap-2 text-sm text-sky-300">
+              <span className="w-4 h-4 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
               Initialisation…
             </div>
           )}
 
           {phase === "done" && (
-            <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg">
+            <span className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
               </svg>
@@ -710,102 +722,181 @@ function AnalysisContent() {
 
           {/* Sélecteur de série DICOM — visible seulement à l'état idle */}
           {phase === "idle" && (
-            <div className="border-t border-gray-100 pt-5">
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                Série DICOM à analyser
-                {!seriesFromApi && <Badge tone="neutral">liste locale</Badge>}
-              </p>
-              <div className="space-y-2">
-                {series.map((serie) => (
-                  <label
-                    key={serie.id}
-                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                      selectedSerie === serie.path
-                        ? "border-sky-400 bg-sky-50"
-                        : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="dicom_serie"
-                      value={serie.path}
-                      checked={selectedSerie === serie.path}
-                      onChange={() => setSelectedSerie(serie.path)}
-                      className="mt-0.5 accent-sky-600"
-                    />
-                    <div>
-                      <p className={`text-sm font-medium ${selectedSerie === serie.path ? "text-sky-700" : "text-gray-800"}`}>
-                        {serie.label}
-                      </p>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        {serie.desc ?? (serie.n_slices ? `${serie.n_slices} coupes` : null)}
-                      </p>
-                      <p className="text-xs font-mono text-gray-400 mt-0.5 break-all">{serie.path}</p>
-                    </div>
-                  </label>
-                ))}
+            <div className="border-t border-slate-700 pt-5 space-y-6">
+
+              {/* ── Série DICOM ── */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider flex items-center gap-2">
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
+                    </svg>
+                    Série DICOM à analyser
+                    {!seriesFromApi && <Badge tone="neutral">locale</Badge>}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => { setShowOnlyTsa(!showOnlyTsa); }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                        showOnlyTsa
+                          ? "bg-sky-600/20 border-sky-500/50 text-sky-300"
+                          : "bg-slate-700 border-slate-600 text-slate-400 hover:border-slate-500"
+                      }`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${showOnlyTsa ? "bg-sky-400" : "bg-slate-500"}`} />
+                      TSA uniquement
+                    </button>
+                    <span className="text-[11px] text-slate-500 tabular-nums">
+                      {filteredSeries.length}/{series.length}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Barre de recherche */}
+                <div className="relative mb-2">
+                  <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 15.803 7.5 7.5 0 0015.803 15.803z" />
+                  </svg>
+                  <input
+                    type="text"
+                    value={seriesSearch}
+                    onChange={(e) => setSeriesSearch(e.target.value)}
+                    placeholder="Filtrer par description…"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-600 rounded-md focus:outline-none focus:ring-1 focus:ring-sky-500 focus:border-sky-500 bg-slate-700 text-slate-200 placeholder-slate-500"
+                  />
+                  {seriesSearch && (
+                    <button onClick={() => setSeriesSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+
+                {/* Liste compacte avec scroll */}
+                <div className="border border-slate-600 rounded-lg overflow-hidden">
+                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-700/60 scrollbar-thin">
+                    {filteredSeries.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-slate-500">
+                        Aucune série ne correspond au filtre.
+                      </div>
+                    ) : filteredSeries.map((serie) => {
+                      const isSelected = selectedSerie === serie.path;
+                      const isTsa = isTsaSeries(serie);
+                      return (
+                        <button
+                          key={serie.id}
+                          onClick={() => setSelectedSerie(serie.path)}
+                          className={`w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors ${
+                            isSelected
+                              ? "bg-sky-600/15 border-l-2 border-l-sky-400"
+                              : "hover:bg-slate-700/60 border-l-2 border-l-transparent"
+                          }`}
+                        >
+                          <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+                            isSelected ? "bg-sky-600/30" : "bg-slate-700"
+                          }`}>
+                            <svg className={`w-3.5 h-3.5 ${isSelected ? "text-sky-300" : "text-slate-500"}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+                            </svg>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className={`text-xs font-medium truncate ${isSelected ? "text-sky-200" : "text-slate-200"}`}>
+                              {serie.desc ?? serie.label}
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate mt-0.5">{serie.label}</p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isTsa && (
+                              <span className="text-[10px] px-1.5 py-0.5 bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded font-medium">TSA</span>
+                            )}
+                            {serie.n_slices != null && (
+                              <span className="text-[10px] px-1.5 py-0.5 bg-slate-700 text-slate-400 rounded font-mono">
+                                {serie.n_slices} sl.
+                              </span>
+                            )}
+                            {isSelected && (
+                              <svg className="w-3.5 h-3.5 text-sky-400" fill="currentColor" viewBox="0 0 20 20">
+                                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clipRule="evenodd" />
+                              </svg>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
-              {/* Sélecteur de modèle */}
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mt-6 mb-3">
-                Modèle de segmentation
-              </p>
-              <div className="space-y-2">
-                {MODEL_OPTIONS.map((m) => (
-                  <label
-                    key={m.id}
-                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                      selectedModel === m.id
-                        ? "border-sky-400 bg-sky-50"
-                        : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="ml_model"
-                      value={m.id}
-                      checked={selectedModel === m.id}
-                      onChange={() => setSelectedModel(m.id)}
-                      className="mt-0.5 accent-sky-600"
-                    />
-                    <div>
-                      <p className={`text-sm font-medium flex items-center gap-2 ${selectedModel === m.id ? "text-sky-700" : "text-gray-800"}`}>
-                        {m.label}
+              {/* ── Modèle de segmentation ── */}
+              <div>
+                <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider mb-3 flex items-center gap-2">
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 3v1.5M4.5 8.25H3m18 0h-1.5M4.5 12H3m18 0h-1.5m-15 3.75H3m18 0h-1.5M8.25 19.5V21M12 3v1.5m0 15V21m3.75-18v1.5m0 15V21m-9-1.5h10.5a2.25 2.25 0 002.25-2.25V6.75a2.25 2.25 0 00-2.25-2.25H6.75A2.25 2.25 0 004.5 6.75v10.5a2.25 2.25 0 002.25 2.25zm.75-12h9v9h-9v-9z" />
+                  </svg>
+                  Modèle de segmentation
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {MODEL_OPTIONS.map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => setSelectedModel(m.id)}
+                      className={`flex flex-col items-start gap-1 p-3 rounded-lg border text-left transition-all ${
+                        selectedModel === m.id
+                          ? "border-sky-500 bg-sky-600/20 shadow-sm"
+                          : "border-slate-600 hover:border-slate-500 hover:bg-slate-700/60"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 w-full">
+                        <div className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                          selectedModel === m.id ? "border-sky-400 bg-sky-500" : "border-slate-500"
+                        }`}>
+                          {selectedModel === m.id && <div className="w-1.5 h-1.5 bg-white rounded-full" />}
+                        </div>
+                        <span className={`text-xs font-semibold truncate ${selectedModel === m.id ? "text-sky-200" : "text-slate-300"}`}>
+                          {m.label}
+                        </span>
                         {!m.available && (
-                          <span className="text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded font-medium">
+                          <span className="ml-auto text-[10px] px-1.5 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded font-medium shrink-0">
                             à venir
                           </span>
                         )}
-                      </p>
-                      <p className="text-xs text-gray-500 mt-0.5">{m.desc}</p>
-                    </div>
-                  </label>
-                ))}
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-tight pl-6">{m.desc}</p>
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <button
-                onClick={handleLaunch}
-                disabled={!patientId}
-                className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 010 1.972l-11.54 6.347a1.125 1.125 0 01-1.667-.986V5.653z" />
-                </svg>
-                Lancer l&apos;analyse
-              </button>
+              {/* ── Bouton lancement ── */}
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  onClick={handleLaunch}
+                  disabled={!patientId || filteredSeries.length === 0}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-sm hover:shadow-md"
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 010 1.972l-11.54 6.347a1.125 1.125 0 01-1.667-.986V5.653z" />
+                  </svg>
+                  Lancer l&apos;analyse
+                </button>
+                {!patientId && (
+                  <p className="text-xs text-slate-500">Sélectionnez un patient pour continuer</p>
+                )}
+              </div>
             </div>
           )}
         </div>
 
         {/* ── Avancement ── */}
         {(isRunning || phase === "done") && (
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-6">
+          <div className="bg-slate-800 rounded-xl border border-slate-700 shadow-xl p-6">
+            <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider mb-6">
               Avancement
             </p>
 
             <div className="relative">
-              <div className="absolute top-5 left-[16.66%] right-[16.66%] h-0.5 bg-gray-200 z-0" />
+              <div className="absolute top-5 left-[16.66%] right-[16.66%] h-0.5 bg-slate-600 z-0" />
               <div
                 className="absolute top-5 left-[16.66%] h-0.5 bg-sky-500 z-0 transition-all duration-500"
                 style={{ width: `calc(${((activePhase - 1) / (PHASES.length - 1)) * 66.66}%)` }}
@@ -822,8 +913,8 @@ function AnalysisContent() {
                         isDone
                           ? "bg-sky-500 border-sky-500 text-white"
                           : isActive
-                          ? "bg-white border-sky-500 text-sky-500"
-                          : "bg-white border-gray-300 text-gray-400"
+                          ? "bg-slate-800 border-sky-400 text-sky-400"
+                          : "bg-slate-700 border-slate-600 text-slate-500"
                       }`}>
                         {isDone ? (
                           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -841,7 +932,7 @@ function AnalysisContent() {
                         {p.label}
                       </p>
                       {isActive && (
-                        <p className="text-[10px] text-gray-400 text-center leading-tight">{p.desc}</p>
+                        <p className="text-[10px] text-slate-500 text-center leading-tight">{p.desc}</p>
                       )}
                     </div>
                   );
@@ -852,32 +943,32 @@ function AnalysisContent() {
             {/* Barre indéterminée : la durée d'une inférence n'est pas connue à
                 l'avance, une progression en pourcentage serait inventée. */}
             {isRunning && (
-              <div className="mt-6 h-1 bg-gray-100 rounded-full overflow-hidden">
+              <div className="mt-6 h-1 bg-slate-700 rounded-full overflow-hidden">
                 <div className="h-full w-1/3 bg-sky-400 rounded-full animate-[pulse_1.5s_ease-in-out_infinite]" />
               </div>
             )}
 
             {isRunning && (
               <div className="mt-4 flex items-center justify-between text-xs text-gray-400">
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5 text-slate-400">
                   <span className="w-2 h-2 bg-sky-400 rounded-full animate-pulse" />
                   Analyse en cours — le serveur ne détaille pas l&apos;étape courante
                 </span>
-                <span className="font-mono">{formatElapsed(elapsed)}</span>
+                <span className="font-mono text-slate-400">{formatElapsed(elapsed)}</span>
               </div>
             )}
 
             {phase === "done" && analysis?.completed_at && (
-              <div className="mt-6 pt-4 border-t border-gray-100 text-xs text-gray-400">
+              <div className="mt-6 pt-4 border-t border-slate-700 text-xs text-slate-500">
                 Terminée le {formatDate(analysis.completed_at)}
               </div>
             )}
 
-            <details className="mt-4 pt-4 border-t border-gray-100">
-              <summary className="text-xs text-gray-400 cursor-pointer hover:text-gray-600">
+            <details className="mt-4 pt-4 border-t border-slate-700">
+              <summary className="text-xs text-slate-500 cursor-pointer hover:text-slate-300 transition-colors">
                 Étapes exécutées par le worker
               </summary>
-              <ol className="mt-2 space-y-1 text-xs text-gray-500 list-decimal list-inside">
+              <ol className="mt-2 space-y-1 text-xs text-slate-500 list-decimal list-inside">
                 {WORKER_STEPS.map((e) => <li key={e}>{e}</li>)}
               </ol>
             </details>
@@ -913,8 +1004,8 @@ function AnalysisContent() {
 
         {/* ── Résultats comparés (base vs finetuné) ── */}
         {phase === "done" && isComparison && baseAnalysis && tunedAnalysis && (
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+          <div className="bg-slate-800 rounded-xl border border-slate-700 shadow-xl p-6 space-y-5">
+            <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider">
               Comparaison des modèles — NASCET
             </p>
 
@@ -934,7 +1025,7 @@ function AnalysisContent() {
 
               return (
                 <div key={side}>
-                  <p className="text-sm font-medium text-gray-700 mb-2">
+                  <p className="text-sm font-medium text-slate-300 mb-2">
                     Carotide {side === "right" ? "droite" : "gauche"}
                   </p>
                   <div className="flex gap-4 items-start">
@@ -976,7 +1067,7 @@ function AnalysisContent() {
             })}
 
             {tunedAnalysis.model_variant !== "finetuned" && (
-              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+              <p className="text-xs text-slate-400 bg-slate-700/40 border border-slate-600 rounded-lg p-3">
                 La colonne « Finetuné » a été servie par le modèle{" "}
                 <span className="font-mono">{tunedAnalysis.model_variant}</span> : les poids
                 finetunés n&apos;existent pas encore. L&apos;écart affiché ci-dessus est donc
@@ -984,7 +1075,7 @@ function AnalysisContent() {
               </p>
             )}
 
-            <p className="text-xs text-gray-400 border-t border-gray-100 pt-4">
+            <p className="text-xs text-slate-500 border-t border-slate-700 pt-4">
               Les deux analyses portent sur la même série DICOM. Résultats simulés tant que
               <span className="font-mono"> MockAnalysisEngine </span> est branché et que les
               poids finetunés ne sont pas produits.
@@ -993,14 +1084,14 @@ function AnalysisContent() {
             <div className="flex gap-3">
               <button
                 onClick={() => { setPhase("idle"); setAnalyses([]); setElapsed(0); setArtifacts({}); setDemandes({}); }}
-                className="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                className="px-4 py-2 text-sm font-medium text-slate-300 border border-slate-600 rounded-lg hover:bg-slate-700 transition-colors"
               >
                 Nouvelle analyse
               </button>
               {patient && (
                 <Link
                   href={`/patients/${patient.id}`}
-                  className="px-4 py-2 text-sm font-medium text-sky-600 border border-sky-200 rounded-lg hover:bg-sky-50 transition-colors"
+                  className="px-4 py-2 text-sm font-medium text-sky-300 border border-sky-500/40 rounded-lg hover:bg-sky-600/20 transition-colors"
                 >
                   Retour au dossier patient
                 </Link>
@@ -1047,24 +1138,24 @@ function AnalysisContent() {
                 action={<Badge tone="warn">valeurs de démonstration</Badge>}
               >
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="text-center p-4 bg-emerald-50 rounded-lg border border-emerald-200">
-                    <p className="text-3xl font-bold text-emerald-700">
+                  <div className="text-center p-4 bg-slate-700/40 rounded-lg border border-slate-600">
+                    <p className="text-3xl font-bold text-white">
                       {Math.round(analysis.success_probability * 100)}%
                     </p>
-                    <p className="text-xs text-emerald-600 mt-1">Probabilité de succès opératoire</p>
+                    <p className="text-xs text-slate-400 mt-1">Probabilité de succès opératoire</p>
                   </div>
                   <div className={`text-center p-4 rounded-lg border ${
                     (analysis.complication_risk ?? 0) >= 0.1
-                      ? "bg-red-50 border-red-200"
-                      : "bg-gray-50 border-gray-200"
+                      ? "bg-red-500/8 border-red-500/30"
+                      : "bg-slate-700/40 border-slate-600"
                   }`}>
                     <p className={`text-3xl font-bold ${
-                      (analysis.complication_risk ?? 0) >= 0.1 ? "text-red-700" : "text-gray-700"
+                      (analysis.complication_risk ?? 0) >= 0.1 ? "text-red-400" : "text-white"
                     }`}>
                       {Math.round((analysis.complication_risk ?? 0) * 100)}%
                     </p>
                     <p className={`text-xs mt-1 ${
-                      (analysis.complication_risk ?? 0) >= 0.1 ? "text-red-600" : "text-gray-500"
+                      (analysis.complication_risk ?? 0) >= 0.1 ? "text-red-400/70" : "text-slate-400"
                     }`}>Risque de complication</p>
                   </div>
                 </div>
@@ -1082,8 +1173,8 @@ function AnalysisContent() {
 
             {/* Recommandation */}
             {analysis.recommendation && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">
+              <div className="bg-slate-800 rounded-xl border border-slate-700 shadow-xl p-6">
+                <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider mb-4">
                   Recommandation clinique
                 </p>
                 <RecommendationCard
@@ -1100,11 +1191,11 @@ function AnalysisContent() {
 
             {/* Rapport LLM */}
             {analysis.llm_report && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">
+              <div className="bg-slate-800 rounded-xl border border-slate-700 shadow-xl p-6">
+                <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider mb-4">
                   Compte-rendu
                 </p>
-                <div className="prose prose-sm max-w-none text-gray-700 whitespace-pre-wrap">
+                <div className="prose prose-sm prose-invert max-w-none text-slate-300 whitespace-pre-wrap">
                   {analysis.llm_report}
                 </div>
               </div>
@@ -1114,14 +1205,14 @@ function AnalysisContent() {
             <div className="flex gap-3 pt-2">
               <button
                 onClick={() => { setPhase("idle"); setAnalyses([]); setElapsed(0); setArtifacts({}); setDemandes({}); }}
-                className="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                className="px-4 py-2 text-sm font-medium text-slate-300 border border-slate-600 rounded-lg hover:bg-slate-700 transition-colors"
               >
                 Nouvelle analyse
               </button>
               {patient && (
                 <Link
                   href={`/patients/${patient.id}`}
-                  className="px-4 py-2 text-sm font-medium text-sky-600 border border-sky-200 rounded-lg hover:bg-sky-50 transition-colors"
+                  className="px-4 py-2 text-sm font-medium text-sky-300 border border-sky-500/40 rounded-lg hover:bg-sky-600/20 transition-colors"
                 >
                   Retour au dossier patient
                 </Link>

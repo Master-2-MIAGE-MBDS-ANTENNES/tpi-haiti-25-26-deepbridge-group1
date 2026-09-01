@@ -33,68 +33,53 @@ function hasSurgicalData(a: AnalysisResponse) {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
+function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between py-3 border-b border-gray-100 last:border-0 gap-4">
-      <span className="text-sm text-gray-500 shrink-0">{label}</span>
-      <span className="text-sm text-gray-900 text-right">{value}</span>
+    <p className="text-[10px] font-bold text-sky-400 uppercase tracking-widest mb-3">{children}</p>
+  );
+}
+
+function DataRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2.5">
+      <span className="text-xs text-slate-500 shrink-0">{label}</span>
+      <span className="text-xs text-slate-200 text-right">{value}</span>
     </div>
   );
 }
 
+// Rouge uniquement pour sténose critique (≥70%), neutre sinon
 function stenosisColor(p: number) {
-  if (p >= 70) return { text: "text-red-600",    bar: "bg-red-500",    bg: "bg-red-50",    border: "border-red-100" };
-  if (p >= 50) return { text: "text-amber-600",  bar: "bg-amber-500",  bg: "bg-amber-50",  border: "border-amber-100" };
-  return               { text: "text-emerald-600", bar: "bg-emerald-500", bg: "bg-emerald-50", border: "border-emerald-100" };
-}
-
-function StenosisBar({ label, percent }: { label: string; percent: number | null | undefined }) {
-  if (percent == null) return null;
-  const c = stenosisColor(percent);
-  return (
-    <div className="flex-1">
-      <div className="flex justify-between items-baseline mb-1.5">
-        <span className="text-xs text-gray-500">{label}</span>
-        <span className={`text-sm font-bold ${c.text}`}>{percent}%</span>
-      </div>
-      <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-        <div
-          className={`h-full rounded-full transition-all duration-500 ${c.bar}`}
-          style={{ width: `${Math.min(percent, 100)}%` }}
-        />
-      </div>
-    </div>
-  );
+  if (p >= 70) return { text: "text-red-400", bar: "bg-red-500", border: "border-red-500/40" };
+  return               { text: "text-white",   bar: "bg-sky-500", border: "border-slate-700" };
 }
 
 function AnalysisStatusBadge({ status }: { status: string }) {
   const cfg: Record<string, string> = {
-    pending:   "bg-amber-50 text-amber-700 border-amber-200",
-    running:   "bg-blue-50 text-blue-700 border-blue-200",
-    completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    failed:    "bg-red-50 text-red-600 border-red-200",
+    pending:   "text-slate-400 border-slate-600",
+    running:   "text-sky-300 border-sky-500/40",
+    completed: "text-slate-300 border-slate-600",
+    failed:    "text-red-300 border-red-500/40",
   };
   const labels: Record<string, string> = {
-    pending:   "En attente",
-    running:   "En cours",
-    completed: "Terminé",
-    failed:    "Erreur",
+    pending: "En attente", running: "En cours", completed: "Terminé", failed: "Erreur",
   };
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-md border ${cfg[status] ?? "bg-gray-100 text-gray-600 border-gray-200"}`}>
-      {status === "running" && <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse" />}
+    <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded border ${cfg[status] ?? "text-slate-400 border-slate-600"}`}>
+      {status === "running" && <span className="w-1.5 h-1.5 bg-sky-400 rounded-full animate-pulse" />}
       {labels[status] ?? status}
     </span>
   );
 }
 
-function BoolChip({ label, value }: { label: string; value: boolean | null | undefined }) {
+// Neutre par défaut — rouge uniquement pour complications cliniquement actives
+function BoolChip({ label, value, danger = false }: { label: string; value: boolean | null | undefined; danger?: boolean }) {
   if (value == null) return null;
+  if (!value) return null; // n'afficher que ce qui est présent/positif
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${
-      value ? "bg-red-50 text-red-700 border border-red-200" : "bg-gray-100 text-gray-500 border border-gray-200"
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs border ${
+      danger ? "text-red-300 border-red-500/40 bg-red-500/5" : "text-slate-300 border-slate-600"
     }`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${value ? "bg-red-500" : "bg-gray-400"}`} />
       {label}
     </span>
   );
@@ -102,375 +87,331 @@ function BoolChip({ label, value }: { label: string; value: boolean | null | und
 
 function SurgicalBlock({ a }: { a: AnalysisResponse }) {
   if (!hasSurgicalData(a)) return null;
-
   const technique = a.surgical_technique === 1 ? "Patch" : a.surgical_technique === 2 ? "Éversion" : null;
   const anomalyNote = a.anomaly_note && a.anomaly_note !== "0" ? a.anomaly_note : null;
-
   const hasComplications = a.neurological_complication || a.ait_avc || a.cardiac_complication
     || a.complication_at30_days || a.anomaly || a.hematoma || a.re_intervention;
-
   return (
-    <div className="mt-4 pt-4 border-t border-gray-100">
-      <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">
-        Dossier chirurgical
-      </p>
-
-      {/* Informations principales */}
-      <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs mb-3">
-        {a.intervention_date && (
-          <div className="flex gap-1.5">
-            <span className="text-gray-400 shrink-0">Date :</span>
-            <span className="font-medium text-gray-700">{formatDate(a.intervention_date)}</span>
-          </div>
-        )}
-        {technique && (
-          <div className="flex gap-1.5">
-            <span className="text-gray-400 shrink-0">Technique :</span>
-            <span className="font-medium text-gray-700">{technique}</span>
-          </div>
-        )}
-        {a.surgery_start_time && a.surgery_end_time && (
-          <div className="flex gap-1.5">
-            <span className="text-gray-400 shrink-0">Horaires :</span>
-            <span className="font-medium text-gray-700">{a.surgery_start_time} → {a.surgery_end_time}</span>
-          </div>
-        )}
+    <div className="mt-3 pt-3 border-t border-slate-700/40">
+      <p className="text-[10px] font-bold text-sky-400/60 uppercase tracking-widest mb-2">Chirurgie</p>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs mb-2">
+        {a.intervention_date && <span className="text-slate-500">Date : <span className="text-slate-300">{formatDate(a.intervention_date)}</span></span>}
+        {technique && <span className="text-slate-500">Technique : <span className="text-slate-300">{technique}</span></span>}
         {a.clamping_duration_minutes != null && a.clamping_duration_minutes > 0 && (
-          <div className="flex gap-1.5">
-            <span className="text-gray-400 shrink-0">Clampage :</span>
-            <span className="font-medium text-gray-700">{a.clamping_duration_minutes} min</span>
-          </div>
+          <span className="text-slate-500">Clampage : <span className="text-slate-300">{a.clamping_duration_minutes} min</span></span>
         )}
       </div>
-
-      {/* Actes associés */}
-      <div className="flex flex-wrap gap-1.5 mb-3">
+      <div className="flex flex-wrap gap-1.5 mb-2">
         <BoolChip label="Shunt" value={a.shunt_used} />
         <BoolChip label="Artériographie" value={a.arteriography} />
-        <BoolChip label="Réintervention" value={a.re_intervention} />
-        <BoolChip label="Hématome" value={a.hematoma} />
+        <BoolChip label="Réintervention" value={a.re_intervention} danger />
+        <BoolChip label="Hématome" value={a.hematoma} danger />
       </div>
-
-      {/* Complications */}
       {hasComplications && (
-        <div className="mb-3">
-          <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Complications</p>
-          <div className="flex flex-wrap gap-1.5">
-            <BoolChip label="Complication neurologique" value={a.neurological_complication} />
-            <BoolChip label="AIT / AVC" value={a.ait_avc} />
-            <BoolChip label="Complication cardiaque" value={a.cardiac_complication} />
-            <BoolChip label="Complication J30" value={a.complication_at30_days} />
-            {a.anomaly && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-orange-50 text-orange-700 border border-orange-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-                Anomalie{anomalyNote ? ` : ${anomalyNote}` : ""}
-              </span>
-            )}
-          </div>
+        <div className="flex flex-wrap gap-1.5 mb-2">
+          <BoolChip label="Complication neuro" value={a.neurological_complication} danger />
+          <BoolChip label="AIT / AVC" value={a.ait_avc} danger />
+          <BoolChip label="Complication cardiaque" value={a.cardiac_complication} danger />
+          <BoolChip label="Complication J30" value={a.complication_at30_days} danger />
+          {a.anomaly && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs text-red-300 border border-red-500/40 bg-red-500/5">
+              Anomalie{anomalyNote ? ` : ${anomalyNote}` : ""}
+            </span>
+          )}
         </div>
       )}
-
-      {/* Commentaires */}
       {a.surgery_comments && (
-        <p className="text-xs text-gray-600 italic bg-gray-50 rounded px-3 py-2">
-          {a.surgery_comments}
-        </p>
+        <p className="text-xs text-slate-500 italic">{a.surgery_comments}</p>
       )}
     </div>
   );
 }
 
-const REC_CFG: Record<string, { label: string; icon: string; cls: string }> = {
-  surgery:    { label: "Chirurgie recommandée", icon: "🏥", cls: "bg-red-50 text-red-700 border-red-200" },
-  medical:    { label: "Traitement médical",    icon: "💊", cls: "bg-blue-50 text-blue-700 border-blue-200" },
-  monitoring: { label: "Surveillance",          icon: "👁",  cls: "bg-gray-100 text-gray-600 border-gray-200" },
+const REC_LABELS: Record<string, string> = {
+  surgery:    "Chirurgie recommandée",
+  medical:    "Traitement médical",
+  monitoring: "Surveillance",
 };
-
 function RecBadge({ rec }: { rec: string }) {
-  const c = REC_CFG[rec] ?? { label: rec, icon: "•", cls: "bg-gray-100 text-gray-600 border-gray-200" };
+  const label = REC_LABELS[rec] ?? rec;
+  // Rouge uniquement pour chirurgie (décision critique)
+  const cls = rec === "surgery"
+    ? "text-red-300 border-red-500/40"
+    : "text-slate-400 border-slate-600";
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${c.cls}`}>
-      <span>{c.icon}</span>
-      {c.label}
-    </span>
+    <span className={`text-xs px-2.5 py-0.5 rounded-full border ${cls}`}>{label}</span>
   );
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function PatientDetailPage({ params }: { params: { id: string } }) {
-  const [patient,  setPatient]  = useState<Patient | null>(null);
-  const [analyses, setAnalyses] = useState<AnalysisResponse[]>([]);
-  const [loading,  setLoading]  = useState(true);
-  const [error,    setError]    = useState<string | null>(null);
+  const [patient,    setPatient]    = useState<Patient | null>(null);
+  const [analyses,   setAnalyses]   = useState<AnalysisResponse[]>([]);
+  const [loading,    setLoading]    = useState(true);
+  const [error,      setError]      = useState<string | null>(null);
   const [showUpload, setShowUpload] = useState(false);
 
   const load = useCallback(async () => {
     try {
       setLoading(true); setError(null);
-      const [p, a] = await Promise.all([
-        api.getPatient(params.id),
-        api.getPatientAnalyses(params.id),
-      ]);
+      const [p, a] = await Promise.all([api.getPatient(params.id), api.getPatientAnalyses(params.id)]);
       setPatient(p);
       setAnalyses(a.sort((x, y) => new Date(y.created_at).getTime() - new Date(x.created_at).getTime()));
     } catch {
       setError("Patient introuvable ou erreur de chargement.");
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   }, [params.id]);
 
   useEffect(() => { load(); }, [load]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="flex flex-col items-center gap-3 text-gray-400">
-          <div className="w-7 h-7 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm">Chargement du dossier…</p>
-        </div>
+  if (loading) return (
+    <div className="flex items-center justify-center min-h-screen bg-slate-900">
+      <div className="flex flex-col items-center gap-3 text-slate-500">
+        <span className="w-7 h-7 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+        <p className="text-sm">Chargement du dossier…</p>
       </div>
-    );
-  }
+    </div>
+  );
 
-  if (error || !patient) {
-    return (
-      <div className="max-w-2xl mx-auto px-4 py-16 text-center">
-        <p className="text-lg font-semibold text-gray-700 mb-2">Patient introuvable</p>
-        <p className="text-sm text-gray-500 mb-6">{error}</p>
-        <Link href="/patients" className="text-sky-600 hover:underline text-sm">← Retour à la liste</Link>
+  if (error || !patient) return (
+    <div className="min-h-screen bg-slate-900 flex items-center justify-center">
+      <div className="text-center">
+        <p className="text-slate-300 font-semibold mb-2">Patient introuvable</p>
+        <p className="text-sm text-slate-500 mb-6">{error}</p>
+        <Link href="/patients" className="text-sky-400 hover:text-sky-300 text-sm">← Retour à la liste</Link>
       </div>
-    );
-  }
+    </div>
+  );
 
   const age  = calcAge(patient.date_of_birth);
   const init = initials(patient.first_name, patient.last_name);
-
   const lastCompleted = analyses.find((a) => a.status === "completed");
   const maxStenosis = lastCompleted
-    ? Math.max(
-        lastCompleted.right_carotid?.nascet_percent ?? 0,
-        lastCompleted.left_carotid?.nascet_percent ?? 0,
-      )
+    ? Math.max(lastCompleted.right_carotid?.nascet_percent ?? 0, lastCompleted.left_carotid?.nascet_percent ?? 0)
     : null;
 
   return (
     <>
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-5">
+    <div className="min-h-screen bg-slate-900">
 
-        {/* Breadcrumb */}
-        <Link href="/patients" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 transition-colors">
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
-          Liste des patients
-        </Link>
+      {/* ── Barre patient ── */}
+      <div className="border-b border-slate-700/60 bg-slate-900/95 backdrop-blur sticky top-0 z-10">
+        <div className="max-w-6xl mx-auto px-6 py-4 flex items-center gap-4">
+          <Link href="/patients" className="text-slate-500 hover:text-slate-300 transition-colors mr-1">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+          </Link>
 
-        {/* ── Hero ── */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-          <div className="flex items-center gap-5 flex-wrap">
-            <div className="w-14 h-14 rounded-full bg-slate-700 flex items-center justify-center text-lg font-bold text-white flex-shrink-0">
-              {init}
-            </div>
-            <div className="flex-1 min-w-0">
-              <h1 className="text-xl font-bold text-gray-900">
-                {patient.first_name} {patient.last_name}
-              </h1>
-              <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                <span className="text-sm font-mono text-gray-500">{patient.medical_record_number}</span>
-                {patient.symptomatic && (
-                  <span className="text-xs px-2 py-0.5 rounded border border-red-200 text-red-600 bg-red-50">
-                    Symptomatique
-                  </span>
-                )}
-              </div>
-            </div>
-            <button
-              onClick={() => setShowUpload(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
-              </svg>
-              Importer DICOM
-            </button>
-            <Link
-              href={`/analysis?patient=${patient.id}`}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 transition-colors"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18" />
-              </svg>
-              Lancer une analyse
-            </Link>
+          {/* Avatar */}
+          <div className="w-9 h-9 rounded-full bg-sky-600/20 border border-sky-500/40 flex items-center justify-center text-sm font-bold text-sky-300 shrink-0">
+            {init}
           </div>
+
+          {/* Identité */}
+          <div className="flex-1 min-w-0">
+            <span className="font-semibold text-white text-base">{patient.first_name} {patient.last_name}</span>
+            <span className="ml-3 text-xs font-mono text-slate-500">{patient.medical_record_number}</span>
+            {age != null && <span className="ml-2 text-xs text-slate-500">{age} ans</span>}
+          </div>
+
+          {/* Statut */}
+          <span className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${
+            patient.symptomatic
+              ? "bg-red-500/10 text-red-300 border-red-500/30"
+              : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+          }`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${patient.symptomatic ? "bg-red-400" : "bg-emerald-400"}`} />
+            {patient.symptomatic ? "Symptomatique" : "Asymptomatique"}
+          </span>
+
+          {/* Actions */}
+          <button
+            onClick={() => setShowUpload(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 rounded-lg hover:bg-slate-700 transition-colors"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+            </svg>
+            Import DICOM
+          </button>
+          <Link
+            href={`/analysis?patient=${patient.id}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-500 transition-colors"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
+            </svg>
+            Analyser
+          </Link>
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      {/* ── Corps ── */}
+      <div className="max-w-6xl mx-auto px-6 py-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-          {/* ── Colonne gauche ── */}
-          <div className="space-y-5">
+        {/* ── Panneau gauche — dossier patient ── */}
+        <div className="space-y-px sticky top-[65px] self-start">
 
-            {/* Infos personnelles */}
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-              <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1">
-                Informations personnelles
-              </p>
-              <InfoRow label="Date de naissance" value={
-                <>{formatDate(patient.date_of_birth)}{age != null && <span className="text-gray-400 ml-1.5">({age} ans)</span>}</>
-              } />
-              <InfoRow label="Sexe" value={
-                patient.sex === "M" ? "Homme" : patient.sex === "F" ? "Femme" : patient.sex || "—"
-              } />
-              <InfoRow label="N° Dossier" value={
-                <span className="font-mono">{patient.medical_record_number}</span>
-              } />
-            </div>
-
-            {/* Dernier résultat sténose */}
-            {maxStenosis != null && (() => {
-              const c = stenosisColor(maxStenosis);
-              const severity = lastCompleted?.right_carotid?.nascet_percent ?? 0 >= (lastCompleted?.left_carotid?.nascet_percent ?? 0)
-                ? lastCompleted?.right_carotid?.severity
-                : lastCompleted?.left_carotid?.severity;
-              return (
-                <div className={`rounded-xl border shadow-sm p-5 ${c.bg} ${c.border}`}>
-                  <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">
-                    Dernier résultat NASCET
-                  </p>
-                  <div className="flex items-baseline gap-3 mb-3">
-                    <span className={`text-4xl font-black ${c.text}`}>{maxStenosis}%</span>
-                    {severity && (
-                      <span className={`text-sm font-medium ${c.text} opacity-75`}>{severityLabel(severity)}</span>
-                    )}
-                  </div>
-                  <div className="h-2.5 bg-white/60 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${c.bar}`}
-                      style={{ width: `${maxStenosis}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between text-[10px] text-gray-400 mt-1">
-                    <span>0%</span><span>50%</span><span>100%</span>
-                  </div>
-                  {lastCompleted?.recommendation && (
-                    <div className="mt-3">
-                      <RecBadge rec={lastCompleted.recommendation} />
-                    </div>
-                  )}
+          {/* Résultat NASCET si disponible */}
+          {maxStenosis != null && (() => {
+            const c = stenosisColor(maxStenosis);
+            const sev = (lastCompleted?.right_carotid?.nascet_percent ?? 0) >= (lastCompleted?.left_carotid?.nascet_percent ?? 0)
+              ? lastCompleted?.right_carotid?.severity
+              : lastCompleted?.left_carotid?.severity;
+            return (
+              <div className={`rounded-t-xl bg-slate-800 border border-b-0 ${c.border} px-5 pt-5 pb-4`}>
+                <SectionLabel>Dernier résultat NASCET</SectionLabel>
+                <div className="flex items-end gap-3 mb-3">
+                  <span className={`text-5xl font-black leading-none ${c.text}`}>{maxStenosis}%</span>
+                  {sev && <span className={`text-sm font-medium ${c.text} opacity-60 mb-1`}>{severityLabel(sev)}</span>}
                 </div>
-              );
-            })()}
-
-            {/* Facteurs de risque */}
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-              <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">
-                Facteurs de risque
-              </p>
-              {patient.risk_factors.length === 0 ? (
-                <p className="text-sm text-gray-400 italic">Aucun renseigné</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {patient.risk_factors.map((rf: string) => (
-                    <span key={rf} className="px-2.5 py-1 bg-gray-100 text-gray-600 text-xs rounded border border-gray-200">
-                      {rf}
-                    </span>
-                  ))}
+                <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                  <div className={`h-full rounded-full ${c.bar}`} style={{ width: `${maxStenosis}%` }} />
                 </div>
-              )}
-            </div>
+                <div className="flex justify-between text-[9px] text-slate-600 mt-1 mb-3">
+                  <span>0%</span><span>50%</span><span>100%</span>
+                </div>
+                {lastCompleted?.recommendation && <RecBadge rec={lastCompleted.recommendation} />}
+              </div>
+            );
+          })()}
 
-            {/* Notes */}
-            {patient.notes && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-                <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                  Notes cliniques
-                </p>
-                <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
-                  {patient.notes}
-                </p>
+          {/* Bloc unique dossier */}
+          <div className={`bg-slate-800 border border-slate-700 px-5 py-5 ${maxStenosis != null ? "" : "rounded-t-xl"}`}>
+            <SectionLabel>Identité</SectionLabel>
+            <div className="divide-y divide-slate-700/40">
+              <DataRow label="Né(e) le" value={
+                <>{formatDate(patient.date_of_birth)}{age != null && <span className="text-slate-500 ml-1">({age} ans)</span>}</>
+              } />
+              <DataRow label="Sexe" value={patient.sex === "M" ? "Homme" : patient.sex === "F" ? "Femme" : patient.sex || "—"} />
+              <DataRow label="N° Dossier" value={<span className="font-mono text-slate-400">{patient.medical_record_number}</span>} />
+            </div>
+          </div>
+
+          {/* Facteurs de risque */}
+          <div className="bg-slate-800 border border-t-0 border-slate-700 px-5 py-5">
+            <SectionLabel>Facteurs de risque</SectionLabel>
+            {patient.risk_factors.length === 0 ? (
+              <p className="text-xs text-slate-600 italic">Aucun renseigné</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {patient.risk_factors.map((rf: string) => (
+                  <span key={rf} className="px-2 py-0.5 text-xs text-sky-300 border border-sky-500/20 rounded-full bg-sky-500/5">
+                    {rf}
+                  </span>
+                ))}
               </div>
             )}
           </div>
 
-          {/* ── Colonne droite : analyses ── */}
-          <div className="lg:col-span-2">
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-gray-700">
-                  Historique des analyses
-                  {analyses.length > 0 && (
-                    <span className="ml-2 text-xs font-normal text-gray-400">({analyses.length})</span>
-                  )}
-                </h2>
-                <Link href={`/analysis?patient=${patient.id}`} className="text-xs text-sky-600 hover:text-sky-700 font-medium">
-                  + Nouvelle analyse
-                </Link>
-              </div>
-
-              {analyses.length === 0 ? (
-                <div className="py-16 text-center">
-                  <p className="text-sm font-medium text-gray-500">Aucune analyse disponible</p>
-                  <p className="text-xs text-gray-400 mt-1">Lancez une première analyse pour voir les résultats ici</p>
-                </div>
-              ) : (
-                <div className="divide-y divide-gray-100">
-                  {analyses.map((a) => (
-                    <div key={a.id} className="p-5">
-                      {/* En-tête analyse */}
-                      <div className="flex items-start justify-between gap-4 mb-2">
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                          <AnalysisStatusBadge status={a.status} />
-                          <span className="text-xs text-gray-400 font-mono">{a.id.slice(0, 8)}…</span>
-                        </div>
-                        {a.recommendation && <RecBadge rec={a.recommendation} />}
-                      </div>
-
-                      <p className="text-xs text-gray-400 mb-3">
-                        Créée le {formatDateTime(a.created_at)}
-                        {a.completed_at && ` · Terminée le ${formatDateTime(a.completed_at)}`}
-                      </p>
-
-                      {/* Résultats sténose */}
-                      {a.status === "completed" && (a.right_carotid || a.left_carotid) && (() => {
-                        const maxP = Math.max(a.right_carotid?.nascet_percent ?? 0, a.left_carotid?.nascet_percent ?? 0);
-                        const c = stenosisColor(maxP);
-                        return (
-                          <div className={`flex gap-6 p-3 rounded-lg mb-3 border ${c.bg} ${c.border}`}>
-                            <StenosisBar label="Carotide droite (NASCET)" percent={a.right_carotid?.nascet_percent} />
-                            <StenosisBar label="Carotide gauche (NASCET)" percent={a.left_carotid?.nascet_percent} />
-                          </div>
-                        );
-                      })()}
-
-                      {/* Probabilités */}
-                      {a.status === "completed" && a.success_probability != null && (
-                        <div className="flex gap-5 text-xs text-gray-500 mb-3">
-                          <span>Succès opératoire : <span className="font-semibold text-gray-700">{Math.round(a.success_probability * 100)}%</span></span>
-                          <span>Risque complication : <span className={`font-semibold ${(a.complication_risk ?? 0) >= 0.1 ? "text-red-600" : "text-gray-700"}`}>{Math.round((a.complication_risk ?? 0) * 100)}%</span></span>
-                        </div>
-                      )}
-
-                      {/* En cours */}
-                      {a.status === "running" && (
-                        <p className="text-xs text-blue-500 flex items-center gap-2 mb-3">
-                          <span className="w-3 h-3 border border-blue-400 border-t-transparent rounded-full animate-spin" />
-                          Analyse en cours…
-                        </p>
-                      )}
-
-                      {/* Dossier chirurgical */}
-                      <SurgicalBlock a={a} />
-                    </div>
-                  ))}
-                </div>
-              )}
+          {/* Notes cliniques */}
+          {patient.notes && (
+            <div className="bg-slate-800 border border-t-0 border-slate-700 rounded-b-xl px-5 py-5">
+              <SectionLabel>Notes cliniques</SectionLabel>
+              <p className="text-xs text-slate-400 leading-relaxed whitespace-pre-wrap">{patient.notes}</p>
             </div>
-          </div>
+          )}
+          {!patient.notes && (
+            <div className="rounded-b-xl bg-slate-800 border border-t-0 border-slate-700 h-2" />
+          )}
         </div>
 
+        {/* ── Panneau droit — analyses ── */}
+        <div className="lg:col-span-2 flex flex-col">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <p className="text-[10px] font-bold text-sky-400 uppercase tracking-widest">Historique</p>
+              <h2 className="text-base font-semibold text-white">Analyses carotidiennes
+                {analyses.length > 0 && <span className="ml-2 text-xs font-normal text-slate-500">({analyses.length})</span>}
+              </h2>
+            </div>
+            <Link href={`/analysis?patient=${patient.id}`} className="text-xs text-sky-400 hover:text-sky-300 transition-colors">
+              + Nouvelle
+            </Link>
+          </div>
+
+          {analyses.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center bg-slate-800/60 border border-slate-700 rounded-xl py-20">
+              <div className="text-center">
+                <p className="text-sm text-slate-400 mb-1">Aucune analyse</p>
+                <p className="text-xs text-slate-600">Lancez la première analyse pour ce patient</p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-px">
+              {analyses.map((a, i) => {
+                const maxP = Math.max(a.right_carotid?.nascet_percent ?? 0, a.left_carotid?.nascet_percent ?? 0);
+                const c = stenosisColor(maxP);
+                const isFirst = i === 0;
+                const isLast = i === analyses.length - 1;
+                return (
+                  <div
+                    key={a.id}
+                    className={`bg-slate-800 border border-slate-700 px-6 py-5 ${isFirst ? "rounded-t-xl" : ""} ${isLast ? "rounded-b-xl" : ""}`}
+                  >
+                    {/* En-tête */}
+                    <div className="flex items-center justify-between gap-3 mb-1">
+                      <div className="flex items-center gap-2.5">
+                        <AnalysisStatusBadge status={a.status} />
+                        {a.recommendation && <RecBadge rec={a.recommendation} />}
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-600">{a.id.slice(0, 8)}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 mb-4">
+                      {formatDateTime(a.created_at)}
+                      {a.completed_at && ` · Terminée ${formatDateTime(a.completed_at)}`}
+                    </p>
+
+                    {/* Résultats */}
+                    {a.status === "completed" && (a.right_carotid || a.left_carotid) && (
+                      <div className="grid grid-cols-2 gap-4 mb-3">
+                        {[
+                          { label: "Droite", data: a.right_carotid },
+                          { label: "Gauche", data: a.left_carotid },
+                        ].map(({ label, data }) => {
+                          if (!data?.nascet_percent) return (
+                            <div key={label} className="text-xs text-slate-600">{label} : —</div>
+                          );
+                          const cc = stenosisColor(data.nascet_percent);
+                          return (
+                            <div key={label}>
+                              <div className="flex justify-between items-baseline mb-1">
+                                <span className="text-[11px] text-slate-500">{label}</span>
+                                <span className={`text-lg font-black ${cc.text}`}>{data.nascet_percent}<span className="text-sm font-medium ml-0.5">%</span></span>
+                              </div>
+                              <div className="h-1 bg-slate-700/80 rounded-full overflow-hidden">
+                                <div className={`h-full rounded-full ${cc.bar}`} style={{ width: `${data.nascet_percent}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Probabilités */}
+                    {a.status === "completed" && a.success_probability != null && (
+                      <div className="flex gap-5 text-[11px] text-slate-500 mb-2">
+                        <span>Succès opératoire <span className="font-semibold text-slate-300">{Math.round(a.success_probability * 100)}%</span></span>
+                        <span>Risque <span className={`font-semibold ${(a.complication_risk ?? 0) >= 0.1 ? "text-red-400" : "text-slate-300"}`}>{Math.round((a.complication_risk ?? 0) * 100)}%</span></span>
+                      </div>
+                    )}
+
+                    {a.status === "running" && (
+                      <p className="text-[11px] text-sky-400 flex items-center gap-2">
+                        <span className="w-3 h-3 border border-sky-400 border-t-transparent rounded-full animate-spin" />
+                        Analyse en cours…
+                      </p>
+                    )}
+
+                    <SurgicalBlock a={a} />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
 

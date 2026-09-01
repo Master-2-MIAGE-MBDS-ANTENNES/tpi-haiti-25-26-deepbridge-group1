@@ -149,7 +149,10 @@ public class ManifestDatasetCatalog : IDatasetCatalog
         var folder = ResolveSeriesDirectory(seriesId, out var root, out var relative);
         if (folder is null) return Task.FromResult<SeriesIndexDto?>(null);
 
-        var files = Directory.GetFiles(folder, "*.dcm");
+        // Recherche récursive : le corpus CHU Nice est extrait avec des sous-dossiers
+        // intermédiaires (study_uid/study_uid/series_uid/) que le manifeste n'expose pas.
+        // Un `GetFiles` non récursif retournerait 0 fichier sur le niveau supérieur.
+        var files = Directory.GetFiles(folder, "*.dcm", SearchOption.AllDirectories);
         // Le nombre de fichiers fait partie de la clé : un dépôt en cours invalide ainsi
         // son propre index, sans horloge ni invalidation explicite.
         var key = $"{seriesId}#{files.Length}";
@@ -170,7 +173,9 @@ public class ManifestDatasetCatalog : IDatasetCatalog
                 seriesUid ??= ds.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, (string?)null);
                 slices.Add(new SliceDto
                 {
-                    Name = Path.GetFileName(file),
+                    // Chemin relatif depuis le répertoire de série, barres obliques forward :
+                    // `files_url/{name}` forme une URL valide même si le fichier est imbriqué.
+                    Name = Path.GetRelativePath(folder, file).Replace('\\', '/'),
                     SopInstanceUid = ds.GetSingleValueOrDefault(DicomTag.SOPInstanceUID, (string?)null),
                     InstanceNumber = ds.GetSingleValueOrDefault(DicomTag.InstanceNumber, 0),
                     Z = ds.TryGetValues<double>(DicomTag.ImagePositionPatient, out var pos)

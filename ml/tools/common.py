@@ -103,14 +103,21 @@ def cab_members(data: bytes) -> list[str]:
 def extract_from_cab(cab_bytes: bytes, dest: pathlib.Path, pattern: str | None = None) -> None:
     """Décompresse un .cab (tout, ou les membres correspondant à `pattern`) vers `dest`."""
     dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(suffix=".cab", delete=True) as tmp:
+    with tempfile.NamedTemporaryFile(suffix=".cab", delete=False) as tmp:
         tmp.write(cab_bytes)
-        tmp.flush()
-        cmd = ["cabextract", "-q", "-d", str(dest)]
-        if pattern:
-            cmd += ["-F", pattern]
-        cmd.append(tmp.name)
+        tmp_name = tmp.name
+    try:
+        if sys.platform == "win32":
+            # expand.exe est intégré à Windows ; cabextract n'existe pas sur Windows.
+            cmd = ["expand", "-F:*", tmp_name, str(dest)]
+        else:
+            cmd = ["cabextract", "-q", "-d", str(dest)]
+            if pattern:
+                cmd += ["-F", pattern]
+            cmd.append(tmp_name)
         subprocess.run(cmd, check=True, capture_output=True)
+    finally:
+        pathlib.Path(tmp_name).unlink(missing_ok=True)
 
 
 def series_of(member: str) -> str:
@@ -136,5 +143,8 @@ def human(n: int) -> str:
 
 
 def free_bytes(path: pathlib.Path | None = None) -> int:
-    st = os.statvfs(path or pathlib.Path.home())
-    return st.f_bavail * st.f_frsize
+    if hasattr(os, "statvfs"):
+        st = os.statvfs(path or pathlib.Path.home())
+        return st.f_bavail * st.f_frsize
+    import shutil
+    return shutil.disk_usage(path or pathlib.Path.home()).free
