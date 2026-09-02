@@ -55,6 +55,37 @@ class RefusingMeasurer:
         raise ValueError("côté non mesurable : masque interrompu")
 
 
+class OneSideNullMeasurer:
+    """Simule l'adaptateur qui retourne None pour un côté (NASCET négatif intercepté)."""
+
+    name = "test-un-cote"
+
+    def available(self):
+        return True, "test"
+
+    def measure(self, dicom_path, side, variant="base"):
+        return (2.0, 5.0, 6.0)
+
+    def measure_sides(self, dicom_path, variant="base", outputs=None):
+        return SidesMeasurement(
+            sides={"right": None, "left": (4.5, 5.0, 6.0)},
+            warnings=["Côté droit non mesurable : D_sténose ≥ D_distal"])
+
+
+class BothSidesNullMeasurer:
+    name = "test-rien"
+
+    def available(self):
+        return True, "test"
+
+    def measure(self, dicom_path, side, variant="base"):
+        return (2.0, 5.0, 6.0)
+
+    def measure_sides(self, dicom_path, variant="base", outputs=None):
+        return SidesMeasurement(sides={"right": None, "left": None},
+                                warnings=["aucun côté mesurable"])
+
+
 def _use_case(measurer, series_exists=lambda p: True):
     return AnalyzeCarotid(measurer=measurer,
                           resolve_model=lambda v: ("base", []),
@@ -135,6 +166,25 @@ class TestOutputRequest:
         result = _use_case(measurer)(AnalysisCommand(
             analysis_id="a-1", dicom_path="/x", patient_id="p-1"))
         assert "lot écrit" in result.warnings
+
+
+class TestOneSideNull:
+    """Un côté non mesurable ne doit pas faire échouer toute l'analyse."""
+
+    def test_partial_measurement_completes(self):
+        result = _use_case(OneSideNullMeasurer())(COMMAND)
+        assert result.right is None
+        assert result.left is not None
+        assert result.left.nascet_percent == 10
+        assert result.recommendation.side == "left"
+
+    def test_partial_warning_is_propagated(self):
+        result = _use_case(OneSideNullMeasurer())(COMMAND)
+        assert any("droit" in w for w in result.warnings)
+
+    def test_both_null_raises_measurement_refused(self):
+        with pytest.raises(MeasurementRefused):
+            _use_case(BothSidesNullMeasurer())(COMMAND)
 
 
 class TestSegmentationWarningsReachTheResponse:

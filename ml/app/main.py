@@ -144,8 +144,8 @@ class AnalysisResult(BaseModel):
     model_requested: str
     model_used: str
     warnings: list[str] = []
-    right_carotid: StenosisResult
-    left_carotid: StenosisResult
+    right_carotid: StenosisResult | None
+    left_carotid: StenosisResult | None
     success_probability: float
     complication_risk: float
     recommendation: str
@@ -458,17 +458,23 @@ def _rationale(result: CarotidAnalysis) -> str:
     graded = result.right if reco.side == "right" else result.left
     side_label = "droite" if reco.side == "right" else "gauche"
     advice = "chirurgie recommandée" if reco.action == "surgery" else "surveillance recommandée"
+    if graded is None:
+        return f"Carotide {side_label} non mesurable — {advice}."
     return (f"Sténose {stenosis.severity_label(graded.severity)} à {reco.nascet_percent}% (NASCET) "
             f"sur la carotide {side_label}, {advice}.")
+
+
+def _side_report(a: stenosis.StenosisAssessment | None) -> str:
+    if a is None:
+        return "non mesurée"
+    return f"{a.nascet_percent}% NASCET ({stenosis.severity_label(a.severity)})"
 
 
 def _report(result: CarotidAnalysis, model_used: str) -> str:
     advice = "chirurgie" if result.recommendation.action == "surgery" else "surveillance"
     return (f"## Rapport d'analyse\n\n"
-            f"- Carotide droite : {result.right.nascet_percent}% NASCET "
-            f"({stenosis.severity_label(result.right.severity)})\n"
-            f"- Carotide gauche : {result.left.nascet_percent}% NASCET "
-            f"({stenosis.severity_label(result.left.severity)})\n\n"
+            f"- Carotide droite : {_side_report(result.right)}\n"
+            f"- Carotide gauche : {_side_report(result.left)}\n\n"
             f"**Conduite proposée :** {advice}.\n\n"
             f"_Modèle : {MODELS[model_used]['label']} — mesure : {MEASURER.name}._")
 
@@ -515,8 +521,8 @@ def _analyze(req: AnalyzeRequest) -> AnalysisResult:
         model_requested=result.model_requested,
         model_used=result.model_used,
         warnings=warnings,
-        right_carotid=to_dto(result.right),
-        left_carotid=to_dto(result.left),
+        right_carotid=to_dto(result.right) if result.right else None,
+        left_carotid=to_dto(result.left) if result.left else None,
         # Placeholders : à remplacer par un vrai modèle de risque une fois disponible
         success_probability=0.84,
         complication_risk=0.05,
