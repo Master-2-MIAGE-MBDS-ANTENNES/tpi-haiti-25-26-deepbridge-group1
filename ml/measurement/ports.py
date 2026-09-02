@@ -52,7 +52,7 @@ class SidesMeasurement:
     rapport manque sans que personne ne le dise ressemble à une analyse réussie.
     """
 
-    sides: dict[Side, tuple[float, float, float]]
+    sides: dict[Side, tuple[float, float, float] | None]
     warnings: list[str] = dataclasses.field(default_factory=list)
     bundle: dict[str, Any] | None = None
 

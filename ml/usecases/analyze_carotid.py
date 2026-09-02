@@ -42,8 +42,8 @@ class CarotidAnalysis:
     model_requested: str
     model_used: str
     warnings: list[str]
-    right: stenosis.StenosisAssessment
-    left: stenosis.StenosisAssessment
+    right: stenosis.StenosisAssessment | None
+    left: stenosis.StenosisAssessment | None
     recommendation: decision.Recommendation
 
 
@@ -78,7 +78,7 @@ class AnalyzeCarotid:
             raise SeriesUnavailable(
                 f"Série DICOM introuvable ou non lisible: {command.dicom_path}")
 
-        graded: dict[Side, stenosis.StenosisAssessment] = {}
+        graded: dict[Side, stenosis.StenosisAssessment | None] = {}
         try:
             # UN seul appel pour les deux côtés : mesurer côté par côté rechargeait la série
             # et refaisait le recadrage, ce qui doublait la trace mémoire — assez pour faire
@@ -87,20 +87,27 @@ class AnalyzeCarotid:
                                                    self.output_request(command))
             warnings = warnings + measured.warnings
             for side in SIDES:
-                graded[side] = stenosis.assess(*measured.sides[side])
+                if measured.sides[side] is None:
+                    graded[side] = None
+                else:
+                    graded[side] = stenosis.assess(*measured.sides[side])
         except ValueError as exc:
-            # Un diamètre de référence nul et un côté non mesurable lèvent tous deux
-            # `ValueError`, l'un depuis le domaine, l'autre depuis l'adaptateur. On les
-            # requalifie ici pour que l'appelant n'ait pas à distinguer les deux origines.
             raise MeasurementRefused(str(exc)) from exc
+
+        if graded.get("right") is None and graded.get("left") is None:
+            raise MeasurementRefused("Les deux carotides sont non mesurables sur cette série.")
+
+        # La recommandation se base sur le/les côté(s) mesurable(s).
+        # Un côté None est remplacé par 0 % : il n'influe pas sur le pire côté détecté.
+        r_pct = graded["right"].nascet_percent if graded.get("right") else 0.0
+        l_pct = graded["left"].nascet_percent if graded.get("left") else 0.0
 
         return CarotidAnalysis(
             analysis_id=command.analysis_id,
             model_requested=command.model_variant,
             model_used=model_used,
             warnings=warnings,
-            right=graded["right"],
-            left=graded["left"],
-            recommendation=decision.recommend(graded["right"].nascet_percent,
-                                              graded["left"].nascet_percent),
+            right=graded.get("right"),
+            left=graded.get("left"),
+            recommendation=decision.recommend(r_pct, l_pct),
         )

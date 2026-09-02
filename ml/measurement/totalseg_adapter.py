@@ -107,17 +107,20 @@ class TotalSegmentatorMeasurer:
             logger.warning("Mesure %s : %s", dicom_path, w)
 
         z_kept = series.z[kept]
+        warnings: list[str] = list(seg.warnings)
 
-        results: dict[Side, tuple[float, float, float]] = {}
+        results: dict[Side, tuple[float, float, float] | None] = {}
         for side in ("right", "left"):
             profile = carotid_measure.diameter_profile(seg.sides[side], spacing)
             d = carotid_measure.pick_diameters(profile, z_kept, floor_mm=2 * spacing[1])
-            if not (d.d_stenosis and d.d_distal and d.d_bulb):
-                raise ValueError(f"Côté {side_adjective(side)} non mesurable : "
-                                 + " | ".join(d.warnings))
-            results[side] = (float(d.d_stenosis), float(d.d_distal), float(d.d_bulb))
-
-        warnings: list[str] = list(seg.warnings)
+            measurable = (d.d_stenosis and d.d_distal and d.d_bulb
+                          and d.d_stenosis < d.d_distal)
+            if not measurable:
+                msg = " | ".join(d.warnings) if d.warnings else "diamètres non disponibles"
+                warnings.append(f"Côté {side_adjective(side)} non mesurable : {msg}")
+                results[side] = None
+            else:
+                results[side] = (float(d.d_stenosis), float(d.d_distal), float(d.d_bulb))
         bundle = None
         if outputs is not None:
             bundle, echec = self._write_bundle(outputs, series, kept, spacing, seg, variant)
