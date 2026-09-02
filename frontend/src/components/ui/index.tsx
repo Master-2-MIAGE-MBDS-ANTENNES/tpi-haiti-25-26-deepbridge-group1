@@ -19,11 +19,11 @@ export function Card({
   className?: string;
 }) {
   return (
-    <div className={`bg-white rounded-xl border border-gray-200 shadow-sm p-6 ${className}`}>
+    <div className={`bg-slate-800 rounded-xl border border-slate-700 shadow-xl p-6 ${className}`}>
       {(title || action) && (
         <div className="flex items-start justify-between gap-4 mb-4">
           {title && (
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{title}</p>
+            <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider">{title}</p>
           )}
           {action}
         </div>
@@ -34,11 +34,11 @@ export function Card({
 }
 
 const TONES = {
-  neutral: "bg-gray-100 text-gray-600",
-  info:    "bg-sky-100 text-sky-700",
-  warn:    "bg-amber-100 text-amber-700",
-  danger:  "bg-red-100 text-red-700",
-  ok:      "bg-emerald-100 text-emerald-700",
+  neutral: "bg-slate-700 text-slate-300",
+  info:    "bg-sky-500/20 text-sky-300 border border-sky-500/30",
+  warn:    "bg-amber-500/20 text-amber-300 border border-amber-500/30",
+  danger:  "bg-red-500/20 text-red-300 border border-red-500/30",
+  ok:      "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30",
 } as const;
 
 export type Tone = keyof typeof TONES;
@@ -67,8 +67,8 @@ export function EmptyState({
 }) {
   return (
     <div className="text-center py-10 px-4">
-      <p className="font-medium text-gray-500">{title}</p>
-      {hint && <p className="text-sm text-gray-400 mt-1.5 max-w-md mx-auto">{hint}</p>}
+      <p className="font-medium text-slate-400">{title}</p>
+      {hint && <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">{hint}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

@@ -254,7 +254,7 @@ function ArtifactsPanel({ artifacts, analysisId }: { artifacts: Artifact[]; anal
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
           {previews.map((a) => (
             <div key={a.name}
-                 className="rounded-lg border border-gray-200 overflow-hidden">
+                 className="rounded-lg border border-slate-700 overflow-hidden">
               {vignettes[a.name] ? (
                 <a href={vignettes[a.name]} target="_blank" rel="noreferrer"
                    className="block hover:opacity-90 transition-opacity">
@@ -263,9 +263,9 @@ function ArtifactsPanel({ artifacts, analysisId }: { artifacts: Artifact[]; anal
                        className="w-full h-36 object-cover bg-black" />
                 </a>
               ) : (
-                <div className="w-full h-36 bg-gray-50 flex items-center justify-center px-3">
+                <div className="w-full h-36 bg-slate-900 flex items-center justify-center px-3">
                   {echecs[a.name] ? (
-                    <p className="text-[11px] text-amber-700 text-center leading-snug">
+                    <p className="text-[11px] text-amber-400 text-center leading-snug">
                       {echecs[a.name]}
                     </p>
                   ) : (
@@ -273,7 +273,7 @@ function ArtifactsPanel({ artifacts, analysisId }: { artifacts: Artifact[]; anal
                   )}
                 </div>
               )}
-              <p className="text-xs text-gray-500 px-2 py-1.5 truncate">{a.name}</p>
+              <p className="text-xs text-slate-500 px-2 py-1.5 truncate">{a.name}</p>
             </div>
           ))}
         </div>
@@ -282,19 +282,19 @@ function ArtifactsPanel({ artifacts, analysisId }: { artifacts: Artifact[]; anal
       <div className="flex flex-wrap gap-2">
         {report && (
           <button onClick={() => telecharger(report)} disabled={enCours === report.name}
-                  className={`${styleBouton} font-medium text-sky-700 border-sky-200 hover:bg-sky-50`}>
+                  className={`${styleBouton} font-medium text-sky-300 border-sky-500/40 hover:bg-sky-600/20`}>
             {enCours === report.name ? "Téléchargement…" : "Ouvrir le compte-rendu complet"}
           </button>
         )}
         <Link href={`/viewer?analysis=${encodeURIComponent(analysisId)}`}
-              className="px-3 py-1.5 text-xs font-medium text-sky-700 border border-sky-200 rounded-lg hover:bg-sky-50 transition-colors">
+              className="px-3 py-1.5 text-xs font-medium text-sky-300 border border-sky-500/40 rounded-lg hover:bg-sky-600/20 transition-colors">
           Ouvrir dans le viewer
         </Link>
         {autres.map((a) => (
           <button key={a.name} onClick={() => telecharger(a)} disabled={enCours === a.name}
-                  className={`${styleBouton} text-gray-600 border-gray-200 hover:bg-gray-50`}>
+                  className={`${styleBouton} text-slate-300 border-slate-600 hover:bg-slate-700`}>
             {KIND_LABEL[a.kind] ?? a.kind} · {a.name}{" "}
-            <span className="text-gray-400">
+            <span className="text-slate-500">
               ({enCours === a.name ? "en cours…" : humanBytes(a.bytes)})
             </span>
           </button>
@@ -303,7 +303,7 @@ function ArtifactsPanel({ artifacts, analysisId }: { artifacts: Artifact[]; anal
 
       {Object.entries(echecs).filter(([n, m]) => m && !previews.some((p) => p.name === n))
         .map(([n, m]) => (
-          <p key={n} className="mt-2 text-xs text-amber-700">{n} : {m}</p>
+          <p key={n} className="mt-2 text-xs text-amber-400">{n} : {m}</p>
         ))}
     </Card>
   );
@@ -987,7 +987,7 @@ function AnalysisContent() {
             plutôt que de n'afficher aucun résultat. */}
         {phase === "done" && isComparison && !(baseAnalysis && tunedAnalysis) && (
           <Card title="Comparaison des modèles — NASCET">
-            <p className="text-sm text-gray-600 leading-relaxed">
+            <p className="text-sm text-slate-300 leading-relaxed">
               Les deux analyses ont abouti, mais elles ne peuvent pas être attribuées à
               une colonne :{" "}
               {analyses[0]?.id === analyses[1]?.id
@@ -1043,7 +1043,7 @@ function AnalysisContent() {
                     />
                   </div>
                   {delta == null ? (
-                    <p className="text-xs text-amber-700 mt-2">
+                    <p className="text-xs text-amber-400 mt-2">
                       Écart non calculable : {b ? "le modèle finetuné" : "le modèle de base"} n&apos;a
                       pas mesuré ce côté.
                     </p>
@@ -1051,12 +1051,12 @@ function AnalysisContent() {
                     <p className="text-xs text-gray-500 mt-2">
                       Écart finetuné − base :{" "}
                       <span className={`font-mono font-semibold ${
-                        delta > 0 ? "text-red-600" : delta < 0 ? "text-emerald-600" : "text-gray-500"
+                        delta > 0 ? "text-red-400" : delta < 0 ? "text-emerald-400" : "text-slate-500"
                       }`}>
                         {delta > 0 ? "+" : ""}{delta} pts
                       </span>
                       {b && t && b.severity !== t.severity && (
-                        <span className="ml-2 text-amber-700">
+                        <span className="ml-2 text-amber-400">
                           · gradation différente ({b.severity} → {t.severity})
                         </span>
                       )}
@@ -1124,7 +1124,7 @@ function AnalysisContent() {
                 />
               </div>
               {analysis.right_carotid && analysis.left_carotid && (
-                <p className="text-xs text-gray-400 mt-4">
+                <p className="text-xs text-slate-500 mt-4">
                   ECST : droite {analysis.right_carotid.ecst_percent} % · gauche{" "}
                   {analysis.left_carotid.ecst_percent} %
                 </p>
@@ -1162,7 +1162,7 @@ function AnalysisContent() {
                 {/* Aucun modèle de risque n'est entraîné : ces deux nombres sont
                     produits en dur par le worker. Les afficher sans le dire
                     reviendrait à présenter un remplissage comme une prédiction. */}
-                <p className="text-xs text-gray-500 mt-4 leading-relaxed">
+                <p className="text-xs text-slate-500 mt-4 leading-relaxed">
                   Aucun modèle de risque clinique n&apos;est entraîné à ce stade. Ces deux
                   valeurs sont fixes et servent à valider la chaîne d&apos;affichage —
                   elles n&apos;ont aucune portée clinique et ne doivent pas être reportées
