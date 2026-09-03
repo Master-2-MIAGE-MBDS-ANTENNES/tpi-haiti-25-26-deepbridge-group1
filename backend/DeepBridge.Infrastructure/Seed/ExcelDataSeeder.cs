@@ -57,7 +57,10 @@ public class ExcelDataSeeder(AppDbContext db, ILogger<ExcelDataSeeder> logger)
                     notes: string.Empty);
 
                 var interventionDate = ParseDateOnly(row.Cell(4));
-                var surgicalTechnique = ParseInt(row.Cell(9));
+                var rawTechnique      = ParseInt(row.Cell(9));
+                var surgicalTechnique = rawTechnique.HasValue && Enum.IsDefined(typeof(Domain.Enums.SurgicalTechnique), rawTechnique.Value)
+                    ? (Domain.Enums.SurgicalTechnique?)rawTechnique.Value
+                    : null;
                 var shunt = ParseBool(row.Cell(10));
                 var arterio = ParseBool(row.Cell(11));
                 var reInter = ParseBool(row.Cell(12));
