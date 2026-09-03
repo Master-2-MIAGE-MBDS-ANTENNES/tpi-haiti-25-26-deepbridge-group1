@@ -159,19 +159,25 @@ public class ManifestDatasetCatalog : IDatasetCatalog
         if (_index.TryGetValue(key, out var cached))
             return Task.FromResult<SeriesIndexDto?>(cached);
 
-        var slices = new List<SliceDto>(files.Length);
+        var slicesBag = new ConcurrentBag<SliceDto>();
         string? seriesUid = null;
+        var uidLock = new object();
 
-        foreach (var file in files)
+        Parallel.ForEach(files, new ParallelOptions
         {
-            ct.ThrowIfCancellationRequested();
+            CancellationToken        = ct,
+            MaxDegreeOfParallelism   = Environment.ProcessorCount,
+        }, file =>
+        {
             try
             {
                 // En-têtes seuls : les pixels d'une série cervicale pèsent plusieurs
                 // centaines de mégaoctets, et l'index n'en a aucun besoin.
                 var ds = DicomFile.Open(file, FileReadOption.SkipLargeTags).Dataset;
-                seriesUid ??= ds.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, (string?)null);
-                slices.Add(new SliceDto
+                var uid = ds.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, (string?)null);
+                if (uid is not null)
+                    lock (uidLock) { seriesUid ??= uid; }
+                slicesBag.Add(new SliceDto
                 {
                     // Chemin relatif depuis le répertoire de série, barres obliques forward :
                     // `files_url/{name}` forme une URL valide même si le fichier est imbriqué.
@@ -188,7 +194,9 @@ public class ManifestDatasetCatalog : IDatasetCatalog
                 // Une coupe qu'on ne sait pas lire est écartée, pas fatale.
                 _logger.LogDebug(exc, "Coupe ignorée : {File}", file);
             }
-        }
+        });
+
+        var slices = slicesBag.ToList();
 
         // Tri sur la position ANATOMIQUE quand elle existe, jamais sur le nom de fichier :
         // `<préfixe>.1.dcm`, `.10`, `.100` se suivent lexicographiquement, et les coupes
