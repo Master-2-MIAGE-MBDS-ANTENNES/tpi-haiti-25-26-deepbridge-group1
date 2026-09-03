@@ -309,6 +309,52 @@ function ArtifactsPanel({ artifacts, analysisId }: { artifacts: Artifact[]; anal
   );
 }
 
+function renderInline(text: string): React.ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|_[^_]+_)/g).map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**"))
+      return <strong key={i} className="text-white font-semibold">{part.slice(2, -2)}</strong>;
+    if (part.startsWith("_") && part.endsWith("_"))
+      return <em key={i} className="text-slate-400 not-italic">{part.slice(1, -1)}</em>;
+    return part;
+  });
+}
+
+function MarkdownReport({ text }: { text: string }) {
+  const nodes: React.ReactNode[] = [];
+  let listItems: string[] = [];
+  let key = 0;
+
+  const flushList = () => {
+    if (listItems.length === 0) return;
+    nodes.push(
+      <ul key={key++} className="list-disc list-inside space-y-1 text-slate-300 text-sm">
+        {listItems.map((item, i) => <li key={i}>{renderInline(item)}</li>)}
+      </ul>,
+    );
+    listItems = [];
+  };
+
+  for (const line of text.split("\n")) {
+    if (line.startsWith("## ")) {
+      flushList();
+      nodes.push(<h2 key={key++} className="text-base font-bold text-white mt-1">{line.slice(3)}</h2>);
+    } else if (line.startsWith("### ")) {
+      flushList();
+      nodes.push(<h3 key={key++} className="text-sm font-semibold text-sky-300">{line.slice(4)}</h3>);
+    } else if (line.startsWith("- ")) {
+      listItems.push(line.slice(2));
+    } else if (line.trim() === "") {
+      flushList();
+    } else {
+      flushList();
+      nodes.push(<p key={key++} className="text-sm text-slate-300 leading-relaxed">{renderInline(line)}</p>);
+    }
+  }
+  flushList();
+
+  return <div className="space-y-2">{nodes}</div>;
+}
+
 function RecommendationCard({ recommendation, rationale }: {
   recommendation: string;
   rationale: string;
@@ -1195,9 +1241,7 @@ function AnalysisContent() {
                 <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider mb-4">
                   Compte-rendu
                 </p>
-                <div className="prose prose-sm prose-invert max-w-none text-slate-300 whitespace-pre-wrap">
-                  {analysis.llm_report}
-                </div>
+                <MarkdownReport text={analysis.llm_report} />
               </div>
             )}
 
