@@ -2,6 +2,7 @@ using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
 using FluentValidation;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace DeepBridge.Api.Endpoints;
 
@@ -60,5 +61,24 @@ public static class AnalysisEndpoints
         })
         .WithName("GetAnalysis")
         .WithTags("Analyses");
+
+        group.MapPost("/{id:guid}/retry", async (Guid id, RetryAnalysisUseCase useCase) =>
+        {
+            var (result, error) = await useCase.ExecuteAsync(id);
+
+            if (result is null && error!.Contains("non trouvée"))
+                return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(error));
+
+            if (result is null && error!.Contains("pleine"))
+                return Results.StatusCode(503);
+
+            if (result is null)
+                return Results.Conflict(ApiResponse<AnalysisDto>.Conflict(error!));
+
+            return Results.Ok(ApiResponse<AnalysisDto>.Ok(result, "Analyse relancée avec succès"));
+        })
+        .WithName("RetryAnalysis")
+        .WithTags("Analyses")
+        .RequireRateLimiting("analysis");
     }
 }
