@@ -25,11 +25,11 @@ public static class PatientEndpoints
             if (skip  < 0) skip  = 0;
             if (limit <= 0) limit = 20;
             if (limit > MaxLimit) limit = MaxLimit;
-            var patients = await useCase.ExecuteAsync(search, skip, limit);
+            var (patients, total) = await useCase.ExecuteAsync(search, skip, limit);
             var response = ApiResponse<IReadOnlyList<PatientDto>>.OkList(
                 patients,
-                $"{patients.Count} patient(s) récupéré(s)",
-                patients.Count, skip, limit);
+                $"{patients.Count} patient(s) récupéré(s) sur {total}",
+                total, skip, limit);
             return Results.Ok(response);
         })
         .WithName("GetPatients")
