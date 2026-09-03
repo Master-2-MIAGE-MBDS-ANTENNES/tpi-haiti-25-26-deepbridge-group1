@@ -47,7 +47,8 @@ public static class AnalysisEndpoints
                 ApiResponse<AnalysisDto>.Created(result, "Analyse lancée avec succès"));
         })
         .WithName("CreateAnalysis")
-        .WithTags("Analyses");
+        .WithTags("Analyses")
+        .RequireRateLimiting("analysis");
 
         group.MapGet("/{id:guid}", async (Guid id, GetAnalysisUseCase useCase) =>
         {
