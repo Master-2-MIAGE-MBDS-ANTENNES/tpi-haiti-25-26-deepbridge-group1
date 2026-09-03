@@ -7,5 +7,6 @@ namespace DeepBridge.Application.Ports;
 /// </summary>
 public interface IAnalysisQueue
 {
-    void Enqueue(Guid analysisId);
+    /// <returns>false si la file est pleine (renvoyer 503 à l'appelant).</returns>
+    bool TryEnqueue(Guid analysisId);
 }
