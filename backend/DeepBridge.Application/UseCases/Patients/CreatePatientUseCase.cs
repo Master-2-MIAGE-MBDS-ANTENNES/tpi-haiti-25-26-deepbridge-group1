@@ -1,3 +1,4 @@
+using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Domain.Entities;
@@ -9,13 +10,13 @@ public class CreatePatientUseCase(IPatientQueryRepository query, IPatientCommand
     public async Task<(PatientDto? Result, string? Error)> ExecuteAsync(CreatePatientRequest req, CancellationToken ct = default)
     {
         if (await query.ExistsByMedicalRecordNumberAsync(req.MedicalRecordNumber, ct))
-            return (null, $"Medical record number '{req.MedicalRecordNumber}' already exists.");
+            return (null, Messages.Patient.MrnAlreadyExists(req.MedicalRecordNumber));
 
         DateOnly? dob = null;
         if (req.DateOfBirth is not null)
         {
             if (!DateOnly.TryParseExact(req.DateOfBirth, "yyyy-MM-dd", out var parsed))
-                return (null, $"Format de date invalide : '{req.DateOfBirth}'. Attendu yyyy-MM-dd.");
+                return (null, Messages.Patient.InvalidDateFormat(req.DateOfBirth));
             dob = parsed;
         }
 

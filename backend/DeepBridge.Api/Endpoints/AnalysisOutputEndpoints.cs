@@ -1,6 +1,7 @@
-using DeepBridge.Domain.Entities;
+using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
+using DeepBridge.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
@@ -71,7 +72,7 @@ public static partial class AnalysisOutputEndpoints
             CancellationToken ct) =>
         {
             if (await analyses.GetByIdAsync(id, ct) is not { } analysis)
-                return Results.NotFound(ApiResponse<object>.NotFound("Analyse non trouvée"));
+                return Results.NotFound(ApiResponse<object>.NotFound(Messages.Analysis.NotFound));
 
             var directory = OutputDirectory(config, analysis);
             if (!Directory.Exists(directory))
@@ -97,7 +98,7 @@ public static partial class AnalysisOutputEndpoints
             CancellationToken ct) =>
         {
             if (await analyses.GetByIdAsync(id, ct) is not { } analysis)
-                return Results.NotFound(ApiResponse<object>.NotFound("Analyse non trouvée"));
+                return Results.NotFound(ApiResponse<object>.NotFound(Messages.Analysis.NotFound));
 
             var directory = OutputDirectory(config, analysis);
 
@@ -151,7 +152,7 @@ public static partial class AnalysisOutputEndpoints
         {
             var analysis = await analyses.GetByIdAsync(id, ct);
             if (analysis is null)
-                return Results.NotFound(ApiResponse<object>.NotFound("Analyse non trouvée"));
+                return Results.NotFound(ApiResponse<object>.NotFound(Messages.Analysis.NotFound));
 
             if (seg.Length == 0)
                 return Results.BadRequest(ApiResponse<object>.ValidationError(

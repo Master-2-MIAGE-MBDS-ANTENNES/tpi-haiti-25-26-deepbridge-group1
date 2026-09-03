@@ -1,3 +1,4 @@
+using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 
@@ -14,7 +15,7 @@ public class UpdatePatientUseCase(IPatientQueryRepository query, IPatientCommand
         if (req.DateOfBirth is not null)
         {
             if (!DateOnly.TryParseExact(req.DateOfBirth, "yyyy-MM-dd", out var parsed))
-                return (null, $"Format de date invalide : '{req.DateOfBirth}'. Attendu yyyy-MM-dd.");
+                return (null, Messages.Patient.InvalidDateFormat(req.DateOfBirth));
             dob = parsed;
         }
 

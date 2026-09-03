@@ -1,3 +1,4 @@
+using DeepBridge.Application.Common;
 using DeepBridge.Application.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -85,7 +86,7 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
         catch (Exception ex)
         {
             var message = ex is OperationCanceledException
-                ? $"Analyse abandonnée après {ProcessingTimeout.TotalMinutes} min (timeout)."
+                ? Messages.Analysis.Timeout(ProcessingTimeout.TotalMinutes)
                 : ex.Message;
 
             logger.LogError(ex, "Analysis {Id} failed — {Message}", analysisId, message);

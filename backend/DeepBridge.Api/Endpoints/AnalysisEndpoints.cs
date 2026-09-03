@@ -1,3 +1,4 @@
+using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
@@ -59,7 +60,7 @@ public static class AnalysisEndpoints
                 return Results.StatusCode(503);
 
             return Results.Created($"/analysis/{result.Id}",
-                ApiResponse<AnalysisDto>.Created(result, "Analyse lancée avec succès"));
+                ApiResponse<AnalysisDto>.Created(result, Messages.Analysis.Launched));
         })
         .WithName("CreateAnalysis")
         .WithTags("Analyses")
@@ -69,9 +70,9 @@ public static class AnalysisEndpoints
         {
             var analysis = await useCase.ExecuteAsync(id);
             if (analysis is null)
-                return Results.NotFound(ApiResponse<AnalysisDto>.NotFound("Analyse non trouvée"));
+                return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(Messages.Analysis.NotFound));
 
-            return Results.Ok(ApiResponse<AnalysisDto>.Ok(analysis, "Analyse récupérée avec succès"));
+            return Results.Ok(ApiResponse<AnalysisDto>.Ok(analysis, Messages.Analysis.Retrieved));
         })
         .WithName("GetAnalysis")
         .WithTags("Analyses");
@@ -80,16 +81,16 @@ public static class AnalysisEndpoints
         {
             var (result, error) = await useCase.ExecuteAsync(id);
 
-            if (result is null && error!.Contains("non trouvée"))
+            if (result is null && error == Messages.Analysis.NotFound)
                 return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(error));
 
-            if (result is null && error!.Contains("pleine"))
+            if (result is null && error == Messages.Analysis.QueueFull)
                 return Results.StatusCode(503);
 
             if (result is null)
                 return Results.Conflict(ApiResponse<AnalysisDto>.Conflict(error!));
 
-            return Results.Ok(ApiResponse<AnalysisDto>.Ok(result, "Analyse relancée avec succès"));
+            return Results.Ok(ApiResponse<AnalysisDto>.Ok(result, Messages.Analysis.Retried));
         })
         .WithName("RetryAnalysis")
         .WithTags("Analyses")
