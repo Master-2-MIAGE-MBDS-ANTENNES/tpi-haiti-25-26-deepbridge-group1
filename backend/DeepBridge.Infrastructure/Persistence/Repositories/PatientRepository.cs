@@ -26,6 +26,20 @@ public class PatientRepository(AppDbContext db) : IPatientQueryRepository, IPati
             .ToListAsync(ct);
     }
 
+    public Task<int> CountAsync(string? search, CancellationToken ct = default)
+    {
+        var query = db.Patients.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.ToLower();
+            query = query.Where(p =>
+                p.LastName.ToLower().Contains(term) ||
+                p.FirstName.ToLower().Contains(term) ||
+                p.MedicalRecordNumber.ToLower().Contains(term));
+        }
+        return query.CountAsync(ct);
+    }
+
     public Task<Patient?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         db.Patients.FirstOrDefaultAsync(p => p.Id == id, ct);
 
