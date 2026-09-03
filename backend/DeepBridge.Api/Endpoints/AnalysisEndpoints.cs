@@ -1,8 +1,10 @@
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
+using DeepBridge.Domain.Enums;
 using FluentValidation;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 
 namespace DeepBridge.Api.Endpoints;
 
@@ -12,9 +14,21 @@ public static class AnalysisEndpoints
     {
         var group = app.MapGroup("/analysis").RequireAuthorization();
 
-        group.MapGet("/patient/{patientId:guid}", async (Guid patientId, GetPatientAnalysesUseCase useCase) =>
+        group.MapGet("/patient/{patientId:guid}", async (
+            Guid patientId,
+            GetPatientAnalysesUseCase useCase,
+            [FromQuery] string? status) =>
         {
-            var analyses = await useCase.ExecuteAsync(patientId);
+            AnalysisStatus? parsedStatus = null;
+            if (status is not null)
+            {
+                if (!Enum.TryParse<AnalysisStatus>(status, ignoreCase: true, out var s))
+                    return Results.BadRequest(ApiResponse<IReadOnlyList<AnalysisDto>>.ValidationError(
+                        [new ApiError("status", $"Statut invalide : '{status}'. Valeurs acceptées : pending, running, completed, failed.")]));
+                parsedStatus = s;
+            }
+
+            var analyses = await useCase.ExecuteAsync(patientId, parsedStatus);
             var response = ApiResponse<IReadOnlyList<AnalysisDto>>.OkList(
                 analyses,
                 $"{analyses.Count} analyse(s) récupérée(s)",

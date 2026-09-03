@@ -7,9 +7,9 @@ namespace DeepBridge.Infrastructure.Persistence.Repositories;
 
 public class AnalysisRepository(AppDbContext db) : IAnalysisQueryRepository, IAnalysisCommandRepository
 {
-    public async Task<IReadOnlyList<Analysis>> GetByPatientIdAsync(Guid patientId, CancellationToken ct = default) =>
+    public async Task<IReadOnlyList<Analysis>> GetByPatientIdAsync(Guid patientId, AnalysisStatus? status = null, CancellationToken ct = default) =>
         await db.Analyses
-            .Where(a => a.PatientId == patientId)
+            .Where(a => a.PatientId == patientId && (status == null || a.Status == status))
             .OrderByDescending(a => a.CreatedAt)
             .ToListAsync(ct);
 
