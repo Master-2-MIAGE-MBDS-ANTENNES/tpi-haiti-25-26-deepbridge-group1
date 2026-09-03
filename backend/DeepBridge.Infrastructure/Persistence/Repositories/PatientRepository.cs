@@ -60,7 +60,8 @@ public class PatientRepository(AppDbContext db) : IPatientQueryRepository, IPati
 
     public async Task DeleteAsync(Patient patient, CancellationToken ct = default)
     {
-        db.Patients.Remove(patient);
+        patient.SoftDelete();
+        db.Patients.Update(patient);
         await db.SaveChangesAsync(ct);
     }
 }

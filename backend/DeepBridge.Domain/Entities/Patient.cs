@@ -14,8 +14,11 @@ public class Patient
     public string? Email { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
+    public DateTime? DeletedAt { get; private set; }
 
     private Patient() { }
+
+    public void SoftDelete() => DeletedAt = DateTime.UtcNow;
 
     public static Patient Create(
         string firstName,

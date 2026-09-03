@@ -32,5 +32,7 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
         builder.Property(p => p.Email).HasColumnName("email").HasMaxLength(254);
         builder.Property(p => p.CreatedAt).HasColumnName("created_at");
         builder.Property(p => p.UpdatedAt).HasColumnName("updated_at");
+        builder.Property(p => p.DeletedAt).HasColumnName("deleted_at");
+        builder.HasQueryFilter(p => p.DeletedAt == null);
     }
 }
