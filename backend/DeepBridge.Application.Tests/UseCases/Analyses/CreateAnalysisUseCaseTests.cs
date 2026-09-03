@@ -3,6 +3,7 @@ using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
 using DeepBridge.Domain.Entities;
 using DeepBridge.Domain.Enums;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
@@ -15,7 +16,7 @@ public class CreateAnalysisUseCaseTests
     private readonly Mock<IFileStorageService>        _storage      = new();
 
     private CreateAnalysisUseCase Sut() =>
-        new(_analysisCmd.Object, _patientQuery.Object, _storage.Object);
+        new(_analysisCmd.Object, _patientQuery.Object, _storage.Object, NullLogger<CreateAnalysisUseCase>.Instance);
 
     private static readonly Guid   ValidPatientId = Guid.NewGuid();
     private const string           ValidDicomPath = "/data/uploads/dicom/patient1/serie1";

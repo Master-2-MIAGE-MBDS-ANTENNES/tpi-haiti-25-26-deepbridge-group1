@@ -1,6 +1,7 @@
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Patients;
 using DeepBridge.Domain.Entities;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
@@ -11,7 +12,7 @@ public class DeletePatientUseCaseTests
     private readonly Mock<IPatientQueryRepository>   _query   = new();
     private readonly Mock<IPatientCommandRepository> _command = new();
 
-    private DeletePatientUseCase Sut() => new(_query.Object, _command.Object);
+    private DeletePatientUseCase Sut() => new(_query.Object, _command.Object, NullLogger<DeletePatientUseCase>.Instance);
 
     [Fact]
     public async Task ExecuteAsync_PatientFound_DeletesAndReturnsTrue()
