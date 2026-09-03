@@ -30,39 +30,39 @@ export default function RootLayout({
     <html lang="fr">
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen flex flex-col`}>
 
-        {/* ── Navigation ── */}
-        <header className="bg-sky-600 shadow-md sticky top-0 z-50">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 grid grid-cols-3 items-center">
-
-            {/* Logo — colonne gauche */}
-            <Link href="/" className="flex items-center gap-2.5">
-              <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-                <rect width="32" height="32" rx="8" fill="white" fillOpacity="0.2"/>
-                <path
-                  d="M4 16 L9 16 L11 10 L14 22 L17 12 L19 18 L22 16 L28 16"
-                  stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
-                  fill="none"
-                />
-              </svg>
-              <span className="text-white font-bold text-lg tracking-tight">
-                DeepBridge
-                <span className="ml-1.5 text-sky-200 text-xs font-mono font-normal">25/26</span>
-              </span>
-            </Link>
-
-            {/* Nav links — colonne centrale */}
-            <div className="flex justify-center">
-              <NavLinks />
-            </div>
-
-            {/* User — colonne droite */}
-            <div className="flex justify-end">
-              <UserMenu />
-            </div>
-          </div>
-        </header>
-
         <KeycloakProvider>
+          {/* ── Navigation ── */}
+          <header className="bg-sky-600 shadow-md sticky top-0 z-50">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 grid grid-cols-3 items-center">
+
+              {/* Logo — colonne gauche */}
+              <Link href="/" className="flex items-center gap-2.5">
+                <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+                  <rect width="32" height="32" rx="8" fill="white" fillOpacity="0.2"/>
+                  <path
+                    d="M4 16 L9 16 L11 10 L14 22 L17 12 L19 18 L22 16 L28 16"
+                    stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
+                    fill="none"
+                  />
+                </svg>
+                <span className="text-white font-bold text-lg tracking-tight">
+                  DeepBridge
+                  <span className="ml-1.5 text-sky-200 text-xs font-mono font-normal">25/26</span>
+                </span>
+              </Link>
+
+              {/* Nav links — colonne centrale */}
+              <div className="flex justify-center">
+                <NavLinks />
+              </div>
+
+              {/* User — colonne droite */}
+              <div className="flex justify-end">
+                <UserMenu />
+              </div>
+            </div>
+          </header>
+
           <main className="flex-1">
             {children}
           </main>
