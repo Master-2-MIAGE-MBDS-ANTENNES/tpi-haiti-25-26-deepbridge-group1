@@ -2,6 +2,7 @@ using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Patients;
 using DeepBridge.Domain.Entities;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
@@ -12,7 +13,7 @@ public class UpdatePatientUseCaseTests
     private readonly Mock<IPatientQueryRepository>   _query   = new();
     private readonly Mock<IPatientCommandRepository> _command = new();
 
-    private UpdatePatientUseCase Sut() => new(_query.Object, _command.Object);
+    private UpdatePatientUseCase Sut() => new(_query.Object, _command.Object, NullLogger<UpdatePatientUseCase>.Instance);
 
     private static Patient SamplePatient() =>
         Patient.Create("Jean", "Dupont", "CHU-001",

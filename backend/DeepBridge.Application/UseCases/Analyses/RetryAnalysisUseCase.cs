@@ -2,29 +2,42 @@ using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Domain.Enums;
+using Microsoft.Extensions.Logging;
 
 namespace DeepBridge.Application.UseCases.Analyses;
 
 public class RetryAnalysisUseCase(
     IAnalysisQueryRepository query,
     IAnalysisCommandRepository command,
-    IAnalysisQueue queue)
+    IAnalysisQueue queue,
+    ILogger<RetryAnalysisUseCase> logger)
 {
     public async Task<(AnalysisDto? Result, string? Error)> ExecuteAsync(Guid id, CancellationToken ct = default)
     {
         var analysis = await query.GetByIdAsync(id, ct);
         if (analysis is null)
+        {
+            logger.LogWarning("Retry refusé — analyse introuvable : {AnalysisId}", id);
             return (null, Messages.Analysis.NotFound);
+        }
 
         if (analysis.Status != AnalysisStatus.Failed)
+        {
+            logger.LogWarning("Retry refusé — analyse {AnalysisId} en statut {Status} (attendu : Failed)",
+                id, analysis.Status);
             return (null, Messages.Analysis.InvalidStatusForRetry(analysis.Status.ToString()));
+        }
 
         analysis.MarkPending();
         await command.UpdateAsync(analysis, ct);
 
         if (!queue.TryEnqueue(analysis.Id))
+        {
+            logger.LogWarning("Retry refusé — file d'attente pleine pour analyse {AnalysisId}", id);
             return (null, Messages.Analysis.QueueFull);
+        }
 
+        logger.LogInformation("Analyse relancée : {AnalysisId}", id);
         return (AnalysisDto.FromEntity(analysis), null);
     }
 }

@@ -31,7 +31,7 @@ public record AnalysisDto(
     string? CompletedAt,
     // Surgical record
     string? InterventionDate,
-    int? SurgicalTechnique,
+    string? SurgicalTechnique,
     bool? ShuntUsed,
     bool? Arteriography,
     bool? ReIntervention,
@@ -77,7 +77,7 @@ public record AnalysisDto(
         a.CreatedAt.ToString("O"),
         a.CompletedAt?.ToString("O"),
         a.InterventionDate?.ToString("yyyy-MM-dd"),
-        a.SurgicalTechnique,
+        a.SurgicalTechnique?.ToString(),
         a.ShuntUsed,
         a.Arteriography,
         a.ReIntervention,

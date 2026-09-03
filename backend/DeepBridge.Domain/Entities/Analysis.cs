@@ -31,7 +31,7 @@ public class Analysis
 
     // Surgical record (from CHU Nice dataset)
     public DateOnly? InterventionDate { get; private set; }
-    public int? SurgicalTechnique { get; private set; }   // 1 = patch, 2 = eversion
+    public SurgicalTechnique? SurgicalTechnique { get; private set; }
     public bool? ShuntUsed { get; private set; }
     public bool? Arteriography { get; private set; }
     public bool? ReIntervention { get; private set; }
@@ -102,7 +102,7 @@ public class Analysis
 
     public void SetSurgicalData(
         DateOnly? interventionDate,
-        int? surgicalTechnique,
+        SurgicalTechnique? surgicalTechnique,
         bool? shuntUsed,
         bool? arteriography,
         bool? reIntervention,
