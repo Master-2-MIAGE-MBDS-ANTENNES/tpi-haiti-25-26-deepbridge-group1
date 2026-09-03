@@ -40,7 +40,9 @@ public static class AnalysisEndpoints
             if (error is not null)
                 return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(error));
 
-            queue.Enqueue(Guid.Parse(result!.Id));
+            if (!queue.TryEnqueue(Guid.Parse(result!.Id)))
+                return Results.StatusCode(503);
+
             return Results.Created($"/analysis/{result.Id}",
                 ApiResponse<AnalysisDto>.Created(result, "Analyse lancée avec succès"));
         })

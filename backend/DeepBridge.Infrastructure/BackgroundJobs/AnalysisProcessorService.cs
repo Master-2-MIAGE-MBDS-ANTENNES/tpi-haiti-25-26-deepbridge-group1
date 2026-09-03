@@ -2,31 +2,26 @@ using DeepBridge.Application.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using System.Collections.Concurrent;
-using System.Threading;
+using System.Threading.Channels;
 
 namespace DeepBridge.Infrastructure.BackgroundJobs;
 
 public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger<AnalysisProcessorService> logger)
     : BackgroundService, IAnalysisQueue
 {
-    private readonly ConcurrentQueue<Guid> _queue = new();
+    private readonly Channel<Guid> _channel = Channel.CreateBounded<Guid>(
+        new BoundedChannelOptions(500)
+        {
+            FullMode    = BoundedChannelFullMode.DropWrite,
+            SingleReader = true,
+        });
 
-    public void Enqueue(Guid analysisId) => _queue.Enqueue(analysisId);
+    public bool TryEnqueue(Guid analysisId) => _channel.Writer.TryWrite(analysisId);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
-        {
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                if (_queue.TryDequeue(out var analysisId))
-                    _ = ProcessAsync(analysisId, stoppingToken);
-
-                await Task.Delay(500, stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) { }
+        await foreach (var analysisId in _channel.Reader.ReadAllAsync(stoppingToken))
+            await ProcessAsync(analysisId, stoppingToken);
     }
 
     private async Task ProcessAsync(Guid analysisId, CancellationToken ct)

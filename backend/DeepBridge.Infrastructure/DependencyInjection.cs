@@ -142,7 +142,7 @@ public static class DependencyInjection
                 await cmdRepo.UpdateAsync(analysis);
             }
 
-            queue.Enqueue(analysis.Id);
+            queue.TryEnqueue(analysis.Id);
         }
 
         logger.LogInformation("Recovery: {Count} analyse(s) re-enqueued.", incomplete.Count);
