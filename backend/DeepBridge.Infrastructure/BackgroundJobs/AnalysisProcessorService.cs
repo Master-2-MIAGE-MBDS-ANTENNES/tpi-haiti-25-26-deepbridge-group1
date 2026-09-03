@@ -24,8 +24,17 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
             await ProcessAsync(analysisId, stoppingToken);
     }
 
+    // Légèrement supérieur au timeout du client HTTP ML (10 min) pour couvrir les overhead
+    // DB + email, et attraper les cas où le client HTTP lui-même bloquerait au-delà de son
+    // propre timeout (lecture infinie sans données, par exemple).
+    private static readonly TimeSpan ProcessingTimeout = TimeSpan.FromMinutes(15);
+
     private async Task ProcessAsync(Guid analysisId, CancellationToken ct)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(ProcessingTimeout);
+        var processCt = timeoutCts.Token;
+
         using var scope = scopeFactory.CreateScope();
         var queryRepo   = scope.ServiceProvider.GetRequiredService<IAnalysisQueryRepository>();
         var cmdRepo     = scope.ServiceProvider.GetRequiredService<IAnalysisCommandRepository>();
@@ -35,15 +44,15 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
 
         try
         {
-            var analysis = await queryRepo.GetByIdAsync(analysisId, ct);
+            var analysis = await queryRepo.GetByIdAsync(analysisId, processCt);
             if (analysis is null) return;
 
             logger.LogInformation("Analysis {Id} starting", analysisId);
             analysis.MarkRunning();
-            await cmdRepo.UpdateAsync(analysis, ct);
+            await cmdRepo.UpdateAsync(analysis, processCt);
 
             var result = await engine.AnalyzeAsync(analysisId, analysis.PatientId,
-                                                   analysis.DicomPath, analysis.ModelVariant, ct);
+                                                   analysis.DicomPath, analysis.ModelVariant, processCt);
 
             analysis.Complete(
                 result.RightCarotid,
@@ -57,27 +66,38 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
                 result.ModelUsed,
                 result.Warnings);
 
-            await cmdRepo.UpdateAsync(analysis, ct);
+            await cmdRepo.UpdateAsync(analysis, processCt);
             logger.LogInformation("Analysis {Id} completed", analysisId);
 
-            var patient = await patientRepo.GetByIdAsync(analysis.PatientId, ct);
+            var patient = await patientRepo.GetByIdAsync(analysis.PatientId, processCt);
             if (patient is not null)
             {
-                try { await emailSvc.SendAnalysisResultAsync(analysis, patient, ct); }
+                try { await emailSvc.SendAnalysisResultAsync(analysis, patient, processCt); }
                 catch (Exception ex) { logger.LogWarning(ex, "Échec envoi email pour analyse {Id}.", analysisId); }
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            logger.LogError(ex, "Analysis {Id} failed", analysisId);
+            // Arrêt du host — ne pas marquer Failed, la recovery au prochain démarrage
+            // re-mettra l'analyse en Pending.
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var message = ex is OperationCanceledException
+                ? $"Analyse abandonnée après {ProcessingTimeout.TotalMinutes} min (timeout)."
+                : ex.Message;
+
+            logger.LogError(ex, "Analysis {Id} failed — {Message}", analysisId, message);
+
             using var failScope = scopeFactory.CreateScope();
             var failQuery = failScope.ServiceProvider.GetRequiredService<IAnalysisQueryRepository>();
             var failCmd   = failScope.ServiceProvider.GetRequiredService<IAnalysisCommandRepository>();
-            var analysis  = await failQuery.GetByIdAsync(analysisId, ct);
-            if (analysis is not null)
+            var failed    = await failQuery.GetByIdAsync(analysisId, ct);
+            if (failed is not null)
             {
-                analysis.Fail(ex.Message);
-                await failCmd.UpdateAsync(analysis, ct);
+                failed.Fail(message);
+                await failCmd.UpdateAsync(failed, ct);
             }
         }
     }
