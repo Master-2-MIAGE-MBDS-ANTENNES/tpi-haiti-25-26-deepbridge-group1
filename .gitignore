@@ -3,6 +3,10 @@
 .vscode/
 *.iml
 
+# .NET — settings de lancement locaux (générés par l'IDE, spécifiques à chaque machine)
+**/launchSettings.json
+**/appsettings.Local.json
+
 # OS
 .DS_Store
 Thumbs.db
