@@ -10,9 +10,13 @@ public class UpdatePatientUseCase(IPatientQueryRepository query, IPatientCommand
         var patient = await query.GetByIdAsync(id, ct);
         if (patient is null) return (null, null);
 
-        DateOnly? dob = req.DateOfBirth is not null
-            ? DateOnly.ParseExact(req.DateOfBirth, "yyyy-MM-dd")
-            : null;
+        DateOnly? dob = null;
+        if (req.DateOfBirth is not null)
+        {
+            if (!DateOnly.TryParseExact(req.DateOfBirth, "yyyy-MM-dd", out var parsed))
+                return (null, $"Format de date invalide : '{req.DateOfBirth}'. Attendu yyyy-MM-dd.");
+            dob = parsed;
+        }
 
         patient.Update(req.FirstName, req.LastName, req.MedicalRecordNumber, dob, req.Sex, req.Symptomatic, req.RiskFactors, req.Notes, req.Email);
         await command.UpdateAsync(patient, ct);

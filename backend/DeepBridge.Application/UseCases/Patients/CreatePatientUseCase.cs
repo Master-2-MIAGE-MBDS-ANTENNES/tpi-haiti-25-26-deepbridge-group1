@@ -11,9 +11,13 @@ public class CreatePatientUseCase(IPatientQueryRepository query, IPatientCommand
         if (await query.ExistsByMedicalRecordNumberAsync(req.MedicalRecordNumber, ct))
             return (null, $"Medical record number '{req.MedicalRecordNumber}' already exists.");
 
-        DateOnly? dob = req.DateOfBirth is not null
-            ? DateOnly.ParseExact(req.DateOfBirth, "yyyy-MM-dd")
-            : null;
+        DateOnly? dob = null;
+        if (req.DateOfBirth is not null)
+        {
+            if (!DateOnly.TryParseExact(req.DateOfBirth, "yyyy-MM-dd", out var parsed))
+                return (null, $"Format de date invalide : '{req.DateOfBirth}'. Attendu yyyy-MM-dd.");
+            dob = parsed;
+        }
 
         var patient = Patient.Create(
             req.FirstName,
