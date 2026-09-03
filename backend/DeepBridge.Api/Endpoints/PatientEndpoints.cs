@@ -18,10 +18,13 @@ public static class PatientEndpoints
             [FromQuery] int skip = 0,
             [FromQuery] int limit = 20) =>
         {
+            const int MaxLimit = 200;
             // Sans ces valeurs par défaut, `skip` et `limit` étant non nullables, une
             // requête qui les omet est rejetée en 400 AVANT d'entrer ici — et le garde-fou
             // ci-dessous n'était donc jamais atteint. Il reste utile pour un `limit` négatif.
+            if (skip  < 0) skip  = 0;
             if (limit <= 0) limit = 20;
+            if (limit > MaxLimit) limit = MaxLimit;
             var patients = await useCase.ExecuteAsync(search, skip, limit);
             var response = ApiResponse<IReadOnlyList<PatientDto>>.OkList(
                 patients,
