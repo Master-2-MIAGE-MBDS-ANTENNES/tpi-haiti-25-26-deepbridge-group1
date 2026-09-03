@@ -22,6 +22,8 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(config.GetConnectionString("Postgres")));
 
+        services.AddScoped<IDbHealthCheck, DbHealthCheck>();
+
         // Repositories — concrete registered once, exposed via specific interfaces (ISP)
         services.AddScoped<PatientRepository>();
         services.AddScoped<IPatientQueryRepository>(sp => sp.GetRequiredService<PatientRepository>());
