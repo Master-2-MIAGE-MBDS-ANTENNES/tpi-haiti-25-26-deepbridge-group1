@@ -1,3 +1,4 @@
+using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Patients;
@@ -39,9 +40,9 @@ public static class PatientEndpoints
         {
             var patient = await useCase.ExecuteAsync(id);
             if (patient is null)
-                return Results.NotFound(ApiResponse<PatientDto>.NotFound("Patient non trouvé"));
+                return Results.NotFound(ApiResponse<PatientDto>.NotFound(Messages.Patient.NotFound));
 
-            return Results.Ok(ApiResponse<PatientDto>.Ok(patient, "Patient récupéré avec succès"));
+            return Results.Ok(ApiResponse<PatientDto>.Ok(patient, Messages.Patient.Retrieved));
         })
         .WithName("GetPatient")
         .WithTags("Patients");
@@ -63,7 +64,7 @@ public static class PatientEndpoints
                 return Results.Conflict(ApiResponse<PatientDto>.Conflict(error));
 
             return Results.Created($"/patients/{result!.Id}",
-                ApiResponse<PatientDto>.Created(result, "Patient créé avec succès"));
+                ApiResponse<PatientDto>.Created(result, Messages.Patient.Created));
         })
         .WithName("CreatePatient")
         .WithTags("Patients");
@@ -83,9 +84,9 @@ public static class PatientEndpoints
 
             var (result, _) = await useCase.ExecuteAsync(id, req);
             if (result is null)
-                return Results.NotFound(ApiResponse<PatientDto>.NotFound("Patient non trouvé"));
+                return Results.NotFound(ApiResponse<PatientDto>.NotFound(Messages.Patient.NotFound));
 
-            return Results.Ok(ApiResponse<PatientDto>.Ok(result, "Patient mis à jour avec succès"));
+            return Results.Ok(ApiResponse<PatientDto>.Ok(result, Messages.Patient.Updated));
         })
         .WithName("UpdatePatient")
         .WithTags("Patients");
@@ -94,9 +95,9 @@ public static class PatientEndpoints
         {
             var found = await useCase.ExecuteAsync(id);
             if (!found)
-                return Results.NotFound(ApiResponse<object>.NotFound("Patient non trouvé"));
+                return Results.NotFound(ApiResponse<object>.NotFound(Messages.Patient.NotFound));
 
-            return Results.Ok(ApiResponse<object>.Ok(null, "Patient supprimé avec succès"));
+            return Results.Ok(ApiResponse<object>.Ok(null, Messages.Patient.Deleted));
         })
         .WithName("DeletePatient")
         .WithTags("Patients");
@@ -125,7 +126,7 @@ public static class PatientEndpoints
 
             var patient = await getPatient.ExecuteAsync(id);
             if (patient is null)
-                return Results.NotFound(ApiResponse<object>.NotFound("Patient non trouvé"));
+                return Results.NotFound(ApiResponse<object>.NotFound(Messages.Patient.NotFound));
 
             var streams = files.Select(f => (Content: f.OpenReadStream(), f.FileName)).ToList();
             try

@@ -1,3 +1,4 @@
+using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using DeepBridge.Domain.Enums;
@@ -13,16 +14,16 @@ public class RetryAnalysisUseCase(
     {
         var analysis = await query.GetByIdAsync(id, ct);
         if (analysis is null)
-            return (null, "Analyse non trouvée.");
+            return (null, Messages.Analysis.NotFound);
 
         if (analysis.Status != AnalysisStatus.Failed)
-            return (null, $"Seules les analyses échouées peuvent être relancées (statut actuel : {analysis.Status}).");
+            return (null, Messages.Analysis.InvalidStatusForRetry(analysis.Status.ToString()));
 
         analysis.MarkPending();
         await command.UpdateAsync(analysis, ct);
 
         if (!queue.TryEnqueue(analysis.Id))
-            return (null, "File d'attente pleine — réessayez dans quelques instants.");
+            return (null, Messages.Analysis.QueueFull);
 
         return (AnalysisDto.FromEntity(analysis), null);
     }
