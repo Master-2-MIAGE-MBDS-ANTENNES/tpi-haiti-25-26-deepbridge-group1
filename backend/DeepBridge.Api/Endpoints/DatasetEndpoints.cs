@@ -1,5 +1,6 @@
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
+using FluentValidation;
 
 namespace DeepBridge.Api.Endpoints;
 
@@ -76,8 +77,16 @@ public static class DatasetEndpoints
             SegmentPromptRequestDto req,
             IAnalysisQueryRepository analyses,
             ISegmentationPrompter prompter,
+            IValidator<SegmentPromptRequestDto> validator,
             CancellationToken ct) =>
         {
+            var validation = await validator.ValidateAsync(req, ct);
+            if (!validation.IsValid)
+            {
+                var errors = validation.Errors.Select(e => new ApiError(e.PropertyName, e.ErrorMessage)).ToList();
+                return Results.UnprocessableEntity(ApiResponse<SegmentPromptResponseDto>.ValidationError(errors));
+            }
+
             // Le chemin de la série est DÉDUIT de l'analyse, jamais reçu du navigateur.
             // Sans cela, un utilisateur authentifié pourrait désigner n'importe quelle
             // série montée sous /data.
@@ -123,8 +132,16 @@ public static class DatasetEndpoints
             SegmentPropagateRequestDto req,
             IAnalysisQueryRepository analyses,
             ISegmentationPrompter prompter,
+            IValidator<SegmentPropagateRequestDto> validator,
             CancellationToken ct) =>
         {
+            var validation = await validator.ValidateAsync(req, ct);
+            if (!validation.IsValid)
+            {
+                var errors = validation.Errors.Select(e => new ApiError(e.PropertyName, e.ErrorMessage)).ToList();
+                return Results.UnprocessableEntity(ApiResponse<SegmentPropagateResponseDto>.ValidationError(errors));
+            }
+
             // Même règle que /segment/prompt : le chemin vient de l'analyse, pas du
             // navigateur. C'est le second appelant, et c'est pour lui que la décision a
             // été prise avant qu'il n'existe.
