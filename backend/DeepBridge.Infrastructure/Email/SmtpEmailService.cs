@@ -1,14 +1,15 @@
+using DeepBridge.Application.Options;
 using DeepBridge.Application.Ports;
 using DeepBridge.Domain.Entities;
 using MailKit.Net.Smtp;
 using MailKit.Security;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MimeKit;
 
 namespace DeepBridge.Infrastructure.Email;
 
-public class SmtpEmailService(IConfiguration config, ILogger<SmtpEmailService> logger) : IEmailService
+public class SmtpEmailService(IOptions<EmailOptions> options, ILogger<SmtpEmailService> logger) : IEmailService
 {
     public async Task SendAnalysisResultAsync(Analysis analysis, Patient patient, CancellationToken ct = default)
     {
@@ -18,11 +19,12 @@ public class SmtpEmailService(IConfiguration config, ILogger<SmtpEmailService> l
             return;
         }
 
-        var host     = config["Email:Host"]!;
-        var port     = config.GetValue<int>("Email:Port");
-        var username = config["Email:Username"];
-        var password = config["Email:Password"];
-        var from     = config["Email:From"]!;
+        var cfg      = options.Value;
+        var host     = cfg.Host;
+        var port     = cfg.Port;
+        var username = cfg.Username;
+        var password = cfg.Password;
+        var from     = cfg.From;
 
         var message = BuildMessage(analysis, patient, from);
 

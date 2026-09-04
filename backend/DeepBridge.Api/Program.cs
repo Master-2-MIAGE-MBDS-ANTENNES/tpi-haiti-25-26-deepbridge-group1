@@ -154,6 +154,8 @@ builder.Services.AddScoped<GetPatientAnalysesUseCase>();
 builder.Services.AddScoped<CreateAnalysisUseCase>();
 builder.Services.AddScoped<GetAnalysisUseCase>();
 builder.Services.AddScoped<RetryAnalysisUseCase>();
+builder.Services.AddScoped<DeleteAnalysisUseCase>();
+builder.Services.AddScoped<ListMaskRevisionsUseCase>();
 
 // Validators
 builder.Services.AddValidatorsFromAssemblyContaining<CreatePatientValidator>();
