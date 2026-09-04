@@ -23,7 +23,6 @@ public class CreateAnalysisUseCaseTests
         _currentUser.Setup(u => u.UserName).Returns("dr.dupont");
         _currentUser.Setup(u => u.IsAdmin).Returns(false);
 
-        // Par défaut : aucune analyse existante (pas de doublon)
         _analysisQuery.Setup(r => r.GetByPatientIdAsync(It.IsAny<Guid>(), null, default))
                       .ReturnsAsync([]);
     }
@@ -31,10 +30,12 @@ public class CreateAnalysisUseCaseTests
     private CreateAnalysisUseCase Sut() =>
         new(_analysisCmd.Object, _patientQuery.Object, _storage.Object, _analysisQuery.Object, _currentUser.Object, NullLogger<CreateAnalysisUseCase>.Instance);
 
-    private static readonly Guid   ValidPatientId = Guid.NewGuid();
-    private const string           ValidDicomPath = "/data/uploads/dicom/patient1/serie1";
-    private static Patient         SamplePatient() =>
-        Patient.Create("Jean", "Dupont", "CHU-001");
+    private static readonly Guid ValidPatientId = Guid.NewGuid();
+    private const string         ValidDicomPath = "/data/uploads/dicom/patient1/serie1";
+
+    // createdBy = "doctor-1" pour que l'isolation passe en mode non-admin
+    private static Patient SamplePatient(string? createdBy = "doctor-1") =>
+        Patient.Create("Jean", "Dupont", "CHU-001", createdBy: createdBy);
 
     private CreateAnalysisRequest ValidRequest(string variant = "base") => new(
         PatientId:    ValidPatientId.ToString(),
@@ -54,9 +55,10 @@ public class CreateAnalysisUseCaseTests
     {
         SetupHappyPath();
 
-        var (result, error) = await Sut().ExecuteAsync(ValidRequest());
+        var (result, isNew, error) = await Sut().ExecuteAsync(ValidRequest());
 
         Assert.Null(error);
+        Assert.True(isNew);
         Assert.NotNull(result);
         Assert.Equal("pending",      result.Status);
         Assert.Equal(ValidDicomPath, result.DicomPath);
@@ -70,7 +72,7 @@ public class CreateAnalysisUseCaseTests
     {
         var req = new CreateAnalysisRequest("not-a-guid", ValidDicomPath);
 
-        var (result, error) = await Sut().ExecuteAsync(req);
+        var (result, _, error) = await Sut().ExecuteAsync(req);
 
         Assert.Null(result);
         Assert.NotNull(error);
@@ -84,7 +86,7 @@ public class CreateAnalysisUseCaseTests
     {
         var req = ValidRequest("invalid_variant");
 
-        var (result, error) = await Sut().ExecuteAsync(req);
+        var (result, _, error) = await Sut().ExecuteAsync(req);
 
         Assert.Null(result);
         Assert.NotNull(error);
@@ -99,13 +101,41 @@ public class CreateAnalysisUseCaseTests
         _patientQuery.Setup(r => r.GetByIdAsync(ValidPatientId, default))
                      .ReturnsAsync((Patient?)null);
 
-        var (result, error) = await Sut().ExecuteAsync(ValidRequest());
+        var (result, _, error) = await Sut().ExecuteAsync(ValidRequest());
 
         Assert.Null(result);
         Assert.NotNull(error);
         Assert.Contains(ValidPatientId.ToString(), error);
 
         _analysisCmd.Verify(c => c.AddAsync(It.IsAny<Analysis>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PatientOwnedByOtherDoctor_ReturnsError()
+    {
+        // Patient créé par doctor-2, connecté en tant que doctor-1
+        _patientQuery.Setup(r => r.GetByIdAsync(ValidPatientId, default))
+                     .ReturnsAsync(SamplePatient(createdBy: "doctor-2"));
+
+        var (result, _, error) = await Sut().ExecuteAsync(ValidRequest());
+
+        Assert.Null(result);
+        Assert.NotNull(error);
+
+        _analysisCmd.Verify(c => c.AddAsync(It.IsAny<Analysis>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AdminCanAnalyzeAnyPatient()
+    {
+        _currentUser.Setup(u => u.IsAdmin).Returns(true);
+        // Patient créé par un autre médecin
+        SetupHappyPath(SamplePatient(createdBy: "other-doctor"));
+
+        var (result, _, error) = await Sut().ExecuteAsync(ValidRequest());
+
+        Assert.Null(error);
+        Assert.NotNull(result);
     }
 
     [Fact]
@@ -116,7 +146,7 @@ public class CreateAnalysisUseCaseTests
         _storage.Setup(s => s.ExistsAsync(ValidDicomPath, default))
                 .ReturnsAsync(false);
 
-        var (result, error) = await Sut().ExecuteAsync(ValidRequest());
+        var (result, _, error) = await Sut().ExecuteAsync(ValidRequest());
 
         Assert.Null(result);
         Assert.NotNull(error);
@@ -130,7 +160,7 @@ public class CreateAnalysisUseCaseTests
     {
         SetupHappyPath();
 
-        var (result, _) = await Sut().ExecuteAsync(ValidRequest("finetuned"));
+        var (result, _, _) = await Sut().ExecuteAsync(ValidRequest("finetuned"));
 
         Assert.Equal("finetuned", result!.ModelVariant);
     }
@@ -140,7 +170,7 @@ public class CreateAnalysisUseCaseTests
     {
         SetupHappyPath();
 
-        var (result, error) = await Sut().ExecuteAsync(ValidRequest("BASE"));
+        var (result, _, error) = await Sut().ExecuteAsync(ValidRequest("BASE"));
 
         Assert.Null(error);
         Assert.NotNull(result);
@@ -163,16 +193,17 @@ public class CreateAnalysisUseCaseTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_DuplicatePendingAnalysis_ReturnsExisting()
+    public async Task ExecuteAsync_DuplicatePendingAnalysis_ReturnsExistingWithoutEnqueue()
     {
         SetupHappyPath();
         var existingAnalysis = Analysis.Create(ValidPatientId, ValidDicomPath);
         _analysisQuery.Setup(r => r.GetByPatientIdAsync(ValidPatientId, null, default))
                       .ReturnsAsync([existingAnalysis]);
 
-        var (result, error) = await Sut().ExecuteAsync(ValidRequest());
+        var (result, isNew, error) = await Sut().ExecuteAsync(ValidRequest());
 
         Assert.Null(error);
+        Assert.False(isNew);  // doublon : pas à re-enqueuer
         Assert.NotNull(result);
         Assert.Equal(existingAnalysis.Id.ToString(), result.Id);
         _analysisCmd.Verify(c => c.AddAsync(It.IsAny<Analysis>(), default), Times.Never);
