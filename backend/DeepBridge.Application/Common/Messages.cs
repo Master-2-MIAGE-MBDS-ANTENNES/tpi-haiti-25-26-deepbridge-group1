@@ -20,6 +20,7 @@ public static class Messages
         public const string Launched  = "Analyse lancée avec succès";
         public const string Retrieved = "Analyse récupérée avec succès";
         public const string Retried   = "Analyse relancée avec succès";
+        public const string Deleted   = "Analyse supprimée avec succès";
         public const string QueueFull = "File d'attente pleine — réessayez dans quelques instants.";
 
         public static string InvalidStatusForRetry(string status) =>

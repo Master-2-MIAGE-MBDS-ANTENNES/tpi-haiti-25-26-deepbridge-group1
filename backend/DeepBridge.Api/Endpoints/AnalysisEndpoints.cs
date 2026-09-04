@@ -77,6 +77,17 @@ public static class AnalysisEndpoints
         .WithName("GetAnalysis")
         .WithTags("Analyses");
 
+        group.MapDelete("/{id:guid}", async (Guid id, DeleteAnalysisUseCase useCase) =>
+        {
+            var found = await useCase.ExecuteAsync(id);
+            if (!found)
+                return Results.NotFound(ApiResponse<object>.NotFound(Messages.Analysis.NotFound));
+
+            return Results.Ok(ApiResponse<object?>.Ok(null, Messages.Analysis.Deleted));
+        })
+        .WithName("DeleteAnalysis")
+        .WithTags("Analyses");
+
         group.MapPost("/{id:guid}/retry", async (Guid id, RetryAnalysisUseCase useCase) =>
         {
             var (result, error) = await useCase.ExecuteAsync(id);
