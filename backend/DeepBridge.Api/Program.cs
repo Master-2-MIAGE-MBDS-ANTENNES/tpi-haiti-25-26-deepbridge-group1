@@ -206,3 +206,6 @@ await DependencyInjection.SeedAsync(app.Services);
 await DependencyInjection.RecoverPendingAnalysesAsync(app.Services);
 
 app.Run();
+
+// Expose Program for WebApplicationFactory in integration tests
+public partial class Program { }

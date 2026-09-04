@@ -176,8 +176,6 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("PatientId");
-
                     b.HasIndex("Status")
                         .HasDatabaseName("ix_analyses_status");
 
@@ -185,10 +183,51 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_analyses_patient_id_created_at");
 
-                    b.HasIndex("DeletedAt")
-                        .HasDatabaseName("ix_analyses_deleted_at");
-
                     b.ToTable("analyses", (string)null);
+                });
+
+            modelBuilder.Entity("DeepBridge.Domain.Entities.MaskRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AnalysisId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("analysis_id");
+
+                    b.Property<string>("Author")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("author");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("MeasurementsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("measurements_json");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision_number");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AnalysisId")
+                        .HasDatabaseName("ix_mask_revisions_analysis_id");
+
+                    b.ToTable("mask_revisions", (string)null);
                 });
 
             modelBuilder.Entity("DeepBridge.Domain.Entities.Patient", b =>
@@ -202,13 +241,17 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<DateTime?>("DeletedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("deleted_at");
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
 
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date")
                         .HasColumnName("date_of_birth");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
 
                     b.Property<string>("Email")
                         .HasMaxLength(254)
@@ -260,57 +303,13 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("MedicalRecordNumber")
-                        .IsUnique();
-
                     b.HasIndex("DeletedAt")
                         .HasDatabaseName("ix_patients_deleted_at");
 
+                    b.HasIndex("MedicalRecordNumber")
+                        .IsUnique();
+
                     b.ToTable("patients", (string)null);
-                });
-
-            modelBuilder.Entity("DeepBridge.Domain.Entities.MaskRevision", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AnalysisId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("analysis_id");
-
-                    b.Property<string>("Author")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("author");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<string>("FileName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("file_name");
-
-                    b.Property<string>("MeasurementsJson")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("measurements_json");
-
-                    b.Property<int>("RevisionNumber")
-                        .HasColumnType("integer")
-                        .HasColumnName("revision_number");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AnalysisId")
-                        .HasDatabaseName("ix_mask_revisions_analysis_id");
-
-                    b.ToTable("mask_revisions", (string)null);
                 });
 
             modelBuilder.Entity("DeepBridge.Domain.Entities.User", b =>
@@ -358,15 +357,6 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("users", (string)null);
-                });
-
-            modelBuilder.Entity("DeepBridge.Domain.Entities.MaskRevision", b =>
-                {
-                    b.HasOne("DeepBridge.Domain.Entities.Analysis", null)
-                        .WithMany()
-                        .HasForeignKey("AnalysisId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("DeepBridge.Domain.Entities.Analysis", b =>
@@ -458,6 +448,15 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                     b.Navigation("LeftCarotid");
 
                     b.Navigation("RightCarotid");
+                });
+
+            modelBuilder.Entity("DeepBridge.Domain.Entities.MaskRevision", b =>
+                {
+                    b.HasOne("DeepBridge.Domain.Entities.Analysis", null)
+                        .WithMany()
+                        .HasForeignKey("AnalysisId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }
