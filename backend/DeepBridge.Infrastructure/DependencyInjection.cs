@@ -13,6 +13,7 @@ using DeepBridge.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 
 namespace DeepBridge.Infrastructure;
@@ -63,6 +64,19 @@ public static class DependencyInjection
                 ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromMinutes(10);
+        })
+        // POST /analyze n'est PAS idempotent — retry désactivé. Le circuit breaker seul :
+        // dès que le worker est identifié down, les appels suivants échouent en quelques ms
+        // au lieu d'attendre 10 min avant de timeout.
+        .AddStandardResilienceHandler(opts =>
+        {
+            opts.TotalRequestTimeout.Timeout      = TimeSpan.FromMinutes(11);
+            opts.AttemptTimeout.Timeout           = TimeSpan.FromMinutes(10);
+            opts.Retry.MaxRetryAttempts           = 0;
+            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromSeconds(30);
+            opts.CircuitBreaker.FailureRatio      = 0.5;
+            opts.CircuitBreaker.MinimumThroughput = 3;
+            opts.CircuitBreaker.BreakDuration     = TimeSpan.FromSeconds(60);
         });
         // Résolu DEPUIS le client typé, et non reconstruit : `AddScoped<IAnalysisEngine,
         // MlWorkerAnalysisEngine>` fabriquait une seconde instance avec un HttpClient tiré
@@ -73,12 +87,19 @@ public static class DependencyInjection
         // Client SÉPARÉ de celui de l'analyse, et court : savoir si MedSAM2 est installé
         // est une question à laquelle l'écran attend une réponse tout de suite. Partager le
         // client de l'analyse lui imposerait son délai de dix minutes.
+        // GET idempotent : retry + circuit breaker via le handler standard.
         services.AddHttpClient<MlWorkerSegmentationStatus>(client =>
         {
             var baseUrl = config["MlWorker:BaseUrl"]
                 ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromSeconds(5);
+        })
+        .AddStandardResilienceHandler(opts =>
+        {
+            opts.Retry.MaxRetryAttempts       = 2;
+            opts.Retry.Delay                  = TimeSpan.FromMilliseconds(200);
+            opts.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(15);
         });
         // Résolu DEPUIS le client typé, pour la même raison qu'au-dessus : le reconstruire
         // depuis le conteneur perdrait le BaseAddress.
@@ -90,12 +111,23 @@ public static class DependencyInjection
         // Une révision se mesure sans inférence — quelques secondes — mais elle passe par
         // le chargement de la série et le recadrage. Deux minutes, donc : bien plus qu'un
         // simple statut, bien moins que les dix minutes d'une analyse complète.
+        // POST avec payload médical — pas de retry. Circuit breaker pour fail-fast.
         services.AddHttpClient<MlWorkerMaskRevisionRelay>(client =>
         {
             var baseUrl = config["MlWorker:BaseUrl"]
                 ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromMinutes(2);
+        })
+        .AddStandardResilienceHandler(opts =>
+        {
+            opts.TotalRequestTimeout.Timeout      = TimeSpan.FromMinutes(3);
+            opts.AttemptTimeout.Timeout           = TimeSpan.FromMinutes(2);
+            opts.Retry.MaxRetryAttempts           = 0;
+            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromSeconds(30);
+            opts.CircuitBreaker.FailureRatio      = 0.5;
+            opts.CircuitBreaker.MinimumThroughput = 2;
+            opts.CircuitBreaker.BreakDuration     = TimeSpan.FromSeconds(60);
         });
         services.AddScoped<IMaskRevisionRelay>(
             sp => sp.GetRequiredService<MlWorkerMaskRevisionRelay>());
@@ -105,12 +137,23 @@ public static class DependencyInjection
         // 3,9 s par coupe machine chargée — soit deux bonnes minutes dans le pire cas. Le
         // délai est celui du plus long des deux appels, sans quoi la propagation
         // s'interromprait côté API alors que le worker travaille encore.
+        // POST avec état MedSAM2 — pas de retry. Circuit breaker pour fail-fast.
         services.AddHttpClient<MlWorkerSegmentationPrompter>(client =>
         {
             var baseUrl = config["MlWorker:BaseUrl"]
                 ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromMinutes(3);
+        })
+        .AddStandardResilienceHandler(opts =>
+        {
+            opts.TotalRequestTimeout.Timeout      = TimeSpan.FromMinutes(4);
+            opts.AttemptTimeout.Timeout           = TimeSpan.FromMinutes(3);
+            opts.Retry.MaxRetryAttempts           = 0;
+            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromSeconds(30);
+            opts.CircuitBreaker.FailureRatio      = 0.5;
+            opts.CircuitBreaker.MinimumThroughput = 2;
+            opts.CircuitBreaker.BreakDuration     = TimeSpan.FromSeconds(60);
         });
         services.AddScoped<ISegmentationPrompter>(
             sp => sp.GetRequiredService<MlWorkerSegmentationPrompter>());
