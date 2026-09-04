@@ -93,5 +93,10 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         });
 
         builder.HasOne<Patient>().WithMany().HasForeignKey(a => a.PatientId).OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(a => a.Status).HasDatabaseName("ix_analyses_status");
+        builder.HasIndex(a => new { a.PatientId, a.CreatedAt })
+               .IsDescending(false, true)
+               .HasDatabaseName("ix_analyses_patient_id_created_at");
     }
 }

@@ -174,6 +174,13 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PatientId");
 
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_analyses_status");
+
+                    b.HasIndex("PatientId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_analyses_patient_id_created_at");
+
                     b.ToTable("analyses", (string)null);
                 });
 
@@ -248,6 +255,9 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("MedicalRecordNumber")
                         .IsUnique();
+
+                    b.HasIndex("DeletedAt")
+                        .HasDatabaseName("ix_patients_deleted_at");
 
                     b.ToTable("patients", (string)null);
                 });
