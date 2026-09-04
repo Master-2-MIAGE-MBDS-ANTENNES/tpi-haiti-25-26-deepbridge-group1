@@ -1,6 +1,7 @@
 using DeepBridge.Application.Options;
 using DeepBridge.Application.Ports;
 using DeepBridge.Infrastructure.Dataset;
+using DeepBridge.Infrastructure.Metrics;
 using DeepBridge.Domain.Enums;
 using DeepBridge.Infrastructure.BackgroundJobs;
 using DeepBridge.Infrastructure.Email;
@@ -191,6 +192,7 @@ public static class DependencyInjection
             services.AddScoped<IEmailService, NoOpEmailService>();
 
         // File d'attente d'analyses — concret enregistré une fois, exposé via le port
+        services.AddSingleton<IQueueMetrics, AnalysisQueueMetrics>();
         services.AddSingleton<AnalysisProcessorService>();
         services.AddSingleton<IAnalysisQueue>(sp => sp.GetRequiredService<AnalysisProcessorService>());
         services.AddHostedService(sp => sp.GetRequiredService<AnalysisProcessorService>());

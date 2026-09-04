@@ -9,7 +9,10 @@ public class PatientRepository(AppDbContext db) : IPatientQueryRepository, IPati
     public async Task<IReadOnlyList<Patient>> GetAllAsync(string? search, int skip, int limit, string? userId = null, CancellationToken ct = default) =>
         await db.Patients
             .Where(p => (userId == null || p.CreatedBy == userId)
-                     && (search == null || p.FirstName.Contains(search) || p.LastName.Contains(search) || p.MedicalRecordNumber.Contains(search)))
+                     && (search == null
+                         || EF.Functions.ILike(p.FirstName, $"%{search}%")
+                         || EF.Functions.ILike(p.LastName, $"%{search}%")
+                         || EF.Functions.ILike(p.MedicalRecordNumber, $"%{search}%")))
             .OrderByDescending(p => p.CreatedAt)
             .Skip(skip).Take(limit)
             .ToListAsync(ct);
@@ -17,7 +20,10 @@ public class PatientRepository(AppDbContext db) : IPatientQueryRepository, IPati
     public async Task<int> CountAsync(string? search, string? userId = null, CancellationToken ct = default) =>
         await db.Patients
             .CountAsync(p => (userId == null || p.CreatedBy == userId)
-                          && (search == null || p.FirstName.Contains(search) || p.LastName.Contains(search) || p.MedicalRecordNumber.Contains(search)), ct);
+                          && (search == null
+                              || EF.Functions.ILike(p.FirstName, $"%{search}%")
+                              || EF.Functions.ILike(p.LastName, $"%{search}%")
+                              || EF.Functions.ILike(p.MedicalRecordNumber, $"%{search}%")), ct);
 
     public Task<Patient?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         db.Patients.FirstOrDefaultAsync(p => p.Id == id, ct);

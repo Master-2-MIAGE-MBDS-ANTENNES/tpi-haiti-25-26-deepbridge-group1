@@ -175,6 +175,7 @@ builder.Services.AddScoped<ICurrentUserService, HttpCurrentUserService>();
 var app = builder.Build();
 
 // Middleware
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.UseMiddleware<ResponseWrapperMiddleware>();
 app.UseSerilogRequestLogging();
