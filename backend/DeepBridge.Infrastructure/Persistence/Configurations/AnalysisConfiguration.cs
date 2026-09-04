@@ -24,8 +24,8 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         builder.Property(a => a.DicomPath).HasColumnName("dicom_path").HasMaxLength(500);
         builder.Property(a => a.SuccessProbability).HasColumnName("success_probability");
         builder.Property(a => a.ComplicationRisk).HasColumnName("complication_risk");
-        builder.Property(a => a.Recommendation).HasColumnName("recommendation").HasMaxLength(100);
-        builder.Property(a => a.RecommendationRationale).HasColumnName("recommendation_rationale").HasMaxLength(1000);
+        builder.Property(a => a.Recommendation).HasColumnName("recommendation").HasMaxLength(500);
+        builder.Property(a => a.RecommendationRationale).HasColumnName("recommendation_rationale").HasMaxLength(2000);
         builder.Property(a => a.LlmReport).HasColumnName("llm_report");
         builder.Property(a => a.ErrorMessage).HasColumnName("error_message");
         builder.Property(a => a.ModelRequested).HasColumnName("model_requested").HasMaxLength(20);

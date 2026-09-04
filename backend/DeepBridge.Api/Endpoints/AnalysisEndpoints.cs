@@ -44,7 +44,10 @@ public static class AnalysisEndpoints
                 parsedStatus = s;
             }
 
-            var analyses = await useCase.ExecuteAsync(patientId, parsedStatus);
+            var (analyses, error) = await useCase.ExecuteAsync(patientId, parsedStatus);
+            if (analyses is null)
+                return Results.NotFound(ApiResponse<object>.NotFound(error!));
+
             var response = ApiResponse<IReadOnlyList<AnalysisDto>>.OkList(
                 analyses,
                 $"{analyses.Count} analyse(s) récupérée(s)",
@@ -67,9 +70,13 @@ public static class AnalysisEndpoints
                 return Results.UnprocessableEntity(ApiResponse<AnalysisDto>.ValidationError(errors));
             }
 
-            var (result, error) = await useCase.ExecuteAsync(req);
+            var (result, isNew, error) = await useCase.ExecuteAsync(req);
             if (error is not null)
                 return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(error));
+
+            // Doublon déjà en file ou en cours : on retourne l'existante sans la re-enqueuer.
+            if (!isNew)
+                return Results.Ok(ApiResponse<AnalysisDto>.Ok(result!, Messages.Analysis.Launched));
 
             if (!queue.TryEnqueue(Guid.Parse(result!.Id)))
                 return Results.StatusCode(503);
