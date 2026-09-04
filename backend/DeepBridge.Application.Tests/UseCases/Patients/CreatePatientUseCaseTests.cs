@@ -10,10 +10,18 @@ namespace DeepBridge.Application.Tests.UseCases.Patients;
 
 public class CreatePatientUseCaseTests
 {
-    private readonly Mock<IPatientQueryRepository>   _query   = new();
-    private readonly Mock<IPatientCommandRepository> _command = new();
+    private readonly Mock<IPatientQueryRepository>   _query       = new();
+    private readonly Mock<IPatientCommandRepository> _command     = new();
+    private readonly Mock<ICurrentUserService>       _currentUser = new();
 
-    private CreatePatientUseCase Sut() => new(_query.Object, _command.Object, NullLogger<CreatePatientUseCase>.Instance);
+    public CreatePatientUseCaseTests()
+    {
+        _currentUser.Setup(u => u.UserId).Returns("doctor-1");
+        _currentUser.Setup(u => u.UserName).Returns("dr.dupont");
+        _currentUser.Setup(u => u.IsAdmin).Returns(false);
+    }
+
+    private CreatePatientUseCase Sut() => new(_query.Object, _command.Object, _currentUser.Object, NullLogger<CreatePatientUseCase>.Instance);
 
     private static CreatePatientRequest ValidRequest(string mrn = "CHU-001") => new(
         FirstName:           "Jean",

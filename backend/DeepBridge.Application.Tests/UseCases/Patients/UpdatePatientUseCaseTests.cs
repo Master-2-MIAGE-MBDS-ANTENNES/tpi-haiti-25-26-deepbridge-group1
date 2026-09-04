@@ -10,10 +10,19 @@ namespace DeepBridge.Application.Tests.UseCases.Patients;
 
 public class UpdatePatientUseCaseTests
 {
-    private readonly Mock<IPatientQueryRepository>   _query   = new();
-    private readonly Mock<IPatientCommandRepository> _command = new();
+    private readonly Mock<IPatientQueryRepository>   _query       = new();
+    private readonly Mock<IPatientCommandRepository> _command     = new();
+    private readonly Mock<ICurrentUserService>       _currentUser = new();
 
-    private UpdatePatientUseCase Sut() => new(_query.Object, _command.Object, NullLogger<UpdatePatientUseCase>.Instance);
+    public UpdatePatientUseCaseTests()
+    {
+        // Par défaut : admin (pas de restriction)
+        _currentUser.Setup(u => u.IsAdmin).Returns(true);
+        _currentUser.Setup(u => u.UserId).Returns("admin-user");
+        _currentUser.Setup(u => u.UserName).Returns("admin");
+    }
+
+    private UpdatePatientUseCase Sut() => new(_query.Object, _command.Object, _currentUser.Object, NullLogger<UpdatePatientUseCase>.Instance);
 
     private static Patient SamplePatient() =>
         Patient.Create("Jean", "Dupont", "CHU-001",

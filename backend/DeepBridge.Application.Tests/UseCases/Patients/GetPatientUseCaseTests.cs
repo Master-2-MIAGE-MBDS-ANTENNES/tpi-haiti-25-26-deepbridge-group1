@@ -8,8 +8,17 @@ namespace DeepBridge.Application.Tests.UseCases.Patients;
 
 public class GetPatientUseCaseTests
 {
-    private readonly Mock<IPatientQueryRepository> _repo = new();
-    private GetPatientUseCase Sut() => new(_repo.Object);
+    private readonly Mock<IPatientQueryRepository> _repo        = new();
+    private readonly Mock<ICurrentUserService>     _currentUser = new();
+
+    public GetPatientUseCaseTests()
+    {
+        // Par défaut : admin (pas de restriction par médecin)
+        _currentUser.Setup(u => u.IsAdmin).Returns(true);
+        _currentUser.Setup(u => u.UserId).Returns("admin-user");
+    }
+
+    private GetPatientUseCase Sut() => new(_repo.Object, _currentUser.Object);
 
     [Fact]
     public async Task ExecuteAsync_PatientExists_ReturnsDto()
@@ -61,5 +70,19 @@ public class GetPatientUseCaseTests
         Assert.Equal(["Tabac", "HTA"],    result.RiskFactors);
         Assert.Equal("Suivi régulier",    result.Notes);
         Assert.Equal("marie@example.com", result.Email);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DoctorCannotSeeOtherDoctorPatient_ReturnsNull()
+    {
+        _currentUser.Setup(u => u.IsAdmin).Returns(false);
+        _currentUser.Setup(u => u.UserId).Returns("doctor-A");
+
+        var patient = Patient.Create("Jean", "Dupont", "CHU-001", createdBy: "doctor-B");
+        _repo.Setup(r => r.GetByIdAsync(patient.Id, default)).ReturnsAsync(patient);
+
+        var result = await Sut().ExecuteAsync(patient.Id);
+
+        Assert.Null(result);
     }
 }

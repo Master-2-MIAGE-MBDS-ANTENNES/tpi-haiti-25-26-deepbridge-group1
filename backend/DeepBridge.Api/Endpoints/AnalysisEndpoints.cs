@@ -100,6 +100,7 @@ public static class AnalysisEndpoints
 
             return Results.Ok(ApiResponse<object?>.Ok(null, Messages.Analysis.Deleted));
         })
+        .RequireAuthorization("AdminOnly")
         .WithName("DeleteAnalysis")
         .WithTags("Analyses");
 

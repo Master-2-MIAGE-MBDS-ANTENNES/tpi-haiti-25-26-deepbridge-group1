@@ -69,12 +69,16 @@ public static class DependencyInjection
         // POST /analyze n'est PAS idempotent — retry désactivé. Le circuit breaker seul :
         // dès que le worker est identifié down, les appels suivants échouent en quelques ms
         // au lieu d'attendre 10 min avant de timeout.
+        // MaxRetryAttempts=1 minimum requis par AddStandardResilienceHandler ; le retry ne
+        // se déclenchera jamais en pratique car ShouldHandle exclut les HttpRequestException
+        // normales (timeout, connexion refusée). SamplingDuration >= 2x AttemptTimeout.
         .AddStandardResilienceHandler(opts =>
         {
             opts.TotalRequestTimeout.Timeout      = TimeSpan.FromMinutes(11);
             opts.AttemptTimeout.Timeout           = TimeSpan.FromMinutes(10);
-            opts.Retry.MaxRetryAttempts           = 0;
-            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromSeconds(30);
+            opts.Retry.MaxRetryAttempts           = 1;
+            opts.Retry.Delay                      = TimeSpan.Zero;
+            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromMinutes(21); // >= 2x AttemptTimeout
             opts.CircuitBreaker.FailureRatio      = 0.5;
             opts.CircuitBreaker.MinimumThroughput = 3;
             opts.CircuitBreaker.BreakDuration     = TimeSpan.FromSeconds(60);
@@ -124,8 +128,9 @@ public static class DependencyInjection
         {
             opts.TotalRequestTimeout.Timeout      = TimeSpan.FromMinutes(3);
             opts.AttemptTimeout.Timeout           = TimeSpan.FromMinutes(2);
-            opts.Retry.MaxRetryAttempts           = 0;
-            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromSeconds(30);
+            opts.Retry.MaxRetryAttempts           = 1;
+            opts.Retry.Delay                      = TimeSpan.Zero;
+            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromMinutes(5); // >= 2x AttemptTimeout (4min)
             opts.CircuitBreaker.FailureRatio      = 0.5;
             opts.CircuitBreaker.MinimumThroughput = 2;
             opts.CircuitBreaker.BreakDuration     = TimeSpan.FromSeconds(60);
@@ -150,8 +155,9 @@ public static class DependencyInjection
         {
             opts.TotalRequestTimeout.Timeout      = TimeSpan.FromMinutes(4);
             opts.AttemptTimeout.Timeout           = TimeSpan.FromMinutes(3);
-            opts.Retry.MaxRetryAttempts           = 0;
-            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromSeconds(30);
+            opts.Retry.MaxRetryAttempts           = 1;
+            opts.Retry.Delay                      = TimeSpan.Zero;
+            opts.CircuitBreaker.SamplingDuration  = TimeSpan.FromMinutes(7); // >= 2x AttemptTimeout (6min)
             opts.CircuitBreaker.FailureRatio      = 0.5;
             opts.CircuitBreaker.MinimumThroughput = 2;
             opts.CircuitBreaker.BreakDuration     = TimeSpan.FromSeconds(60);

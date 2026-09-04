@@ -1,5 +1,7 @@
 using DeepBridge.Api.Endpoints;
 using DeepBridge.Api.Middleware;
+using DeepBridge.Api.Services;
+using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
 using DeepBridge.Application.UseCases.Patients;
 using DeepBridge.Application.Validators;
@@ -90,7 +92,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             }
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(opts =>
+{
+    opts.AddPolicy("AdminOnly", p => p.RequireRole("admin"));
+});
 
 // Rate limiting
 builder.Services.AddRateLimiter(opts =>
@@ -164,6 +169,9 @@ builder.Services.AddScoped<ExportAnalysesUseCase>();
 // Validators
 builder.Services.AddValidatorsFromAssemblyContaining<CreatePatientValidator>();
 
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUserService, HttpCurrentUserService>();
+
 var app = builder.Build();
 
 // Middleware
@@ -198,3 +206,6 @@ await DependencyInjection.SeedAsync(app.Services);
 await DependencyInjection.RecoverPendingAnalysesAsync(app.Services);
 
 app.Run();
+
+// Expose Program for WebApplicationFactory in integration tests
+public partial class Program { }

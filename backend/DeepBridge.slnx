@@ -4,4 +4,6 @@
   <Project Path="DeepBridge.Domain/DeepBridge.Domain.csproj" />
   <Project Path="DeepBridge.Infrastructure/DeepBridge.Infrastructure.csproj" />
   <Project Path="DeepBridge.Application.Tests/DeepBridge.Application.Tests.csproj" />
+  <Project Path="DeepBridge.Integration.Tests/DeepBridge.Integration.Tests.csproj" />
+  <Project Path="DeepBridge.Infrastructure.Tests/DeepBridge.Infrastructure.Tests.csproj" />
 </Solution>

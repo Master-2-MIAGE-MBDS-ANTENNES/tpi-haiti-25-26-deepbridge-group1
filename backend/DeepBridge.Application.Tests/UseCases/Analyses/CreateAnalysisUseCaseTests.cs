@@ -11,12 +11,25 @@ namespace DeepBridge.Application.Tests.UseCases.Analyses;
 
 public class CreateAnalysisUseCaseTests
 {
-    private readonly Mock<IAnalysisCommandRepository> _analysisCmd  = new();
-    private readonly Mock<IPatientQueryRepository>    _patientQuery = new();
-    private readonly Mock<IFileStorageService>        _storage      = new();
+    private readonly Mock<IAnalysisCommandRepository> _analysisCmd   = new();
+    private readonly Mock<IPatientQueryRepository>    _patientQuery  = new();
+    private readonly Mock<IFileStorageService>        _storage       = new();
+    private readonly Mock<IAnalysisQueryRepository>   _analysisQuery = new();
+    private readonly Mock<ICurrentUserService>        _currentUser   = new();
+
+    public CreateAnalysisUseCaseTests()
+    {
+        _currentUser.Setup(u => u.UserId).Returns("doctor-1");
+        _currentUser.Setup(u => u.UserName).Returns("dr.dupont");
+        _currentUser.Setup(u => u.IsAdmin).Returns(false);
+
+        // Par défaut : aucune analyse existante (pas de doublon)
+        _analysisQuery.Setup(r => r.GetByPatientIdAsync(It.IsAny<Guid>(), null, default))
+                      .ReturnsAsync([]);
+    }
 
     private CreateAnalysisUseCase Sut() =>
-        new(_analysisCmd.Object, _patientQuery.Object, _storage.Object, NullLogger<CreateAnalysisUseCase>.Instance);
+        new(_analysisCmd.Object, _patientQuery.Object, _storage.Object, _analysisQuery.Object, _currentUser.Object, NullLogger<CreateAnalysisUseCase>.Instance);
 
     private static readonly Guid   ValidPatientId = Guid.NewGuid();
     private const string           ValidDicomPath = "/data/uploads/dicom/patient1/serie1";
@@ -147,5 +160,21 @@ public class CreateAnalysisUseCaseTests
         Assert.NotNull(captured);
         Assert.Equal(ValidPatientId, captured.PatientId);
         Assert.Equal(AnalysisStatus.Pending, captured.Status);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicatePendingAnalysis_ReturnsExisting()
+    {
+        SetupHappyPath();
+        var existingAnalysis = Analysis.Create(ValidPatientId, ValidDicomPath);
+        _analysisQuery.Setup(r => r.GetByPatientIdAsync(ValidPatientId, null, default))
+                      .ReturnsAsync([existingAnalysis]);
+
+        var (result, error) = await Sut().ExecuteAsync(ValidRequest());
+
+        Assert.Null(error);
+        Assert.NotNull(result);
+        Assert.Equal(existingAnalysis.Id.ToString(), result.Id);
+        _analysisCmd.Verify(c => c.AddAsync(It.IsAny<Analysis>(), default), Times.Never);
     }
 }

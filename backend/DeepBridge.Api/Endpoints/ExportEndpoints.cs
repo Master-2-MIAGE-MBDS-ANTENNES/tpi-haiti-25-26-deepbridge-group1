@@ -17,7 +17,7 @@ public static class ExportEndpoints
                 return Results.BadRequest(new { error });
             return Results.File(data, contentType, fileName);
         })
-        .RequireAuthorization()
+        .RequireAuthorization("AdminOnly")
         .WithName("ExportAnalyses")
         .WithTags("Export");
     }
