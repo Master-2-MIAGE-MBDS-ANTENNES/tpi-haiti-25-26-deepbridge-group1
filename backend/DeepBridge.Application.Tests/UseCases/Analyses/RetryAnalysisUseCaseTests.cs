@@ -11,12 +11,20 @@ namespace DeepBridge.Application.Tests.UseCases.Analyses;
 
 public class RetryAnalysisUseCaseTests
 {
-    private readonly Mock<IAnalysisQueryRepository>   _query   = new();
-    private readonly Mock<IAnalysisCommandRepository> _command = new();
-    private readonly Mock<IAnalysisQueue>             _queue   = new();
+    private readonly Mock<IAnalysisQueryRepository>   _query        = new();
+    private readonly Mock<IAnalysisCommandRepository> _command      = new();
+    private readonly Mock<IAnalysisQueue>             _queue        = new();
+    private readonly Mock<IPatientQueryRepository>    _patientQuery = new();
+    private readonly Mock<ICurrentUserService>        _currentUser  = new();
+
+    public RetryAnalysisUseCaseTests()
+    {
+        _currentUser.Setup(u => u.IsAdmin).Returns(true);
+    }
 
     private RetryAnalysisUseCase Sut() =>
-        new(_query.Object, _command.Object, _queue.Object, NullLogger<RetryAnalysisUseCase>.Instance);
+        new(_query.Object, _command.Object, _queue.Object, NullLogger<RetryAnalysisUseCase>.Instance,
+            _patientQuery.Object, _currentUser.Object);
 
     private static Analysis FailedAnalysis()
     {

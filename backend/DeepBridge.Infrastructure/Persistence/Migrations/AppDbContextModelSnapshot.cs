@@ -307,7 +307,9 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_patients_deleted_at");
 
                     b.HasIndex("MedicalRecordNumber")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("deleted_at IS NULL")
+                        .HasDatabaseName("uq_patients_mrn_active");
 
                     b.ToTable("patients", (string)null);
                 });
