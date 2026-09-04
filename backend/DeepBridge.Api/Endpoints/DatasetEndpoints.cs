@@ -1,6 +1,7 @@
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
 using FluentValidation;
+using Microsoft.AspNetCore.Mvc;
 
 namespace DeepBridge.Api.Endpoints;
 
@@ -13,11 +14,31 @@ public static class DatasetEndpoints
 {
     public static void MapDatasetEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/dataset/series", async (IDatasetCatalog catalog, CancellationToken ct) =>
+        app.MapGet("/dataset/series", async (
+            IDatasetCatalog catalog,
+            [FromQuery] string? search,
+            [FromQuery] int skip  = 0,
+            [FromQuery] int limit = 20,
+            CancellationToken ct  = default) =>
         {
-            var series = await catalog.ListSeriesAsync(ct);
-            return Results.Ok(ApiResponse<IReadOnlyList<DatasetSeriesDto>>.Ok(
-                series, $"{series.Count} série(s) proposée(s)"));
+            const int MaxLimit = 200;
+            if (skip  < 0) skip  = 0;
+            if (limit <= 0) limit = 20;
+            if (limit > MaxLimit) limit = MaxLimit;
+
+            var all = await catalog.ListSeriesAsync(ct);
+
+            // Filtre optionnel : label ou description, insensible à la casse
+            var filtered = string.IsNullOrWhiteSpace(search)
+                ? all
+                : (IReadOnlyList<DatasetSeriesDto>)all
+                    .Where(s => s.Label.Contains(search, StringComparison.OrdinalIgnoreCase)
+                             || (s.Description?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false))
+                    .ToList();
+
+            var page = filtered.Skip(skip).Take(limit).ToList();
+            return Results.Ok(ApiResponse<IReadOnlyList<DatasetSeriesDto>>.OkList(
+                page, $"{page.Count} série(s) sur {filtered.Count}", filtered.Count, skip, limit));
         })
         .RequireAuthorization()
         .WithName("GetDatasetSeries")

@@ -4,6 +4,7 @@ using DeepBridge.Infrastructure.Dataset;
 using DeepBridge.Domain.Enums;
 using DeepBridge.Infrastructure.BackgroundJobs;
 using DeepBridge.Infrastructure.Email;
+using DeepBridge.Infrastructure.Health;
 using DeepBridge.Infrastructure.ML;
 using DeepBridge.Infrastructure.Persistence;
 using DeepBridge.Infrastructure.Persistence.Repositories;
@@ -113,6 +114,25 @@ public static class DependencyInjection
         });
         services.AddScoped<ISegmentationPrompter>(
             sp => sp.GetRequiredService<MlWorkerSegmentationPrompter>());
+
+        // Health checks — délai court : un check est attendu en temps réel
+        services.AddHttpClient<KeycloakHealthCheck>(client =>
+        {
+            var authority = config["Keycloak:Authority"]
+                ?? throw new InvalidOperationException("Keycloak:Authority manquant dans la configuration.");
+            client.BaseAddress = new Uri(authority.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(3);
+        });
+        services.AddScoped<IKeycloakHealthCheck>(sp => sp.GetRequiredService<KeycloakHealthCheck>());
+
+        services.AddHttpClient<MlWorkerHealthCheck>(client =>
+        {
+            var baseUrl = config["MlWorker:BaseUrl"]
+                ?? throw new InvalidOperationException("MlWorker:BaseUrl manquant dans la configuration.");
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromSeconds(3);
+        });
+        services.AddScoped<IMlWorkerHealthCheck>(sp => sp.GetRequiredService<MlWorkerHealthCheck>());
 
         // Email — NoOp si Email:Host absent (dev sans Mailpit)
         if (!string.IsNullOrWhiteSpace(config["Email:Host"]))
