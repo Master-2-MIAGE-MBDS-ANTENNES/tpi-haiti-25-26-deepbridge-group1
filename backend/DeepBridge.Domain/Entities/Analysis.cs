@@ -50,6 +50,7 @@ public class Analysis
 
     public DateTime CreatedAt { get; private set; }
     public DateTime? CompletedAt { get; private set; }
+    public DateTime? DeletedAt { get; private set; }
 
     private Analysis() { }
 
@@ -144,4 +145,6 @@ public class Analysis
         ErrorMessage = errorMessage;
         CompletedAt = DateTime.UtcNow;
     }
+
+    public void SoftDelete() => DeletedAt = DateTime.UtcNow;
 }

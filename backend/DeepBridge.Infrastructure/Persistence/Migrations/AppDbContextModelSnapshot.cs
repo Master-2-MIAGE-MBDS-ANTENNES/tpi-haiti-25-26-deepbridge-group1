@@ -70,6 +70,10 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
                     b.Property<string>("DicomPath")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -180,6 +184,9 @@ namespace DeepBridge.Infrastructure.Persistence.Migrations
                     b.HasIndex("PatientId", "CreatedAt")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_analyses_patient_id_created_at");
+
+                    b.HasIndex("DeletedAt")
+                        .HasDatabaseName("ix_analyses_deleted_at");
 
                     b.ToTable("analyses", (string)null);
                 });

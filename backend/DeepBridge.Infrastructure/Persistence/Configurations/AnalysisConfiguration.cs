@@ -52,6 +52,8 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
                     v => v.ToList()));
         builder.Property(a => a.CreatedAt).HasColumnName("created_at");
         builder.Property(a => a.CompletedAt).HasColumnName("completed_at");
+        builder.Property(a => a.DeletedAt).HasColumnName("deleted_at");
+        builder.HasQueryFilter(a => a.DeletedAt == null);
 
         // Surgical record columns
         builder.Property(a => a.InterventionDate).HasColumnName("intervention_date");
