@@ -1,3 +1,5 @@
+using DeepBridge.Domain.Events;
+
 namespace DeepBridge.Domain.Entities;
 
 public class Patient
@@ -17,9 +19,17 @@ public class Patient
     public DateTime? DeletedAt { get; private set; }
     public string? CreatedBy { get; private set; }
 
+    private readonly List<IDomainEvent> _domainEvents = [];
+    public IReadOnlyList<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
+    public void ClearDomainEvents() => _domainEvents.Clear();
+
     private Patient() { }
 
-    public void SoftDelete() => DeletedAt = DateTime.UtcNow;
+    public void SoftDelete()
+    {
+        DeletedAt = DateTime.UtcNow;
+        _domainEvents.Add(new PatientDeletedEvent(Id, DeletedAt.Value));
+    }
 
     public static Patient Create(
         string firstName,

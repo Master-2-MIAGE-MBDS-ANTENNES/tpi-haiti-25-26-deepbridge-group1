@@ -1,4 +1,5 @@
 using DeepBridge.Domain.Enums;
+using DeepBridge.Domain.Events;
 using DeepBridge.Domain.ValueObjects;
 
 namespace DeepBridge.Domain.Entities;
@@ -52,6 +53,10 @@ public class Analysis
     public DateTime? CompletedAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
 
+    private readonly List<IDomainEvent> _domainEvents = [];
+    public IReadOnlyList<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
+    public void ClearDomainEvents() => _domainEvents.Clear();
+
     private Analysis() { }
 
     public static Analysis Create(Guid patientId, string dicomPath, ModelVariant modelVariant = ModelVariant.Base)
@@ -99,6 +104,7 @@ public class Analysis
         ModelUsed = modelUsed;
         Warnings = warnings is null ? [] : [.. warnings];
         CompletedAt = DateTime.UtcNow;
+        _domainEvents.Add(new AnalysisCompletedEvent(Id, PatientId, CompletedAt.Value));
     }
 
     public void SetSurgicalData(

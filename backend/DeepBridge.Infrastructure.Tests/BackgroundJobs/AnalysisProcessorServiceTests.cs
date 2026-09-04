@@ -37,7 +37,8 @@ public class AnalysisProcessorServiceTests
 
         var sut = new AnalysisProcessorService(
             scopeFactory.Object,
-            NullLogger<AnalysisProcessorService>.Instance);
+            NullLogger<AnalysisProcessorService>.Instance,
+            new NullQueueMetrics());
 
         return (sut, scopeFactory);
     }
@@ -162,4 +163,12 @@ public class AnalysisProcessorServiceTests
         });
         Assert.Null(ex);
     }
+}
+
+file sealed class NullQueueMetrics : IQueueMetrics
+{
+    public void RecordEnqueued()            { }
+    public void RecordDequeued()            { }
+    public void RecordCompleted(TimeSpan _) { }
+    public void RecordFailed()              { }
 }

@@ -34,6 +34,10 @@ public class DeletePatientUseCase(
             "[AUDIT] Patient supprimé (soft) — Id={PatientId} MRN={Mrn} par {UserId} ({UserName}), {AnalysisCount} analyse(s) et fichiers nettoyés",
             id, patient.MedicalRecordNumber, currentUser.UserId, currentUser.UserName, analyses.Count);
 
+        foreach (var ev in patient.DomainEvents)
+            logger.LogInformation("[DOMAIN_EVENT] {EventType} — {Event}", ev.GetType().Name, ev);
+        patient.ClearDomainEvents();
+
         return true;
     }
 }
