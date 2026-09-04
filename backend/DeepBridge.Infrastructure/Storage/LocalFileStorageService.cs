@@ -1,13 +1,17 @@
+using DeepBridge.Application.Options;
 using DeepBridge.Application.Ports;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace DeepBridge.Infrastructure.Storage;
 
-public class LocalFileStorageService(IConfiguration config) : IFileStorageService
+public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileStorageService
 {
+    private string DicomBase    => options.Value.DicomBasePath;
+    private string OutputsBase  => options.Value.OutputsBasePath;
+
     public async Task<string> SaveDicomAsync(Guid patientId, Stream fileStream, string fileName, CancellationToken ct = default)
     {
-        var basePath = config["Storage:DicomBasePath"] ?? Path.Combine(AppContext.BaseDirectory, "uploads", "dicom");
+        var basePath = DicomBase;
         var patientDir = Path.Combine(basePath, patientId.ToString());
         Directory.CreateDirectory(patientDir);
 
@@ -24,8 +28,7 @@ public class LocalFileStorageService(IConfiguration config) : IFileStorageServic
                                                    IEnumerable<(Stream Content, string FileName)> files,
                                                    CancellationToken ct = default)
     {
-        var basePath = config["Storage:DicomBasePath"] ?? Path.Combine(AppContext.BaseDirectory, "uploads", "dicom");
-        var patientDir = Path.Combine(basePath, patientId.ToString());
+        var patientDir = Path.Combine(DicomBase, patientId.ToString());
 
         // `seriesRef` est rendu par un appel précédent : on n'accepte donc que ce qu'on a
         // produit — un nom de dossier, jamais un chemin. Sans cette vérification, un client
@@ -62,8 +65,7 @@ public class LocalFileStorageService(IConfiguration config) : IFileStorageServic
 
     public Task DeletePatientDicomAsync(Guid patientId, CancellationToken ct = default)
     {
-        var basePath = config["Storage:DicomBasePath"] ?? Path.Combine(AppContext.BaseDirectory, "uploads", "dicom");
-        var patientDir = Path.Combine(basePath, patientId.ToString());
+        var patientDir = Path.Combine(DicomBase, patientId.ToString());
         if (Directory.Exists(patientDir))
             Directory.Delete(patientDir, recursive: true);
         return Task.CompletedTask;
@@ -71,8 +73,7 @@ public class LocalFileStorageService(IConfiguration config) : IFileStorageServic
 
     public Task DeleteAnalysisOutputsAsync(Guid analysisId, CancellationToken ct = default)
     {
-        var basePath = config["Storage:OutputsBasePath"] ?? "/data/outputs";
-        var outputDir = Path.Combine(basePath, analysisId.ToString());
+        var outputDir = Path.Combine(OutputsBase, analysisId.ToString());
         if (Directory.Exists(outputDir))
             Directory.Delete(outputDir, recursive: true);
         return Task.CompletedTask;

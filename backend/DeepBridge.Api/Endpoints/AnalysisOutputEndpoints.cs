@@ -1,12 +1,14 @@
+using System.IO.Compression;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
+using DeepBridge.Application.Options;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
 using DeepBridge.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
-using System.IO.Compression;
-using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
 
 namespace DeepBridge.Api.Endpoints;
 
@@ -70,13 +72,13 @@ public static partial class AnalysisOutputEndpoints
         group.MapGet("/{id:guid}/outputs", async (
             Guid id,
             IAnalysisQueryRepository analyses,
-            IConfiguration config,
+            IOptions<StorageOptions> storageOptions,
             CancellationToken ct) =>
         {
             if (await analyses.GetByIdAsync(id, ct) is not { } analysis)
                 return Results.NotFound(ApiResponse<object>.NotFound(Messages.Analysis.NotFound));
 
-            var directory = OutputDirectory(config, analysis);
+            var directory = OutputDirectory(storageOptions.Value, analysis);
             if (!Directory.Exists(directory))
                 return Results.NotFound(ApiResponse<object>.NotFound(
                     "Aucune sortie produite pour cette analyse (worker pas encore passé ou dossier supprimé)"));
@@ -95,14 +97,14 @@ public static partial class AnalysisOutputEndpoints
             Guid id,
             string fileName,
             IAnalysisQueryRepository analyses,
-            IConfiguration config,
+            IOptions<StorageOptions> storageOptions,
             HttpContext http,
             CancellationToken ct) =>
         {
             if (await analyses.GetByIdAsync(id, ct) is not { } analysis)
                 return Results.NotFound(ApiResponse<object>.NotFound(Messages.Analysis.NotFound));
 
-            var directory = OutputDirectory(config, analysis);
+            var directory = OutputDirectory(storageOptions.Value, analysis);
 
             // Le nom demandé doit correspondre à une entrée RÉELLEMENT listée : la
             // traversée de répertoire est donc structurellement impossible, il n'y a pas de
@@ -218,9 +220,8 @@ public static partial class AnalysisOutputEndpoints
     /// La hiérarchie existe pour l'humain : elle rend `ls` et `rm -rf` utiles sur un
     /// patient — ce dernier point n'est pas un confort sur des données de santé.
     /// </summary>
-    private static string OutputDirectory(IConfiguration config, Analysis analysis) =>
-        Path.Combine(config["Storage:OutputsBasePath"] ?? "/data/outputs",
-                     analysis.PatientId.ToString(), "analyses", analysis.Id.ToString());
+    private static string OutputDirectory(StorageOptions storage, Analysis analysis) =>
+        Path.Combine(storage.OutputsBasePath, analysis.PatientId.ToString(), "analyses", analysis.Id.ToString());
 
     private static List<ArtifactDto> Artifacts(string directory, Guid id) =>
         [.. new DirectoryInfo(directory).EnumerateFiles()

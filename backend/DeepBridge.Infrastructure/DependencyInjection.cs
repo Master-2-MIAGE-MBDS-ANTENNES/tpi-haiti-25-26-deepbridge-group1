@@ -1,3 +1,4 @@
+using DeepBridge.Application.Options;
 using DeepBridge.Application.Ports;
 using DeepBridge.Infrastructure.Dataset;
 using DeepBridge.Domain.Enums;
@@ -19,6 +20,21 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config)
     {
+        services.AddOptions<StorageOptions>()
+                .BindConfiguration(StorageOptions.SectionName)
+                .ValidateDataAnnotations()
+                .ValidateOnStart();
+
+        services.AddOptions<DatasetOptions>()
+                .BindConfiguration(DatasetOptions.SectionName)
+                .ValidateDataAnnotations()
+                .ValidateOnStart();
+
+        services.AddOptions<EmailOptions>()
+                .BindConfiguration(EmailOptions.SectionName)
+                .ValidateDataAnnotations()
+                .ValidateOnStart();
+
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(config.GetConnectionString("Postgres")));
 

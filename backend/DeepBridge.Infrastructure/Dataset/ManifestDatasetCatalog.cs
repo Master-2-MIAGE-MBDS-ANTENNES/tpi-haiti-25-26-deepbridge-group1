@@ -1,10 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using DeepBridge.Application.DTOs;
+using DeepBridge.Application.Options;
 using DeepBridge.Application.Ports;
 using FellowOakDicom;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace DeepBridge.Infrastructure.Dataset;
 
@@ -38,13 +39,14 @@ public class ManifestDatasetCatalog : IDatasetCatalog
     /// </summary>
     private readonly ConcurrentDictionary<string, SeriesIndexDto> _index = new();
 
-    public ManifestDatasetCatalog(IConfiguration config, ILogger<ManifestDatasetCatalog> logger)
+    public ManifestDatasetCatalog(IOptions<DatasetOptions> datasetOptions,
+                                  IOptions<StorageOptions> storageOptions,
+                                  ILogger<ManifestDatasetCatalog> logger)
     {
-        _datasetRoot = config["Dataset:Root"] ?? "/data/dataset";
+        _datasetRoot = datasetOptions.Value.Root;
         // MÊME clé que `LocalFileStorageService` : deux valeurs différentes feraient écrire
         // les dépôts à un endroit et les chercher à un autre.
-        _uploadRoot = config["Storage:DicomBasePath"]
-                      ?? Path.Combine(AppContext.BaseDirectory, "uploads", "dicom");
+        _uploadRoot = storageOptions.Value.DicomBasePath;
         _logger = logger;
     }
 
