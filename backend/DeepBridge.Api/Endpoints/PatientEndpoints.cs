@@ -97,7 +97,7 @@ public static class PatientEndpoints
             if (!found)
                 return Results.NotFound(ApiResponse<object>.NotFound(Messages.Patient.NotFound));
 
-            return Results.Ok(ApiResponse<object>.Ok(null, Messages.Patient.Deleted));
+            return Results.Ok(ApiResponse<object?>.Ok(null, Messages.Patient.Deleted));
         })
         .WithName("DeletePatient")
         .WithTags("Patients");

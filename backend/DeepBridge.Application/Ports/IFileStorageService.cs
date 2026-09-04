@@ -32,4 +32,7 @@ public interface IFileStorageService
     Task<Stream> GetDicomAsync(string storageRef, CancellationToken ct = default);
 
     Task<bool> ExistsAsync(string storageRef, CancellationToken ct = default);
+
+    Task DeletePatientDicomAsync(Guid patientId, CancellationToken ct = default);
+    Task DeleteAnalysisOutputsAsync(Guid analysisId, CancellationToken ct = default);
 }
