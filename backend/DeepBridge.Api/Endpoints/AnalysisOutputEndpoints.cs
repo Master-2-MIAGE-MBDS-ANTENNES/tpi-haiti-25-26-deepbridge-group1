@@ -1,6 +1,8 @@
+using System.Text.Json;
 using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
+using DeepBridge.Application.UseCases.Analyses;
 using DeepBridge.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
 using System.IO.Compression;
@@ -137,6 +139,18 @@ public static partial class AnalysisOutputEndpoints
         .WithName("GetAnalysisOutputFile")
         .WithTags("Analyses");
 
+        group.MapGet("/{id:guid}/revisions", async (Guid id, ListMaskRevisionsUseCase useCase, CancellationToken ct) =>
+        {
+            var (result, error) = await useCase.ExecuteAsync(id, ct);
+            if (result is null)
+                return Results.NotFound(ApiResponse<object>.NotFound(error!));
+
+            return Results.Ok(ApiResponse<IReadOnlyList<MaskRevisionDto>>.OkList(
+                result, $"{result.Count} révision(s)", result.Count, 0, result.Count));
+        })
+        .WithName("GetAnalysisRevisions")
+        .WithTags("Analyses");
+
         // Le seul POST de ce fichier, et il n'écrit rien lui-même : `/data/outputs` est
         // monté en LECTURE SEULE ici. Une révision est un masque, et les masques sont
         // écrits par le worker — c'est la règle de propriété inscrite dans le compose.
@@ -147,6 +161,7 @@ public static partial class AnalysisOutputEndpoints
             IFormFile seg,
             IAnalysisQueryRepository analyses,
             IMaskRevisionRelay relay,
+            IMaskRevisionCommandRepository revisionRepo,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -173,6 +188,12 @@ public static partial class AnalysisOutputEndpoints
             var revision = await relay.SubmitAsync(id, analysis.PatientId, analysis.DicomPath,
                                                    analysis.ModelVariant.ToString().ToLowerInvariant(),
                                                    author, contenu, seg.FileName, ct);
+
+            var entity = MaskRevision.Create(
+                id, revision.Revision, revision.File, author,
+                JsonSerializer.Serialize(revision.Measurements));
+            await revisionRepo.AddAsync(entity, ct);
+
             return Results.Ok(ApiResponse<MaskRevisionDto>.Ok(
                 revision, $"Révision {revision.Revision} enregistrée"));
         })
