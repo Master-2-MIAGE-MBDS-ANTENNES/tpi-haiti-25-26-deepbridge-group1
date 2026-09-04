@@ -14,11 +14,21 @@ public class DeletePatientUseCaseTests
     private readonly Mock<IAnalysisQueryRepository>   _analysisQuery  = new();
     private readonly Mock<IAnalysisCommandRepository> _analysisCmd    = new();
     private readonly Mock<IFileStorageService>        _storage        = new();
+    private readonly Mock<ICurrentUserService>        _currentUser    = new();
+
+    public DeletePatientUseCaseTests()
+    {
+        // Par défaut : admin (pas de restriction)
+        _currentUser.Setup(u => u.IsAdmin).Returns(true);
+        _currentUser.Setup(u => u.UserId).Returns("admin-user");
+        _currentUser.Setup(u => u.UserName).Returns("admin");
+    }
 
     private DeletePatientUseCase Sut() => new(
         _query.Object, _command.Object,
         _analysisQuery.Object, _analysisCmd.Object,
         _storage.Object,
+        _currentUser.Object,
         NullLogger<DeletePatientUseCase>.Instance);
 
     [Fact]

@@ -9,6 +9,7 @@ namespace DeepBridge.Application.UseCases.Patients;
 public class CreatePatientUseCase(
     IPatientQueryRepository query,
     IPatientCommandRepository command,
+    ICurrentUserService currentUser,
     ILogger<CreatePatientUseCase> logger)
 {
     public async Task<(PatientDto? Result, string? Error)> ExecuteAsync(CreatePatientRequest req, CancellationToken ct = default)
@@ -39,10 +40,12 @@ public class CreatePatientUseCase(
             req.Symptomatic ?? false,
             req.RiskFactors,
             req.Notes ?? string.Empty,
-            req.Email);
+            req.Email,
+            createdBy: currentUser.UserId);
 
         await command.AddAsync(patient, ct);
-        logger.LogInformation("Patient créé : {PatientId} (MRN={Mrn})", patient.Id, patient.MedicalRecordNumber);
+        logger.LogInformation("[AUDIT] Patient créé — Id={PatientId} MRN={Mrn} par {UserId} ({UserName})",
+            patient.Id, patient.MedicalRecordNumber, currentUser.UserId, currentUser.UserName);
         return (PatientDto.FromEntity(patient), null);
     }
 }

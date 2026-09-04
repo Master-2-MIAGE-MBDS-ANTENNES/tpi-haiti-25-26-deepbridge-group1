@@ -15,6 +15,7 @@ public class Patient
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
+    public string? CreatedBy { get; private set; }
 
     private Patient() { }
 
@@ -29,7 +30,8 @@ public class Patient
         bool symptomatic = false,
         List<string>? riskFactors = null,
         string notes = "",
-        string? email = null)
+        string? email = null,
+        string? createdBy = null)
     {
         return new Patient
         {
@@ -44,7 +46,8 @@ public class Patient
             Notes = notes,
             Email = email,
             CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
+            UpdatedAt = DateTime.UtcNow,
+            CreatedBy = createdBy,
         };
     }
 

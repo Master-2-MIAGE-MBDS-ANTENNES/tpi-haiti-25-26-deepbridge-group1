@@ -99,6 +99,7 @@ public static class PatientEndpoints
 
             return Results.Ok(ApiResponse<object?>.Ok(null, Messages.Patient.Deleted));
         })
+        .RequireAuthorization("AdminOnly")
         .WithName("DeletePatient")
         .WithTags("Patients");
 
