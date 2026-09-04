@@ -13,6 +13,21 @@ public static class AnalysisEndpoints
 {
     public static void MapAnalysisEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/analysis/compare", async (
+            [FromQuery] Guid baseId,
+            [FromQuery] Guid finetunedId,
+            CompareAnalysesUseCase useCase,
+            CancellationToken ct) =>
+        {
+            var (result, error) = await useCase.ExecuteAsync(baseId, finetunedId, ct);
+            if (result is null)
+                return Results.NotFound(ApiResponse<object>.NotFound(error!));
+            return Results.Ok(ApiResponse<AnalysisComparisonDto>.Ok(result, "Comparaison calculée"));
+        })
+        .RequireAuthorization()
+        .WithName("CompareAnalyses")
+        .WithTags("Analyses");
+
         var group = app.MapGroup("/analysis").RequireAuthorization();
 
         group.MapGet("/patient/{patientId:guid}", async (
@@ -86,6 +101,26 @@ public static class AnalysisEndpoints
             return Results.Ok(ApiResponse<object?>.Ok(null, Messages.Analysis.Deleted));
         })
         .WithName("DeleteAnalysis")
+        .WithTags("Analyses");
+
+        group.MapPatch("/{id:guid}", async (Guid id, PatchAnalysisRequest req, PatchAnalysisUseCase useCase) =>
+        {
+            var (result, error) = await useCase.ExecuteAsync(id, req);
+            if (result is null)
+                return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(error!));
+            return Results.Ok(ApiResponse<AnalysisDto>.Ok(result, "Analyse mise à jour"));
+        })
+        .WithName("PatchAnalysis")
+        .WithTags("Analyses");
+
+        group.MapPost("/{id:guid}/surgical", async (Guid id, SurgicalDataRequest req, UpdateAnalysisSurgicalDataUseCase useCase) =>
+        {
+            var (result, error) = await useCase.ExecuteAsync(id, req);
+            if (result is null)
+                return Results.NotFound(ApiResponse<AnalysisDto>.NotFound(error!));
+            return Results.Ok(ApiResponse<AnalysisDto>.Ok(result, "Données chirurgicales enregistrées"));
+        })
+        .WithName("UpdateAnalysisSurgical")
         .WithTags("Analyses");
 
         group.MapPost("/{id:guid}/retry", async (Guid id, RetryAnalysisUseCase useCase) =>

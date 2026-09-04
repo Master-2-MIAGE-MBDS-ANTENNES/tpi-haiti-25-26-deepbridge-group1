@@ -16,6 +16,12 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
         var patientDir = Path.Combine(basePath, patientId.ToString());
         Directory.CreateDirectory(patientDir);
 
+        // Quota: nombre de fichiers par patient
+        var existingCount = Directory.EnumerateFiles(patientDir, "*", SearchOption.AllDirectories).Count();
+        if (existingCount >= options.Value.MaxFilesPerPatient)
+            throw new InvalidOperationException(
+                $"Quota atteint : ce patient a déjà {existingCount} fichiers DICOM.");
+
         var safeFileName = Path.GetFileName(fileName);
         var filePath = Path.Combine(patientDir, $"{Guid.NewGuid()}_{safeFileName}");
 
@@ -43,7 +49,14 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
         var seriesDir = Path.Combine(patientDir, folder);
         Directory.CreateDirectory(seriesDir);
 
-        foreach (var (content, fileName) in files)
+        var fileList = files.ToList();
+        var existingCount = Directory.EnumerateFiles(patientDir, "*", SearchOption.AllDirectories).Count();
+        var incomingCount = fileList.Count;
+        if (existingCount + incomingCount > options.Value.MaxFilesPerPatient)
+            throw new InvalidOperationException(
+                $"Quota atteint : ce patient dépasserait la limite de {options.Value.MaxFilesPerPatient} fichiers.");
+
+        foreach (var (content, fileName) in fileList)
         {
             var safeName = Path.GetFileName(fileName);
             await using var fs = File.Create(Path.Combine(seriesDir, safeName));

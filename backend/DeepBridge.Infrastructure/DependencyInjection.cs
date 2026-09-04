@@ -57,6 +57,7 @@ public static class DependencyInjection
 
         // Services
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
+        services.AddScoped<IAnalysisOutputRepository, LocalAnalysisOutputRepository>();
 
         services.AddHttpClient<MlWorkerAnalysisEngine>(client =>
         {

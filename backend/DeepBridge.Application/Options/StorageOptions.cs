@@ -14,4 +14,7 @@ public class StorageOptions
 
     [Required]
     public string BackupsBasePath { get; set; } = "/data/backups";
+
+    public long MaxUploadFileSizeBytes { get; set; } = 200L * 1024 * 1024; // 200 MB par fichier
+    public int  MaxFilesPerPatient     { get; set; } = 5_000;
 }
