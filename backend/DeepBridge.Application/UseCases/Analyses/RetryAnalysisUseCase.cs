@@ -10,7 +10,9 @@ public class RetryAnalysisUseCase(
     IAnalysisQueryRepository query,
     IAnalysisCommandRepository command,
     IAnalysisQueue queue,
-    ILogger<RetryAnalysisUseCase> logger)
+    ILogger<RetryAnalysisUseCase> logger,
+    IPatientQueryRepository patientQuery,
+    ICurrentUserService currentUser)
 {
     public async Task<(AnalysisDto? Result, string? Error)> ExecuteAsync(Guid id, CancellationToken ct = default)
     {
@@ -19,6 +21,16 @@ public class RetryAnalysisUseCase(
         {
             logger.LogWarning("Retry refusé — analyse introuvable : {AnalysisId}", id);
             return (null, Messages.Analysis.NotFound);
+        }
+
+        if (!currentUser.IsAdmin)
+        {
+            var patient = await patientQuery.GetByIdAsync(analysis.PatientId, ct);
+            if (patient?.CreatedBy != currentUser.UserId)
+            {
+                logger.LogWarning("Retry refusé — accès interdit à l'analyse {AnalysisId} par {UserId}", id, currentUser.UserId);
+                return (null, Messages.Analysis.NotFound);
+            }
         }
 
         if (analysis.Status != AnalysisStatus.Failed)

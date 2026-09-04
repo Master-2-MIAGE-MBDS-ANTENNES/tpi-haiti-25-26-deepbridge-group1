@@ -7,13 +7,22 @@ namespace DeepBridge.Application.UseCases.Analyses;
 
 public class UpdateAnalysisSurgicalDataUseCase(
     IAnalysisQueryRepository query,
-    IAnalysisCommandRepository command)
+    IAnalysisCommandRepository command,
+    IPatientQueryRepository patientQuery,
+    ICurrentUserService currentUser)
 {
     public async Task<(AnalysisDto? Result, string? Error)> ExecuteAsync(
         Guid id, SurgicalDataRequest req, CancellationToken ct = default)
     {
         var analysis = await query.GetByIdAsync(id, ct);
         if (analysis is null) return (null, Messages.Analysis.NotFound);
+
+        if (!currentUser.IsAdmin)
+        {
+            var patient = await patientQuery.GetByIdAsync(analysis.PatientId, ct);
+            if (patient?.CreatedBy != currentUser.UserId)
+                return (null, Messages.Analysis.NotFound);
+        }
 
         DateOnly? interventionDate = null;
         if (req.InterventionDate is not null &&

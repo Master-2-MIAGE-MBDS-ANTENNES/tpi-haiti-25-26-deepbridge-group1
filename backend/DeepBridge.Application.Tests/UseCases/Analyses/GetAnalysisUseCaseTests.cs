@@ -9,8 +9,16 @@ namespace DeepBridge.Application.Tests.UseCases.Analyses;
 
 public class GetAnalysisUseCaseTests
 {
-    private readonly Mock<IAnalysisQueryRepository> _repo = new();
-    private GetAnalysisUseCase Sut() => new(_repo.Object);
+    private readonly Mock<IAnalysisQueryRepository> _repo         = new();
+    private readonly Mock<IPatientQueryRepository>  _patientQuery = new();
+    private readonly Mock<ICurrentUserService>      _currentUser  = new();
+
+    public GetAnalysisUseCaseTests()
+    {
+        _currentUser.Setup(u => u.IsAdmin).Returns(true);
+    }
+
+    private GetAnalysisUseCase Sut() => new(_repo.Object, _patientQuery.Object, _currentUser.Object);
 
     [Fact]
     public async Task ExecuteAsync_AnalysisFound_ReturnsDto()

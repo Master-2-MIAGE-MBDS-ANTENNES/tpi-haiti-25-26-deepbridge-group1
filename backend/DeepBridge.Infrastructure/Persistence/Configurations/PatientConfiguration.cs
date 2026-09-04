@@ -17,7 +17,10 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
         builder.Property(p => p.DateOfBirth).HasColumnName("date_of_birth");
         builder.Property(p => p.Sex).HasColumnName("sex").HasMaxLength(10);
         builder.Property(p => p.MedicalRecordNumber).HasColumnName("medical_record_number").IsRequired().HasMaxLength(50);
-        builder.HasIndex(p => p.MedicalRecordNumber).IsUnique();
+        builder.HasIndex(p => p.MedicalRecordNumber)
+               .IsUnique()
+               .HasFilter("deleted_at IS NULL")
+               .HasDatabaseName("uq_patients_mrn_active");
         builder.Property(p => p.Symptomatic).HasColumnName("symptomatic");
         builder.Property(p => p.RiskFactors).HasColumnName("risk_factors")
             .HasConversion(
