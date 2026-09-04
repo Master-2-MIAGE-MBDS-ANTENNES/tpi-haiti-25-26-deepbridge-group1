@@ -59,4 +59,22 @@ public class LocalFileStorageService(IConfiguration config) : IFileStorageServic
     // Le cas fichier reste accepté : un upload unitaire en produit encore.
     public Task<bool> ExistsAsync(string storageRef, CancellationToken ct = default)
         => Task.FromResult(File.Exists(storageRef) || Directory.Exists(storageRef));
+
+    public Task DeletePatientDicomAsync(Guid patientId, CancellationToken ct = default)
+    {
+        var basePath = config["Storage:DicomBasePath"] ?? Path.Combine(AppContext.BaseDirectory, "uploads", "dicom");
+        var patientDir = Path.Combine(basePath, patientId.ToString());
+        if (Directory.Exists(patientDir))
+            Directory.Delete(patientDir, recursive: true);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAnalysisOutputsAsync(Guid analysisId, CancellationToken ct = default)
+    {
+        var basePath = config["Storage:OutputsBasePath"] ?? "/data/outputs";
+        var outputDir = Path.Combine(basePath, analysisId.ToString());
+        if (Directory.Exists(outputDir))
+            Directory.Delete(outputDir, recursive: true);
+        return Task.CompletedTask;
+    }
 }

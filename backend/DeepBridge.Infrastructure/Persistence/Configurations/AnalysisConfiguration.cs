@@ -52,6 +52,8 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
                     v => v.ToList()));
         builder.Property(a => a.CreatedAt).HasColumnName("created_at");
         builder.Property(a => a.CompletedAt).HasColumnName("completed_at");
+        builder.Property(a => a.DeletedAt).HasColumnName("deleted_at");
+        builder.HasQueryFilter(a => a.DeletedAt == null);
 
         // Surgical record columns
         builder.Property(a => a.InterventionDate).HasColumnName("intervention_date");
@@ -93,5 +95,10 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         });
 
         builder.HasOne<Patient>().WithMany().HasForeignKey(a => a.PatientId).OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(a => a.Status).HasDatabaseName("ix_analyses_status");
+        builder.HasIndex(a => new { a.PatientId, a.CreatedAt })
+               .IsDescending(false, true)
+               .HasDatabaseName("ix_analyses_patient_id_created_at");
     }
 }

@@ -34,5 +34,6 @@ public class PatientConfiguration : IEntityTypeConfiguration<Patient>
         builder.Property(p => p.UpdatedAt).HasColumnName("updated_at");
         builder.Property(p => p.DeletedAt).HasColumnName("deleted_at");
         builder.HasQueryFilter(p => p.DeletedAt == null);
+        builder.HasIndex(p => p.DeletedAt).HasDatabaseName("ix_patients_deleted_at");
     }
 }

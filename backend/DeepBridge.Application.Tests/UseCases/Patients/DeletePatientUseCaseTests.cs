@@ -9,16 +9,25 @@ namespace DeepBridge.Application.Tests.UseCases.Patients;
 
 public class DeletePatientUseCaseTests
 {
-    private readonly Mock<IPatientQueryRepository>   _query   = new();
-    private readonly Mock<IPatientCommandRepository> _command = new();
+    private readonly Mock<IPatientQueryRepository>    _query          = new();
+    private readonly Mock<IPatientCommandRepository>  _command        = new();
+    private readonly Mock<IAnalysisQueryRepository>   _analysisQuery  = new();
+    private readonly Mock<IAnalysisCommandRepository> _analysisCmd    = new();
+    private readonly Mock<IFileStorageService>        _storage        = new();
 
-    private DeletePatientUseCase Sut() => new(_query.Object, _command.Object, NullLogger<DeletePatientUseCase>.Instance);
+    private DeletePatientUseCase Sut() => new(
+        _query.Object, _command.Object,
+        _analysisQuery.Object, _analysisCmd.Object,
+        _storage.Object,
+        NullLogger<DeletePatientUseCase>.Instance);
 
     [Fact]
     public async Task ExecuteAsync_PatientFound_DeletesAndReturnsTrue()
     {
         var patient = Patient.Create("Jean", "Dupont", "CHU-001");
         _query.Setup(r => r.GetByIdAsync(patient.Id, default)).ReturnsAsync(patient);
+        _analysisQuery.Setup(r => r.GetByPatientIdAsync(patient.Id, null, default))
+                      .ReturnsAsync([]);
 
         var result = await Sut().ExecuteAsync(patient.Id);
 
@@ -36,5 +45,22 @@ public class DeletePatientUseCaseTests
 
         Assert.False(result);
         _command.Verify(c => c.DeleteAsync(It.IsAny<Patient>(), default), Times.Never);
+        _storage.Verify(s => s.DeletePatientDicomAsync(It.IsAny<Guid>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PatientWithAnalyses_DeletesAnalysesAndFiles()
+    {
+        var patient = Patient.Create("Jean", "Dupont", "CHU-001");
+        var analysis = Analysis.Create(patient.Id, "/data/uploads/dicom/patient1/serie1");
+        _query.Setup(r => r.GetByIdAsync(patient.Id, default)).ReturnsAsync(patient);
+        _analysisQuery.Setup(r => r.GetByPatientIdAsync(patient.Id, null, default))
+                      .ReturnsAsync([analysis]);
+
+        await Sut().ExecuteAsync(patient.Id);
+
+        _analysisCmd.Verify(c => c.DeleteAsync(analysis, default), Times.Once);
+        _storage.Verify(s => s.DeleteAnalysisOutputsAsync(analysis.Id, default), Times.Once);
+        _storage.Verify(s => s.DeletePatientDicomAsync(patient.Id, default), Times.Once);
     }
 }

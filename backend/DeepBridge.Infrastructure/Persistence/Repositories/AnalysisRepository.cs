@@ -32,4 +32,11 @@ public class AnalysisRepository(AppDbContext db) : IAnalysisQueryRepository, IAn
         db.Analyses.Update(analysis);
         await db.SaveChangesAsync(ct);
     }
+
+    public async Task DeleteAsync(Analysis analysis, CancellationToken ct = default)
+    {
+        analysis.SoftDelete();
+        db.Analyses.Update(analysis);
+        await db.SaveChangesAsync(ct);
+    }
 }
