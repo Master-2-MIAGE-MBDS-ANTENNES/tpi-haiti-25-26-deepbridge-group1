@@ -33,6 +33,9 @@ public class RetryAnalysisUseCase(
 
         if (!queue.TryEnqueue(analysis.Id))
         {
+            // Revert : l'analyse ne doit pas rester Pending sans être dans la queue
+            analysis.Fail(Messages.Analysis.QueueFull);
+            await command.UpdateAsync(analysis, ct);
             logger.LogWarning("Retry refusé — file d'attente pleine pour analyse {AnalysisId}", id);
             return (null, Messages.Analysis.QueueFull);
         }
