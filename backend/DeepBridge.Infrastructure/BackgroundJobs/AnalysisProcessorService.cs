@@ -85,9 +85,12 @@ public class AnalysisProcessorService(IServiceScopeFactory scopeFactory, ILogger
         }
         catch (Exception ex)
         {
-            var message = ex is OperationCanceledException
-                ? Messages.Analysis.Timeout(ProcessingTimeout.TotalMinutes)
-                : ex.Message;
+            var message = ex switch
+            {
+                OperationCanceledException                          => Messages.Analysis.Timeout(ProcessingTimeout.TotalMinutes),
+                _ when ex.GetType().Name.Contains("BrokenCircuit") => Messages.Analysis.WorkerUnavailable,
+                _                                                   => ex.Message,
+            };
 
             logger.LogError(ex, "Analysis {Id} failed — {Message}", analysisId, message);
 

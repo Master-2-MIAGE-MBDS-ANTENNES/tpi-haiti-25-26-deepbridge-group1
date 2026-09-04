@@ -139,6 +139,18 @@ public class Analysis
         SurgeryComments = surgeryComments;
     }
 
+    public void PatchResults(
+        StenosisResult? rightCarotid,
+        StenosisResult? leftCarotid,
+        string? recommendation,
+        string? recommendationRationale)
+    {
+        if (rightCarotid is not null)              RightCarotid              = rightCarotid;
+        if (leftCarotid is not null)               LeftCarotid               = leftCarotid;
+        if (recommendation is not null)            Recommendation            = recommendation;
+        if (recommendationRationale is not null)   RecommendationRationale   = recommendationRationale;
+    }
+
     public void Fail(string? errorMessage = null)
     {
         Status = AnalysisStatus.Failed;

@@ -35,4 +35,12 @@ public interface IFileStorageService
 
     Task DeletePatientDicomAsync(Guid patientId, CancellationToken ct = default);
     Task DeleteAnalysisOutputsAsync(Guid analysisId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sauvegarde une copie de la révision dans le répertoire de backup.
+    /// Appelé après chaque <c>POST /analysis/{id}/outputs/revision</c> réussi.
+    /// Le contenu est lu depuis le buffer de l'upload — indépendant du volume outputs.
+    /// </summary>
+    Task BackupRevisionAsync(Guid patientId, Guid analysisId, int revisionNumber,
+                             Stream content, string fileName, CancellationToken ct = default);
 }

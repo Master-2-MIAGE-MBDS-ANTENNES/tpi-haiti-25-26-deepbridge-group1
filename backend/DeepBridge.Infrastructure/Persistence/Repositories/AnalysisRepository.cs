@@ -21,6 +21,18 @@ public class AnalysisRepository(AppDbContext db) : IAnalysisQueryRepository, IAn
             .Where(a => a.Status == AnalysisStatus.Pending || a.Status == AnalysisStatus.Running)
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<Analysis>> GetByFiltersAsync(
+        Guid? patientId, AnalysisStatus? status,
+        DateTime? from, DateTime? to,
+        CancellationToken ct = default) =>
+        await db.Analyses
+            .Where(a => (patientId == null || a.PatientId == patientId)
+                     && (status    == null || a.Status    == status)
+                     && (from      == null || a.CreatedAt >= from)
+                     && (to        == null || a.CreatedAt <= to))
+            .OrderByDescending(a => a.CreatedAt)
+            .ToListAsync(ct);
+
     public async Task AddAsync(Analysis analysis, CancellationToken ct = default)
     {
         await db.Analyses.AddAsync(analysis, ct);

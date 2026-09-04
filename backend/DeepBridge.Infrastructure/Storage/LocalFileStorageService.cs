@@ -8,12 +8,19 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
 {
     private string DicomBase    => options.Value.DicomBasePath;
     private string OutputsBase  => options.Value.OutputsBasePath;
+    private string BackupsBase  => options.Value.BackupsBasePath;
 
     public async Task<string> SaveDicomAsync(Guid patientId, Stream fileStream, string fileName, CancellationToken ct = default)
     {
         var basePath = DicomBase;
         var patientDir = Path.Combine(basePath, patientId.ToString());
         Directory.CreateDirectory(patientDir);
+
+        // Quota: nombre de fichiers par patient
+        var existingCount = Directory.EnumerateFiles(patientDir, "*", SearchOption.AllDirectories).Count();
+        if (existingCount >= options.Value.MaxFilesPerPatient)
+            throw new InvalidOperationException(
+                $"Quota atteint : ce patient a déjà {existingCount} fichiers DICOM.");
 
         var safeFileName = Path.GetFileName(fileName);
         var filePath = Path.Combine(patientDir, $"{Guid.NewGuid()}_{safeFileName}");
@@ -42,7 +49,14 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
         var seriesDir = Path.Combine(patientDir, folder);
         Directory.CreateDirectory(seriesDir);
 
-        foreach (var (content, fileName) in files)
+        var fileList = files.ToList();
+        var existingCount = Directory.EnumerateFiles(patientDir, "*", SearchOption.AllDirectories).Count();
+        var incomingCount = fileList.Count;
+        if (existingCount + incomingCount > options.Value.MaxFilesPerPatient)
+            throw new InvalidOperationException(
+                $"Quota atteint : ce patient dépasserait la limite de {options.Value.MaxFilesPerPatient} fichiers.");
+
+        foreach (var (content, fileName) in fileList)
         {
             var safeName = Path.GetFileName(fileName);
             await using var fs = File.Create(Path.Combine(seriesDir, safeName));
@@ -77,5 +91,15 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
         if (Directory.Exists(outputDir))
             Directory.Delete(outputDir, recursive: true);
         return Task.CompletedTask;
+    }
+
+    public async Task BackupRevisionAsync(Guid patientId, Guid analysisId, int revisionNumber,
+                                          Stream content, string fileName, CancellationToken ct = default)
+    {
+        var backupDir = Path.Combine(BackupsBase, patientId.ToString(), analysisId.ToString());
+        Directory.CreateDirectory(backupDir);
+        var safeName = $"rev{revisionNumber}_{Path.GetFileName(fileName)}";
+        await using var fs = File.Create(Path.Combine(backupDir, safeName));
+        await content.CopyToAsync(fs, ct);
     }
 }

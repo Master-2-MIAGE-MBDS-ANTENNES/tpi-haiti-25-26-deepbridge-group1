@@ -156,6 +156,10 @@ builder.Services.AddScoped<GetAnalysisUseCase>();
 builder.Services.AddScoped<RetryAnalysisUseCase>();
 builder.Services.AddScoped<DeleteAnalysisUseCase>();
 builder.Services.AddScoped<ListMaskRevisionsUseCase>();
+builder.Services.AddScoped<UpdateAnalysisSurgicalDataUseCase>();
+builder.Services.AddScoped<PatchAnalysisUseCase>();
+builder.Services.AddScoped<CompareAnalysesUseCase>();
+builder.Services.AddScoped<ExportAnalysesUseCase>();
 
 // Validators
 builder.Services.AddValidatorsFromAssemblyContaining<CreatePatientValidator>();
@@ -185,6 +189,7 @@ app.MapPatientEndpoints();
 app.MapAnalysisEndpoints();
 app.MapAnalysisOutputEndpoints();
 app.MapDatasetEndpoints();
+app.MapExportEndpoints();
 
 // DB Migration + Seed
 await DependencyInjection.SeedAsync(app.Services);

@@ -1,14 +1,11 @@
 using System.IO.Compression;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
-using DeepBridge.Application.Options;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
 using DeepBridge.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 
 namespace DeepBridge.Api.Endpoints;
 
@@ -19,42 +16,8 @@ namespace DeepBridge.Api.Endpoints;
 /// dans ce conteneur — les droits d'écriture encodent la propriété : le worker produit,
 /// l'API sert.
 /// </summary>
-public static partial class AnalysisOutputEndpoints
+public static class AnalysisOutputEndpoints
 {
-    /// <summary>
-    /// La liste blanche, et rien d'autre n'est servi.
-    ///
-    /// Elle est appliquée à la LISTE comme au TÉLÉCHARGEMENT : un fichier absent de la
-    /// liste n'est pas listé et ne se télécharge pas. Deux règles séparées auraient fini
-    /// par diverger, et c'est par cet écart qu'on sert un fichier qu'on croyait caché.
-    /// </summary>
-    private static string? KindOf(string fileName) => fileName switch
-    {
-        "carotid_seg.dcm" => "dicom_seg",
-        "mask_right.nii.gz" or "mask_left.nii.gz" => "mask",
-        "diameter_profile.json" => "profile",
-        "report.md" or "report.html" => "report",
-        _ when PreviewName().IsMatch(fileName) => "preview",
-        // Une révision corrigée par le médecin, et sa provenance. Sans ces deux lignes,
-        // le fichier existerait sur le disque mais serait INVISIBLE dans la liste, la
-        // même règle blanche servant à lister et à télécharger. Une correction qu'on ne
-        // peut pas relire ne vaut rien.
-        _ when RevisionName().IsMatch(fileName) => "revision",
-        _ when RevisionProvenanceName().IsMatch(fileName) => "revision_provenance",
-        _ => null,
-    };
-
-    // `analysis.json` n'est volontairement PAS servi : c'est le payload rendu au backend,
-    // pas un artefact destiné au client. Il est déjà restitué par GET /analysis/{id}.
-    [GeneratedRegex(@"^preview_[a-z]+\.png$")]
-    private static partial Regex PreviewName();
-
-    [GeneratedRegex(@"^carotid_seg\.rev[1-9][0-9]*\.dcm$")]
-    private static partial Regex RevisionName();
-
-    [GeneratedRegex(@"^carotid_seg\.rev[1-9][0-9]*\.json$")]
-    private static partial Regex RevisionProvenanceName();
-
     private static readonly Dictionary<string, string> ContentTypes = new()
     {
         [".dcm"] = "application/dicom",
@@ -72,18 +35,19 @@ public static partial class AnalysisOutputEndpoints
         group.MapGet("/{id:guid}/outputs", async (
             Guid id,
             IAnalysisQueryRepository analyses,
-            IOptions<StorageOptions> storageOptions,
+            IAnalysisOutputRepository outputRepo,
             CancellationToken ct) =>
         {
             if (await analyses.GetByIdAsync(id, ct) is not { } analysis)
                 return Results.NotFound(ApiResponse<object>.NotFound(Messages.Analysis.NotFound));
 
-            var directory = OutputDirectory(storageOptions.Value, analysis);
-            if (!Directory.Exists(directory))
+            if (!outputRepo.OutputExists(analysis.PatientId, id))
                 return Results.NotFound(ApiResponse<object>.NotFound(
-                    "Aucune sortie produite pour cette analyse (worker pas encore passé ou dossier supprimé)"));
+                    "Aucune sortie produite pour cette analyse"));
 
-            var artifacts = Artifacts(directory, id);
+            var artifacts = outputRepo.GetArtifacts(analysis.PatientId, id)
+                .Select(a => new ArtifactDto(a.Name, a.Kind, a.Bytes, $"/analysis/{id}/outputs/{a.Name}"))
+                .ToList();
             var message = artifacts.Count == 0
                 ? "Dossier présent mais aucun fichier reconnu (analyse peut-être encore en cours)"
                 : $"{artifacts.Count} sortie(s)";
@@ -97,27 +61,17 @@ public static partial class AnalysisOutputEndpoints
             Guid id,
             string fileName,
             IAnalysisQueryRepository analyses,
-            IOptions<StorageOptions> storageOptions,
+            IAnalysisOutputRepository outputRepo,
             HttpContext http,
             CancellationToken ct) =>
         {
             if (await analyses.GetByIdAsync(id, ct) is not { } analysis)
                 return Results.NotFound(ApiResponse<object>.NotFound(Messages.Analysis.NotFound));
 
-            var directory = OutputDirectory(storageOptions.Value, analysis);
+            var path = outputRepo.GetArtifactPath(analysis.PatientId, id, fileName);
+            if (path is null)
+                return Results.NotFound(ApiResponse<object>.NotFound($"Sortie '{fileName}' introuvable"));
 
-            // Le nom demandé doit correspondre à une entrée RÉELLEMENT listée : la
-            // traversée de répertoire est donc structurellement impossible, il n'y a pas de
-            // concaténation d'un chemin fourni par l'appelant.
-            var artifact = Directory.Exists(directory)
-                ? Artifacts(directory, id).FirstOrDefault(a => a.Name == fileName)
-                : null;
-
-            if (artifact is null)
-                return Results.NotFound(ApiResponse<object>.NotFound(
-                    $"Sortie '{fileName}' introuvable pour cette analyse"));
-
-            var path = Path.Combine(directory, artifact.Name);
             var extension = Path.GetExtension(path).ToLowerInvariant();
             var contentType = ContentTypes.GetValueOrDefault(extension, "application/octet-stream");
             var bytes = await File.ReadAllBytesAsync(path, ct);
@@ -136,7 +90,7 @@ public static partial class AnalysisOutputEndpoints
                 bytes = buffer.ToArray();
             }
 
-            return Results.File(bytes, contentType, artifact.Name);
+            return Results.File(bytes, contentType, fileName);
         })
         .WithName("GetAnalysisOutputFile")
         .WithTags("Analyses");
@@ -164,6 +118,8 @@ public static partial class AnalysisOutputEndpoints
             IAnalysisQueryRepository analyses,
             IMaskRevisionRelay relay,
             IMaskRevisionCommandRepository revisionRepo,
+            IFileStorageService storage,
+            ILoggerFactory loggers,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -186,15 +142,36 @@ public static partial class AnalysisOutputEndpoints
                          ?? http.User.Identity?.Name
                          ?? "inconnu";
 
-            await using var contenu = seg.OpenReadStream();
+            // Le DICOM est bufferisé en mémoire avant d'être envoyé au worker :
+            // cela permet de relire le buffer pour le backup sans retoucher le stream
+            // de l'IFormFile, qui n'est pas seekable.
+            using var buffer = new MemoryStream((int)seg.Length);
+            await seg.CopyToAsync(buffer, ct);
+            buffer.Position = 0;
+
             var revision = await relay.SubmitAsync(id, analysis.PatientId, analysis.DicomPath,
                                                    analysis.ModelVariant.ToString().ToLowerInvariant(),
-                                                   author, contenu, seg.FileName, ct);
+                                                   author, buffer, seg.FileName, ct);
 
             var entity = MaskRevision.Create(
                 id, revision.Revision, revision.File, author,
                 JsonSerializer.Serialize(revision.Measurements));
             await revisionRepo.AddAsync(entity, ct);
+
+            // Backup indépendant du volume outputs — en cas de corruption du volume,
+            // les révisions médicales restent récupérables.
+            try
+            {
+                buffer.Position = 0;
+                await storage.BackupRevisionAsync(
+                    analysis.PatientId, id, revision.Revision, buffer, seg.FileName, ct);
+            }
+            catch (Exception ex)
+            {
+                loggers.CreateLogger("AnalysisOutputEndpoints")
+                       .LogWarning(ex, "Backup révision {Rev} analyse {Id} échoué — révision DB+worker conservée.",
+                                   revision.Revision, id);
+            }
 
             return Results.Ok(ApiResponse<MaskRevisionDto>.Ok(
                 revision, $"Révision {revision.Revision} enregistrée"));
@@ -212,25 +189,6 @@ public static partial class AnalysisOutputEndpoints
         .DisableAntiforgery();
     }
 
-    /// <summary>
-    /// Le chemin est DÉRIVÉ, jamais interprété (docs/decisions.md §12). L'identité d'une
-    /// analyse est son <c>Id</c> ; le patient vient de la base, et l'URL publique ne le
-    /// mentionne pas. Un dossier déplacé n'a donc aucun effet sur cette route.
-    ///
-    /// La hiérarchie existe pour l'humain : elle rend `ls` et `rm -rf` utiles sur un
-    /// patient — ce dernier point n'est pas un confort sur des données de santé.
-    /// </summary>
-    private static string OutputDirectory(StorageOptions storage, Analysis analysis) =>
-        Path.Combine(storage.OutputsBasePath, analysis.PatientId.ToString(), "analyses", analysis.Id.ToString());
-
-    private static List<ArtifactDto> Artifacts(string directory, Guid id) =>
-        [.. new DirectoryInfo(directory).EnumerateFiles()
-            .Select(f => (File: f, Kind: KindOf(f.Name)))
-            .Where(x => x.Kind is not null)
-            .OrderBy(x => x.File.Name, StringComparer.Ordinal)
-            .Select(x => new ArtifactDto(
-                x.File.Name, x.Kind!, x.File.Length,
-                $"/analysis/{id}/outputs/{x.File.Name}"))];
 }
 
 public record ArtifactDto(string Name, string Kind, long Bytes, string Url);
