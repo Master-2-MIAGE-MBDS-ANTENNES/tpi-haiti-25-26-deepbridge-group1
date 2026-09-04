@@ -11,4 +11,7 @@ public class StorageOptions
 
     [Required]
     public string OutputsBasePath { get; set; } = "/data/outputs";
+
+    [Required]
+    public string BackupsBasePath { get; set; } = "/data/backups";
 }

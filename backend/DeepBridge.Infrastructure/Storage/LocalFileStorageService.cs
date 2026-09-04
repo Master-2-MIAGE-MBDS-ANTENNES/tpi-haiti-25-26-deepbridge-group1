@@ -8,6 +8,7 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
 {
     private string DicomBase    => options.Value.DicomBasePath;
     private string OutputsBase  => options.Value.OutputsBasePath;
+    private string BackupsBase  => options.Value.BackupsBasePath;
 
     public async Task<string> SaveDicomAsync(Guid patientId, Stream fileStream, string fileName, CancellationToken ct = default)
     {
@@ -77,5 +78,15 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
         if (Directory.Exists(outputDir))
             Directory.Delete(outputDir, recursive: true);
         return Task.CompletedTask;
+    }
+
+    public async Task BackupRevisionAsync(Guid patientId, Guid analysisId, int revisionNumber,
+                                          Stream content, string fileName, CancellationToken ct = default)
+    {
+        var backupDir = Path.Combine(BackupsBase, patientId.ToString(), analysisId.ToString());
+        Directory.CreateDirectory(backupDir);
+        var safeName = $"rev{revisionNumber}_{Path.GetFileName(fileName)}";
+        await using var fs = File.Create(Path.Combine(backupDir, safeName));
+        await content.CopyToAsync(fs, ct);
     }
 }

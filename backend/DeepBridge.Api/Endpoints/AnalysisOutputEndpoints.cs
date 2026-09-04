@@ -164,6 +164,8 @@ public static partial class AnalysisOutputEndpoints
             IAnalysisQueryRepository analyses,
             IMaskRevisionRelay relay,
             IMaskRevisionCommandRepository revisionRepo,
+            IFileStorageService storage,
+            ILoggerFactory loggers,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -186,15 +188,36 @@ public static partial class AnalysisOutputEndpoints
                          ?? http.User.Identity?.Name
                          ?? "inconnu";
 
-            await using var contenu = seg.OpenReadStream();
+            // Le DICOM est bufferisé en mémoire avant d'être envoyé au worker :
+            // cela permet de relire le buffer pour le backup sans retoucher le stream
+            // de l'IFormFile, qui n'est pas seekable.
+            using var buffer = new MemoryStream((int)seg.Length);
+            await seg.CopyToAsync(buffer, ct);
+            buffer.Position = 0;
+
             var revision = await relay.SubmitAsync(id, analysis.PatientId, analysis.DicomPath,
                                                    analysis.ModelVariant.ToString().ToLowerInvariant(),
-                                                   author, contenu, seg.FileName, ct);
+                                                   author, buffer, seg.FileName, ct);
 
             var entity = MaskRevision.Create(
                 id, revision.Revision, revision.File, author,
                 JsonSerializer.Serialize(revision.Measurements));
             await revisionRepo.AddAsync(entity, ct);
+
+            // Backup indépendant du volume outputs — en cas de corruption du volume,
+            // les révisions médicales restent récupérables.
+            try
+            {
+                buffer.Position = 0;
+                await storage.BackupRevisionAsync(
+                    analysis.PatientId, id, revision.Revision, buffer, seg.FileName, ct);
+            }
+            catch (Exception ex)
+            {
+                loggers.CreateLogger("AnalysisOutputEndpoints")
+                       .LogWarning(ex, "Backup révision {Rev} analyse {Id} échoué — révision DB+worker conservée.",
+                                   revision.Revision, id);
+            }
 
             return Results.Ok(ApiResponse<MaskRevisionDto>.Ok(
                 revision, $"Révision {revision.Revision} enregistrée"));
