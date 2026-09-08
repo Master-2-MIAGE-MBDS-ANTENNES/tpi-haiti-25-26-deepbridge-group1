@@ -56,6 +56,8 @@ public static class DependencyInjection
         services.AddScoped<IMaskRevisionQueryRepository>(sp => sp.GetRequiredService<MaskRevisionRepository>());
         services.AddScoped<IMaskRevisionCommandRepository>(sp => sp.GetRequiredService<MaskRevisionRepository>());
 
+        services.AddScoped<IDashboardRepository, DashboardRepository>();
+
         // Services
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
         services.AddScoped<IAnalysisOutputRepository, LocalAnalysisOutputRepository>();

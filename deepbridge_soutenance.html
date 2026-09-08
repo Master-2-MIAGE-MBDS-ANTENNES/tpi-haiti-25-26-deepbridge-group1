@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>DeepBridge - Guide de Soutenance Complet</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #222; background: #fff; }
+  h1 { font-size: 26px; color: #1a3a5c; text-align: center; margin: 20px 0 8px; }
+  h2 { font-size: 18px; color: #1a5276; border-bottom: 2px solid #1a5276; margin: 28px 0 10px; padding-bottom: 4px; }
+  h3 { font-size: 15px; color: #1f618d; margin: 18px 0 6px; }
+  h4 { font-size: 13px; color: #2874a6; margin: 12px 0 4px; }
+  p { margin: 6px 0 8px; line-height: 1.65; }
+  ul, ol { margin: 6px 0 10px 22px; }
+  li { margin: 3px 0; line-height: 1.6; }
+  .cover { text-align: center; padding: 60px 20px; border-bottom: 3px solid #1a5276; margin-bottom: 30px; }
+  .cover .subtitle { font-size: 15px; color: #555; margin-top: 10px; }
+  .cover .meta { font-size: 12px; color: #888; margin-top: 20px; }
+  .term { background: #eaf4fb; border-left: 4px solid #2980b9; padding: 8px 12px; margin: 8px 0; border-radius: 3px; }
+  .term strong { color: #1a5276; }
+  .qa-block { border: 1px solid #d5e8f5; border-radius: 6px; margin: 10px 0; overflow: hidden; }
+  .qa-q { background: #1a5276; color: #fff; padding: 8px 14px; font-weight: bold; font-size: 12.5px; }
+  .qa-a { background: #f4faff; padding: 8px 14px; font-size: 12.5px; line-height: 1.6; }
+  .qa-a strong { color: #1a5276; }
+  .arch-box { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 6px; padding: 14px; margin: 10px 0; font-family: monospace; font-size: 12px; }
+  .badge { display: inline-block; background: #2980b9; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 11px; margin: 2px; }
+  .badge.green { background: #27ae60; }
+  .badge.orange { background: #e67e22; }
+  .badge.red { background: #c0392b; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12px; }
+  th { background: #1a5276; color: #fff; padding: 7px 10px; text-align: left; }
+  td { padding: 6px 10px; border-bottom: 1px solid #ddd; vertical-align: top; }
+  tr:nth-child(even) { background: #f4faff; }
+  .section-num { color: #2980b9; font-size: 13px; }
+  .warning { background: #fef9e7; border-left: 4px solid #f39c12; padding: 8px 12px; margin: 8px 0; border-radius: 3px; }
+  @media print {
+    body { font-size: 11px; }
+    h2 { page-break-before: auto; }
+    .qa-block { page-break-inside: avoid; }
+    .cover { page-break-after: always; }
+  }
+</style>
+</head>
+<body>
+
+<!-- COUVERTURE -->
+<div class="cover">
+  <h1>DEEPBRIDGE</h1>
+  <p class="subtitle">Système d'Analyse d'Images DICOM pour la Mesure de la Sténose Carotidienne</p>
+  <p class="subtitle">Guide Complet de Soutenance — Projet TPI Haiti 2025-2026</p>
+  <br>
+  <div class="term" style="display:inline-block; text-align:left; max-width:500px;">
+    <strong>Auteur :</strong> Carlory<br>
+    <strong>Rôle :</strong> Développeur Backend .NET<br>
+    <strong>Branche :</strong> Informatique / Génie Logiciel<br>
+    <strong>Date :</strong> Septembre 2026
+  </div>
+</div>
+
+<!-- TABLE DES MATIÈRES -->
+<h2>Table des Matières</h2>
+<ol>
+  <li><a href="#s1">Vue d'ensemble du projet</a></li>
+  <li><a href="#s2">Architecture et couches logicielles</a></li>
+  <li><a href="#s3">Domaine médical — NASCET et sténose carotidienne</a></li>
+  <li><a href="#s4">Technologies utilisées</a></li>
+  <li><a href="#s5">Base de données et migrations</a></li>
+  <li><a href="#s6">Authentification et sécurité</a></li>
+  <li><a href="#s7">Flux de traitement d'une analyse</a></li>
+  <li><a href="#s8">Glossaire complet des termes</a></li>
+  <li><a href="#s9">100 Questions / Réponses pour le jury</a></li>
+</ol>
+
+<!-- SECTION 1 -->
+<h2 id="s1"><span class="section-num">1.</span> Vue d'ensemble du projet</h2>
+
+<h3>Qu'est-ce que DeepBridge ?</h3>
+<p>DeepBridge est une plateforme médicale complète qui permet aux médecins et chirurgiens de :</p>
+<ul>
+  <li>Gérer des dossiers de patients avec leurs données cliniques</li>
+  <li>Importer des images médicales au format DICOM (scanner, IRM)</li>
+  <li>Lancer automatiquement une analyse IA pour mesurer la sténose des artères carotides</li>
+  <li>Visualiser les résultats avec un viewer DICOM interactif</li>
+  <li>Corriger manuellement les masques de segmentation</li>
+  <li>Enregistrer les données chirurgicales post-opératoires</li>
+  <li>Exporter des rapports Excel pour les équipes médicales</li>
+</ul>
+
+<h3>Contexte médical</h3>
+<p>La <strong>sténose carotidienne</strong> est un rétrécissement de l'artère carotide (vaisseaux du cou alimentant le cerveau en sang). Elle est une cause majeure d'AVC. Le système DeepBridge automatise la mesure du degré de rétrécissement selon la méthode NASCET, ce qui aide le chirurgien à décider si une opération (endartériectomie) est nécessaire.</p>
+
+<h3>Origine des données</h3>
+<p>Le projet utilise un jeu de données réel provenant du <strong>CHU de Nice</strong> (Centre Hospitalier Universitaire), contenant des séries DICOM de patients avec des données chirurgicales anonymisées.</p>
+
+<div class="arch-box">
+Projet DeepBridge
+├── backend/        → API REST .NET 10 (C#)
+├── frontend/       → Interface Next.js 14 (React)
+├── ml/             → Worker IA Python (FastAPI)
+├── infra/          → Docker Compose + Keycloak
+└── data/           → Volume partagé (DICOM, modèles, sorties)
+</div>
+
+<!-- SECTION 2 -->
+<h2 id="s2"><span class="section-num">2.</span> Architecture et couches logicielles</h2>
+
+<h3>Architecture globale</h3>
+<p>DeepBridge suit une architecture en <strong>microservices légers</strong> avec 3 services principaux communicant via HTTP :</p>
+
+<div class="arch-box">
+[Navigateur / Frontend Next.js]
+         |  HTTPS / JWT
+         ▼
+[API Backend .NET 10]  ←→  [PostgreSQL 17]
+         |  HTTP interne
+         ▼
+[Worker ML Python FastAPI]
+         |
+         ▼
+[Modèles IA : TotalSegmentator + MedSAM2]
+</div>
+
+<h3>Architecture Clean du Backend</h3>
+<p>Le backend suit la <strong>Clean Architecture</strong> (architecture propre) avec 4 projets C# distincts :</p>
+
+<table>
+  <tr><th>Couche</th><th>Projet</th><th>Responsabilité</th></tr>
+  <tr><td><strong>API</strong></td><td>DeepBridge.Api</td><td>Points d'entrée HTTP, middleware, routage, validation des requêtes</td></tr>
+  <tr><td><strong>Application</strong></td><td>DeepBridge.Application</td><td>Cas d'utilisation (use cases), DTOs, interfaces (ports)</td></tr>
+  <tr><td><strong>Domaine</strong></td><td>DeepBridge.Domain</td><td>Entités, énumérations, objets-valeur, événements de domaine</td></tr>
+  <tr><td><strong>Infrastructure</strong></td><td>DeepBridge.Infrastructure</td><td>EF Core, repositories, services ML, stockage, email</td></tr>
+</table>
+
+<h3>Principe des dépendances</h3>
+<p>Les dépendances vont toujours de l'extérieur vers l'intérieur : l'API dépend de l'Application, l'Application dépend du Domaine, mais le Domaine ne dépend de personne. L'Infrastructure implémente les interfaces définies par l'Application (inversion de dépendance).</p>
+
+<h3>Pattern CQRS (séparation lecture/écriture)</h3>
+<p>Les repositories sont divisés en deux interfaces : <code>IXxxQueryRepository</code> pour les lectures et <code>IXxxCommandRepository</code> pour les écritures. Cela permet de séparer clairement les opérations et d'optimiser chaque côté indépendamment.</p>
+
+<h3>Endpoints de l'API</h3>
+<table>
+  <tr><th>Groupe</th><th>Méthode</th><th>Route</th><th>Description</th></tr>
+  <tr><td>Patients</td><td>GET</td><td>/patients</td><td>Liste avec recherche et pagination</td></tr>
+  <tr><td>Patients</td><td>POST</td><td>/patients</td><td>Créer un patient</td></tr>
+  <tr><td>Patients</td><td>PUT</td><td>/patients/{id}</td><td>Modifier un patient</td></tr>
+  <tr><td>Patients</td><td>DELETE</td><td>/patients/{id}</td><td>Supprimer (soft-delete, admin)</td></tr>
+  <tr><td>Patients</td><td>POST</td><td>/patients/{id}/dicom/upload</td><td>Importer des fichiers DICOM</td></tr>
+  <tr><td>Analyses</td><td>POST</td><td>/analysis</td><td>Créer une analyse (rate-limited)</td></tr>
+  <tr><td>Analyses</td><td>GET</td><td>/analysis/{id}</td><td>Consulter une analyse</td></tr>
+  <tr><td>Analyses</td><td>PATCH</td><td>/analysis/{id}</td><td>Corriger les résultats manuellement</td></tr>
+  <tr><td>Analyses</td><td>POST</td><td>/analysis/{id}/surgical</td><td>Enregistrer les données chirurgicales</td></tr>
+  <tr><td>Analyses</td><td>POST</td><td>/analysis/{id}/retry</td><td>Relancer une analyse échouée</td></tr>
+  <tr><td>Analyses</td><td>GET</td><td>/analysis/compare</td><td>Comparer deux modèles IA</td></tr>
+  <tr><td>Export</td><td>POST</td><td>/export/analyses</td><td>Export Excel (admin)</td></tr>
+  <tr><td>Santé</td><td>GET</td><td>/health</td><td>Statut des dépendances</td></tr>
+</table>
+
+<!-- SECTION 3 -->
+<h2 id="s3"><span class="section-num">3.</span> Domaine médical — NASCET et sténose carotidienne</h2>
+
+<h3>Anatomie de l'artère carotide</h3>
+<p>L'artère carotide commune se divise en deux branches au niveau du cou :</p>
+<ul>
+  <li><strong>Carotide interne (ICA)</strong> — alimente le cerveau</li>
+  <li><strong>Carotide externe (ECA)</strong> — alimente le visage</li>
+</ul>
+<p>La <strong>bifurcation carotidienne</strong> est le point de division. Le <strong>bulbe carotidien</strong> est l'élargissement naturel juste avant la division.</p>
+
+<h3>La sténose carotidienne</h3>
+<p>Une sténose est un rétrécissement du diamètre de l'artère causé par une plaque d'athérosclérose (dépôt de graisse et de calcium). Ce rétrécissement réduit le flux sanguin vers le cerveau et peut provoquer un AIT (Accident Ischémique Transitoire) ou un AVC.</p>
+
+<h3>Méthode NASCET</h3>
+<p><strong>NASCET</strong> = North American Symptomatic Carotid Endarterectomy Trial. C'est la méthode de référence internationale pour mesurer le degré de sténose.</p>
+<p><strong>Formule :</strong> NASCET% = (1 - D_sténose / D_distal) × 100</p>
+<ul>
+  <li><strong>D_sténose</strong> = diamètre au point le plus étroit de l'artère</li>
+  <li><strong>D_distal</strong> = diamètre de l'artère saine en aval de la sténose</li>
+</ul>
+
+<h3>Méthode ECST (European Carotid Surgery Trial)</h3>
+<p><strong>Formule :</strong> ECST% = (1 - D_sténose / D_bulbe) × 100</p>
+<p>Utilise le diamètre du bulbe comme référence. Donne des pourcentages plus élevés que NASCET pour la même sténose.</p>
+
+<h3>Niveaux de sévérité</h3>
+<table>
+  <tr><th>NASCET %</th><th>Sévérité</th><th>Recommandation typique</th></tr>
+  <tr><td>0–49%</td><td>Légère (Mild)</td><td>Surveillance médicale</td></tr>
+  <tr><td>50–69%</td><td>Modérée (Moderate)</td><td>Traitement médical intensif</td></tr>
+  <tr><td>70–99%</td><td>Sévère (Severe)</td><td>Chirurgie recommandée</td></tr>
+  <tr><td>100%</td><td>Occlusion totale</td><td>Contre-indication chirurgicale</td></tr>
+</table>
+
+<h3>Endartériectomie carotidienne</h3>
+<p>C'est l'opération chirurgicale qui consiste à ouvrir l'artère carotide et retirer la plaque d'athérosclérose. C'est l'intervention que DeepBridge aide à décider et à documenter.</p>
+
+<!-- SECTION 4 -->
+<h2 id="s4"><span class="section-num">4.</span> Technologies utilisées</h2>
+
+<h3>Backend</h3>
+<table>
+  <tr><th>Technologie</th><th>Version</th><th>Rôle dans le projet</th></tr>
+  <tr><td>.NET / C#</td><td>10.0</td><td>Langage et runtime principal du backend</td></tr>
+  <tr><td>ASP.NET Core</td><td>10.0</td><td>Framework web, routing, middleware</td></tr>
+  <tr><td>Entity Framework Core</td><td>10.0.11</td><td>ORM pour accéder à PostgreSQL</td></tr>
+  <tr><td>Npgsql</td><td>10.0.3</td><td>Driver PostgreSQL pour EF Core</td></tr>
+  <tr><td>FluentValidation</td><td>12.1.1</td><td>Validation des données d'entrée</td></tr>
+  <tr><td>Serilog</td><td>10.0.0</td><td>Journalisation structurée (logs)</td></tr>
+  <tr><td>NSwag</td><td>14.7.1</td><td>Génération automatique de la doc OpenAPI/Swagger</td></tr>
+  <tr><td>MailKit</td><td>4.17.0</td><td>Envoi d'emails SMTP</td></tr>
+  <tr><td>ClosedXML</td><td>0.102.3</td><td>Génération de fichiers Excel</td></tr>
+  <tr><td>fo-dicom</td><td>5.2.6</td><td>Lecture des fichiers DICOM</td></tr>
+  <tr><td>BCrypt.Net-Next</td><td>4.2.0</td><td>Hachage des mots de passe</td></tr>
+  <tr><td>Microsoft.Extensions.Http.Resilience</td><td>10.9.0</td><td>Circuit breaker, résilience HTTP</td></tr>
+</table>
+
+<h3>Frontend</h3>
+<table>
+  <tr><th>Technologie</th><th>Version</th><th>Rôle</th></tr>
+  <tr><td>Next.js</td><td>14</td><td>Framework React avec SSR</td></tr>
+  <tr><td>React</td><td>18</td><td>Bibliothèque UI</td></tr>
+  <tr><td>Cornerstone.js</td><td>5.8.2</td><td>Visualisation d'images DICOM dans le navigateur</td></tr>
+  <tr><td>Tailwind CSS</td><td>3.4.1</td><td>Stylisation CSS utilitaire</td></tr>
+  <tr><td>keycloak-js</td><td>26.2.4</td><td>Client Keycloak pour l'auth</td></tr>
+  <tr><td>dcmjs</td><td>0.52.0</td><td>Parsing des fichiers DICOM en JS</td></tr>
+</table>
+
+<h3>ML Worker (Python)</h3>
+<table>
+  <tr><th>Technologie</th><th>Rôle</th></tr>
+  <tr><td>FastAPI</td><td>Serveur HTTP léger et rapide</td></tr>
+  <tr><td>TotalSegmentator</td><td>Modèle IA pour segmenter les structures anatomiques</td></tr>
+  <tr><td>MedSAM2</td><td>Segmentation interactive médicale (SAM2.1)</td></tr>
+  <tr><td>PyTorch</td><td>Framework deep learning</td></tr>
+  <tr><td>Pydicom</td><td>Lecture/écriture de fichiers DICOM en Python</td></tr>
+  <tr><td>NumPy / SciPy</td><td>Calculs numériques et mesures</td></tr>
+</table>
+
+<h3>Infrastructure</h3>
+<table>
+  <tr><th>Technologie</th><th>Rôle</th></tr>
+  <tr><td>PostgreSQL 17</td><td>Base de données relationnelle principale</td></tr>
+  <tr><td>Keycloak 24</td><td>Serveur d'identité et d'authentification (SSO)</td></tr>
+  <tr><td>Docker / Docker Compose</td><td>Conteneurisation et orchestration des services</td></tr>
+  <tr><td>Mailpit</td><td>Serveur SMTP de test (intercepte les emails)</td></tr>
+  <tr><td>PgAdmin</td><td>Interface d'administration de la base de données</td></tr>
+</table>
+
+<!-- SECTION 5 -->
+<h2 id="s5"><span class="section-num">5.</span> Base de données et migrations</h2>
+
+<h3>Tables principales</h3>
+<table>
+  <tr><th>Table</th><th>Description</th><th>Champs clés</th></tr>
+  <tr><td><strong>patients</strong></td><td>Dossiers patients</td><td>id, first_name, last_name, date_of_birth, sex, medical_record_number, symptomatic, risk_factors (JSONB), email, deleted_at, created_by</td></tr>
+  <tr><td><strong>analyses</strong></td><td>Analyses DICOM</td><td>id, patient_id, status, dicom_path, model_variant, right_carotid (JSONB), left_carotid (JSONB), success_probability, complication_risk, recommendation, error_message, deleted_at</td></tr>
+  <tr><td><strong>mask_revisions</strong></td><td>Corrections de masques</td><td>id, analysis_id, revision_number, file_name, author, measurements_json, created_at</td></tr>
+  <tr><td><strong>users</strong></td><td>Utilisateurs (fallback)</td><td>id, email, password_hash, first_name, last_name, role, created_at</td></tr>
+</table>
+
+<h3>Concepts importants de la BD</h3>
+<ul>
+  <li><strong>Soft Delete :</strong> Les patients et analyses ne sont pas supprimés physiquement. On remplit le champ <code>deleted_at</code> avec la date de suppression. Cela préserve l'historique médical.</li>
+  <li><strong>UUID :</strong> Toutes les clés primaires sont des UUID (identifiants universellement uniques) plutôt que des entiers auto-incrémentés.</li>
+  <li><strong>JSONB :</strong> Les résultats de sténose (StenosisResult) et les facteurs de risque sont stockés en JSON dans PostgreSQL pour plus de flexibilité.</li>
+  <li><strong>Index Trigramme :</strong> Un index pg_trgm sur le nom des patients permet une recherche floue rapide (ex: "dupont" trouve "Dupont", "du pont").</li>
+  <li><strong>Migrations EF Core :</strong> 17 migrations successives documentent l'évolution du schéma depuis la création initiale.</li>
+</ul>
+
+<h3>Données chirurgicales (table analyses)</h3>
+<p>La table <code>analyses</code> contient aussi tous les champs chirurgicaux du CHU de Nice :</p>
+<ul>
+  <li>intervention_date, surgical_technique, shunt_used, arteriography</li>
+  <li>neurological_complication, ait_avc, cardiac_complication</li>
+  <li>surgery_start_time, surgery_end_time, clamping_duration_minutes</li>
+  <li>hematoma, procedure_codes, surgery_comments</li>
+</ul>
+
+<!-- SECTION 6 -->
+<h2 id="s6"><span class="section-num">6.</span> Authentification et sécurité</h2>
+
+<h3>Keycloak — Serveur d'identité</h3>
+<p>Keycloak est un serveur SSO (Single Sign-On) open-source. Il gère tous les utilisateurs, rôles et tokens JWT. Le backend ne valide que les tokens — il ne gère pas les mots de passe directement.</p>
+
+<h3>Flux d'authentification</h3>
+<ol>
+  <li>L'utilisateur entre ses credentials dans le frontend Next.js</li>
+  <li>keycloak-js envoie les credentials à Keycloak (<code>http://localhost:9090/realms/deepbridge</code>)</li>
+  <li>Keycloak retourne un <strong>JWT (JSON Web Token)</strong> signé en RS256</li>
+  <li>Le frontend envoie ce JWT dans le header <code>Authorization: Bearer &lt;token&gt;</code></li>
+  <li>Le backend valide la signature JWT via l'endpoint JWKS de Keycloak</li>
+  <li>Les claims extraits : <code>sub</code> (user ID), <code>preferred_username</code>, <code>realm_access.roles</code></li>
+</ol>
+
+<h3>Autorisations (Policies)</h3>
+<table>
+  <tr><th>Policy</th><th>Qui ?</th><th>Actions autorisées</th></tr>
+  <tr><td>Authenticate</td><td>Tout utilisateur connecté</td><td>Consulter, créer des analyses et patients</td></tr>
+  <tr><td>AdminOnly</td><td>Rôle "admin" uniquement</td><td>Supprimer des données, exporter en Excel</td></tr>
+</table>
+
+<h3>Isolation des données utilisateur</h3>
+<p>Un utilisateur normal ne peut voir que <strong>ses propres patients</strong> (ceux qu'il a créés, via le champ <code>created_by</code>). Un administrateur voit tous les patients.</p>
+
+<h3>Rate Limiting (limitation de débit)</h3>
+<ul>
+  <li>Global : 100 requêtes par minute par IP</li>
+  <li>Création d'analyse : 10 requêtes par minute par IP</li>
+  <li>But : protéger le worker ML de surcharges et prévenir les abus</li>
+</ul>
+
+<h3>Autres mesures de sécurité</h3>
+<ul>
+  <li><strong>Hachage BCrypt</strong> pour les mots de passe utilisateurs</li>
+  <li><strong>Protection contre le Path Traversal</strong> : le service de stockage bloque les chemins comme <code>../../../</code></li>
+  <li><strong>CORS</strong> : seule l'origine <code>http://localhost:3000</code> est autorisée en développement</li>
+  <li><strong>Correlation ID</strong> : chaque requête reçoit un identifiant unique pour tracer les logs</li>
+</ul>
+
+<!-- SECTION 7 -->
+<h2 id="s7"><span class="section-num">7.</span> Flux de traitement d'une analyse</h2>
+
+<h3>Étapes complètes</h3>
+<ol>
+  <li><strong>Import DICOM :</strong> Le médecin uploade une série de fichiers .dcm via <code>POST /patients/{id}/dicom/upload</code>. Les fichiers sont stockés localement sous <code>/data/dicom/</code>.</li>
+  <li><strong>Création de l'analyse :</strong> <code>POST /analysis</code> crée un enregistrement en base avec status = <code>Pending</code>.</li>
+  <li><strong>Enfilage dans la queue :</strong> <code>IAnalysisQueue.TryEnqueue(analysisId)</code> place l'ID dans un canal borné (capacity 500).</li>
+  <li><strong>Traitement par le worker .NET :</strong> <code>AnalysisProcessorService</code> (service en arrière-plan) récupère l'ID, met le status à <code>Running</code>, appelle le worker ML.</li>
+  <li><strong>Appel au worker ML :</strong> <code>POST http://ml:8000/analyze</code> avec le chemin DICOM et le variant de modèle. Timeout : 10 minutes.</li>
+  <li><strong>Traitement IA :</strong>
+    <ul>
+      <li>TotalSegmentator segmente les structures anatomiques (carotides)</li>
+      <li>Mesure des diamètres (D_sténose, D_distal, D_bulbe)</li>
+      <li>Calcul NASCET% et ECST%</li>
+      <li>Détermination de la sévérité et de la recommandation</li>
+    </ul>
+  </li>
+  <li><strong>Mise à jour en base :</strong> Les résultats sont sauvegardés, status → <code>Completed</code> (ou <code>Failed</code> en cas d'erreur).</li>
+  <li><strong>Événement de domaine :</strong> <code>AnalysisCompletedEvent</code> est émis → email envoyé au patient.</li>
+  <li><strong>Consultation :</strong> Le médecin voit les résultats dans le viewer DICOM avec les masques de segmentation superposés.</li>
+</ol>
+
+<h3>Récupération au démarrage</h3>
+<p>Au démarrage de l'API, toutes les analyses en status <code>Running</code> ou <code>Pending</code> sont récupérées et re-enfilées. Cela garantit qu'aucune analyse n'est perdue en cas de redémarrage du serveur.</p>
+
+<h3>Correction manuelle (MaskRevision)</h3>
+<p>Si le médecin n'est pas satisfait de la segmentation automatique :</p>
+<ol>
+  <li>Il utilise le viewer pour modifier le masque manuellement avec des outils de dessin</li>
+  <li>Le masque corrigé est envoyé au worker ML via <code>POST /segment/revision</code></li>
+  <li>Le worker recalcule les mesures sur le masque corrigé</li>
+  <li>Un enregistrement <code>MaskRevision</code> est créé (piste d'audit immuable)</li>
+</ol>
+
+<h3>Circuit Breaker</h3>
+<p>L'appel HTTP au worker ML utilise un <strong>circuit breaker</strong> : si le worker est en panne, le circuit s'ouvre et les appels échouent immédiatement sans attendre le timeout. Il n'y a pas de retry automatique car l'analyse n'est pas idempotente (on ne veut pas analyser deux fois).</p>
+
+<!-- SECTION 8 -->
+<h2 id="s8"><span class="section-num">8.</span> Glossaire complet des termes</h2>
+
+<div class="term"><strong>DICOM</strong> — Digital Imaging and Communications in Medicine. Format standard international pour les images médicales (scanner, IRM, radiographie). Un fichier .dcm contient à la fois les données d'image et les métadonnées du patient.</div>
+
+<div class="term"><strong>NASCET</strong> — North American Symptomatic Carotid Endarterectomy Trial. Méthode de référence pour mesurer la sténose carotidienne. Formule : (1 - D_sténose/D_distal) × 100.</div>
+
+<div class="term"><strong>ECST</strong> — European Carotid Surgery Trial. Autre méthode de mesure de sténose, utilise le diamètre du bulbe comme référence.</div>
+
+<div class="term"><strong>Sténose</strong> — Rétrécissement anormal d'un vaisseau sanguin. Dans ce contexte, rétrécissement de l'artère carotide causé par une plaque d'athérosclérose.</div>
+
+<div class="term"><strong>AVC</strong> — Accident Vasculaire Cérébral. Interruption de l'apport sanguin au cerveau. La sténose carotidienne est une cause majeure d'AVC.</div>
+
+<div class="term"><strong>AIT</strong> — Accident Ischémique Transitoire. "Mini-AVC" temporaire, souvent précurseur d'un AVC complet.</div>
+
+<div class="term"><strong>Endartériectomie carotidienne</strong> — Opération chirurgicale qui consiste à ouvrir l'artère carotide et enlever la plaque d'athérosclérose pour rétablir le flux sanguin.</div>
+
+<div class="term"><strong>Segmentation</strong> — Processus de délimitation automatique ou manuelle d'une structure anatomique sur une image médicale. Ici, délimitation des parois des artères carotides.</div>
+
+<div class="term"><strong>TotalSegmentator</strong> — Modèle d'intelligence artificielle open-source capable de segmenter automatiquement 117 structures anatomiques sur des scanners CT. Utilisé dans DeepBridge pour localiser les carotides.</div>
+
+<div class="term"><strong>MedSAM2</strong> — Medical Segment Anything Model 2. Modèle IA pour la segmentation médicale interactive. Permet au médecin de pointer une zone et d'obtenir automatiquement le contour de la structure.</div>
+
+<div class="term"><strong>Clean Architecture</strong> — Architecture logicielle en couches concentriques proposée par Robert C. Martin (Uncle Bob). Les règles métier (domaine) sont au centre, indépendantes des frameworks et bases de données.</div>
+
+<div class="term"><strong>CQRS</strong> — Command Query Responsibility Segregation. Principe de séparation des opérations de lecture (Query) et d'écriture (Command) dans des interfaces distinctes.</div>
+
+<div class="term"><strong>Repository Pattern</strong> — Patron de conception qui abstrait l'accès aux données. L'application ne connaît que l'interface IPatientRepository ; l'implémentation concrète (EF Core + PostgreSQL) est dans l'infrastructure.</div>
+
+<div class="term"><strong>Use Case</strong> — Cas d'utilisation. Classe qui implémente une action métier précise (ex: CreateAnalysisUseCase). Contient la logique applicative sans dépendre de la base de données ni du HTTP.</div>
+
+<div class="term"><strong>Entity Framework Core (EF Core)</strong> — ORM (Object-Relational Mapper) de Microsoft pour .NET. Permet d'écrire des requêtes SQL en C# et de gérer les migrations de schéma.</div>
+
+<div class="term"><strong>Migration</strong> — Fichier de code C# généré par EF Core décrivant une modification du schéma de base de données (ajout de table, de colonne, d'index, etc.).</div>
+
+<div class="term"><strong>Soft Delete</strong> — Suppression logique : au lieu de supprimer un enregistrement en base, on remplit un champ <code>deleted_at</code>. L'enregistrement reste en base mais est exclu des requêtes normales.</div>
+
+<div class="term"><strong>JWT</strong> — JSON Web Token. Token signé numériquement contenant des informations d'identité (claims). Utilisé pour authentifier les requêtes API sans session serveur.</div>
+
+<div class="term"><strong>Keycloak</strong> — Serveur d'authentification open-source de Red Hat. Gère les utilisateurs, les rôles, le SSO et l'émission de tokens JWT.</div>
+
+<div class="term"><strong>SSO</strong> — Single Sign-On. Mécanisme permettant à un utilisateur de s'authentifier une fois pour accéder à plusieurs applications.</div>
+
+<div class="term"><strong>OAuth 2.0 / OIDC</strong> — Protocoles standards d'autorisation et d'authentification. Keycloak les implémente pour émettre des tokens.</div>
+
+<div class="term"><strong>Bearer Token</strong> — Token d'authentification envoyé dans le header HTTP <code>Authorization: Bearer &lt;token&gt;</code>.</div>
+
+<div class="term"><strong>JWKS</strong> — JSON Web Key Set. Endpoint public de Keycloak contenant les clés publiques pour vérifier la signature des JWTs.</div>
+
+<div class="term"><strong>RS256</strong> — Algorithme de signature JWT basé sur RSA avec SHA-256. Plus sécurisé que HS256 car utilise une paire de clés publique/privée.</div>
+
+<div class="term"><strong>BCrypt</strong> — Algorithme de hachage de mots de passe avec sel (salt) intégré. Résistant aux attaques par force brute grâce à son facteur de coût configurable.</div>
+
+<div class="term"><strong>Rate Limiting</strong> — Limitation du nombre de requêtes acceptées par unité de temps pour protéger le serveur contre les surcharges et abus.</div>
+
+<div class="term"><strong>Circuit Breaker</strong> — Patron de résilience. Quand un service distant est défaillant, le circuit s'ouvre et les appels échouent immédiatement sans attendre le timeout.</div>
+
+<div class="term"><strong>Bounded Channel</strong> — File d'attente en mémoire avec capacité maximale. Utilisée dans DeepBridge pour la queue des analyses (capacité 500).</div>
+
+<div class="term"><strong>Domain Event</strong> — Événement de domaine. Message interne signalant qu'un fait métier important s'est produit (ex: AnalysisCompletedEvent). Permet le découplage entre composants.</div>
+
+<div class="term"><strong>Value Object</strong> — Objet sans identité propre, défini uniquement par ses valeurs. <code>StenosisResult</code> est un value object : deux StenosisResult avec les mêmes mesures sont considérés égaux.</div>
+
+<div class="term"><strong>Aggregate Root</strong> — Entité racine d'un agrégat de domaine. Patient et Analysis sont des aggregate roots. On ne peut modifier leurs données qu'en passant par eux.</div>
+
+<div class="term"><strong>UUID</strong> — Universally Unique Identifier. Identifiant de 128 bits généré aléatoirement. Évite les collisions entre systèmes distribués.</div>
+
+<div class="term"><strong>JSONB</strong> — Type de colonne PostgreSQL stockant du JSON binaire avec indexation. Utilisé pour risk_factors, right_carotid, left_carotid.</div>
+
+<div class="term"><strong>Trigramme / pg_trgm</strong> — Extension PostgreSQL permettant la recherche floue (full-text search approximative) sur des chaînes de caractères.</div>
+
+<div class="term"><strong>DTO</strong> — Data Transfer Object. Objet simple utilisé pour transférer des données entre couches ou via l'API. Ne contient pas de logique métier.</div>
+
+<div class="term"><strong>Middleware</strong> — Composant intercalé dans le pipeline de traitement des requêtes HTTP. Dans DeepBridge : CorrelationId, ErrorHandling, ResponseWrapper.</div>
+
+<div class="term"><strong>Dependency Injection (DI)</strong> — Patron de conception où les dépendances d'une classe sont fournies de l'extérieur plutôt que créées en interne. ASP.NET Core inclut un conteneur DI intégré.</div>
+
+<div class="term"><strong>OpenAPI / Swagger</strong> — Spécification standard pour documenter les APIs REST. NSwag génère automatiquement la documentation à partir du code C#.</div>
+
+<div class="term"><strong>Docker</strong> — Plateforme de conteneurisation. Permet d'emballer une application et ses dépendances dans un conteneur portable.</div>
+
+<div class="term"><strong>Docker Compose</strong> — Outil pour définir et exécuter plusieurs conteneurs Docker ensemble. Le fichier <code>docker-compose.yml</code> décrit les 8 services de DeepBridge.</div>
+
+<div class="term"><strong>FastAPI</strong> — Framework Python moderne et rapide pour créer des APIs HTTP. Utilisé pour le worker ML.</div>
+
+<div class="term"><strong>BackgroundService</strong> — Classe de base .NET pour les services qui s'exécutent en arrière-plan. AnalysisProcessorService en hérite.</div>
+
+<div class="term"><strong>FluentValidation</strong> — Bibliothèque .NET pour valider les objets entrants avec des règles expressives en C#.</div>
+
+<div class="term"><strong>Cornerstone.js</strong> — Bibliothèque JavaScript pour afficher des images médicales DICOM dans un navigateur web.</div>
+
+<div class="term"><strong>MRN</strong> — Medical Record Number. Numéro unique identifiant un patient dans un établissement de santé.</div>
+
+<div class="term"><strong>Symptomatic</strong> — Un patient est dit "symptomatique" s'il a présenté des symptômes neurologiques (AIT, AVC) liés à sa sténose. Critère majeur pour décider de l'opération.</div>
+
+<div class="term"><strong>Facteurs de risque</strong> — Conditions médicales augmentant le risque cardiovasculaire : HTA (hypertension), diabète, tabagisme, dyslipidémie (cholestérol), obésité.</div>
+
+<!-- SECTION 9 -->
+<h2 id="s9"><span class="section-num">9.</span> 100 Questions / Réponses pour le Jury</h2>
+
+<h3>A. Questions générales sur le projet</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q1. Qu'est-ce que DeepBridge et quel problème résout-il ?</div>
+  <div class="qa-a">DeepBridge est une plateforme médicale qui automatise la mesure de la sténose carotidienne à partir d'images DICOM. Elle résout le problème de la mesure manuelle longue et sujette aux erreurs, en proposant une IA qui segmente les artères et calcule automatiquement le pourcentage de rétrécissement selon la méthode NASCET, aidant ainsi les chirurgiens à décider si une opération est nécessaire.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q2. Pourquoi avez-vous choisi ce domaine médical ?</div>
+  <div class="qa-a">La sténose carotidienne est une cause majeure d'AVC et nécessite des mesures précises pour guider le traitement. Les outils existants sont souvent propriétaires et coûteux. DeepBridge propose une solution open-source, moderne et intégrée qui couvre tout le cycle de vie du patient, de l'import DICOM jusqu'à l'enregistrement des données chirurgicales post-opératoires.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q3. Quels sont les trois services principaux du projet ?</div>
+  <div class="qa-a">1) Le <strong>backend .NET 10</strong> : API REST gérant patients, analyses, stockage et orchestration. 2) Le <strong>frontend Next.js 14</strong> : interface web avec viewer DICOM et outils de segmentation. 3) Le <strong>worker ML Python (FastAPI)</strong> : service d'intelligence artificielle qui exécute la segmentation et calcule les mesures de sténose.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q4. Quelle est l'origine des données utilisées ?</div>
+  <div class="qa-a">Les données proviennent du <strong>CHU de Nice</strong> (Centre Hospitalier Universitaire). Ce sont des séries DICOM de patients réels, anonymisées, avec les données chirurgicales correspondantes dans un fichier Excel appelé "BaseCarotideAnonymisee.xlsx". Ces données servent à valider les mesures du système et à entraîner le modèle affiné (fine-tuned).</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q5. Quel est le rôle de votre équipe dans ce projet ?</div>
+  <div class="qa-a">Je suis développeur backend .NET. Mon rôle couvre : la conception des entités de domaine (Patient, Analysis, MaskRevision), l'implémentation des use cases, la couche de persistance avec EF Core, le service de traitement en arrière-plan (AnalysisProcessorService), les endpoints API, la sécurité (Keycloak, rate limiting), les migrations de base de données, et les exports Excel.</div>
+</div>
+
+<h3>B. Questions sur l'architecture</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q6. Qu'est-ce que la Clean Architecture et pourquoi l'avez-vous choisie ?</div>
+  <div class="qa-a">La Clean Architecture organise le code en couches concentriques : Domain (au centre), Application, Infrastructure, API (à l'extérieur). Les dépendances vont toujours vers l'intérieur. Nous l'avons choisie car elle rend le code testable (le domaine n'a aucune dépendance externe), maintenable (changer de base de données ne touche que l'infrastructure), et extensible (ajouter un use case ne modifie pas le reste).</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q7. Quelle est la différence entre une entité et un objet-valeur (value object) ?</div>
+  <div class="qa-a">Une <strong>entité</strong> a une identité unique (ex: Patient avec un ID UUID) — deux patients avec les mêmes données restent des entités distinctes. Un <strong>objet-valeur</strong> n'a pas d'identité — il est défini uniquement par ses valeurs. <code>StenosisResult</code> est un value object : deux StenosisResult avec les mêmes diamètres et pourcentages sont considérés identiques et sont immuables.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q8. Qu'est-ce que le pattern CQRS et comment est-il appliqué ?</div>
+  <div class="qa-a">CQRS (Command Query Responsibility Segregation) sépare les opérations de lecture et d'écriture. Dans DeepBridge, chaque repository a deux interfaces : <code>IAnalysisQueryRepository</code> (GetById, GetByPatientId, etc.) et <code>IAnalysisCommandRepository</code> (Add, Update, Delete). Cela clarifie les intentions, permet d'optimiser chaque côté indépendamment, et facilite la compréhension du code.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q9. Qu'est-ce qu'un Port dans ce projet ?</div>
+  <div class="qa-a">Un Port est une interface définie dans la couche Application qui représente une capacité dont un use case a besoin, sans savoir comment elle est implémentée. Par exemple, <code>IAnalysisEngine</code> est un port : le use case sait qu'il peut appeler <code>AnalyzeAsync()</code> mais ignore si c'est le vrai worker ML ou un mock. L'implémentation réelle est dans l'Infrastructure.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q10. Comment les services communiquent-ils entre eux ?</div>
+  <div class="qa-a">Les services communiquent via <strong>HTTP REST</strong> : le backend .NET appelle le worker ML via <code>http://ml:8000/analyze</code> sur le réseau Docker interne. Il n'y a pas de broker de messages (pas de RabbitMQ/Kafka). Cette décision est documentée dans <code>docs/decisions.md</code> : le volume d'analyses ne justifiait pas la complexité d'un broker.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q11. Qu'est-ce qu'un événement de domaine (Domain Event) ?</div>
+  <div class="qa-a">Un événement de domaine est un objet qui représente quelque chose qui s'est passé dans le domaine métier. Dans DeepBridge : <code>AnalysisCompletedEvent</code> est émis quand une analyse se termine. Il contient l'AnalysisId, le PatientId et la date. Il est utilisé pour déclencher l'envoi d'un email au patient et pour les logs. Il permet de découpler l'action (compléter l'analyse) de ses conséquences (envoyer l'email).</div>
+</div>
+
+<h3>C. Questions sur la base de données</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q12. Pourquoi avez-vous choisi PostgreSQL ?</div>
+  <div class="qa-a">PostgreSQL a été choisi pour plusieurs raisons : support natif du type JSONB (pour stocker les résultats de sténose et les facteurs de risque), extension pg_trgm pour la recherche floue sur les noms de patients, UUIDs natifs, performances excellentes, et compatibilité totale avec EF Core via Npgsql. C'est aussi une base de données open-source mature et fiable pour les données médicales.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q13. Qu'est-ce que le soft delete et pourquoi l'utilisez-vous ?</div>
+  <div class="qa-a">Le soft delete consiste à ne pas supprimer physiquement un enregistrement de la base de données. On remplit le champ <code>deleted_at</code> avec la date de suppression. Pour les données médicales, c'est essentiel car elles peuvent être nécessaires à des fins légales, de traçabilité, ou en cas de litige. Les requêtes normales filtrent automatiquement avec <code>WHERE deleted_at IS NULL</code>.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q14. Qu'est-ce qu'une migration EF Core ?</div>
+  <div class="qa-a">Une migration est un fichier C# généré automatiquement par EF Core qui décrit comment faire évoluer le schéma de base de données. Il contient deux méthodes : <code>Up()</code> (appliquer le changement) et <code>Down()</code> (l'annuler). Dans DeepBridge, il y a 17 migrations, de la création initiale des tables jusqu'à l'ajout de l'index trigramme et de l'audit trail des masques.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q15. Pourquoi utiliser JSONB pour les résultats de sténose ?</div>
+  <div class="qa-a">JSONB permet de stocker un objet structuré (<code>StenosisResult</code> avec DStenosis, DDistal, DBulb, NascetPercent, EcstPercent, Severity) dans une seule colonne PostgreSQL sans créer une table supplémentaire. Le type B signifie "binaire" : le JSON est parsé et indexable, contrairement au type JSON texte. Cela simplifie le schéma sans perdre la capacité de requêter ces données.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q16. Comment fonctionne la recherche de patients par nom ?</div>
+  <div class="qa-a">Grâce à l'extension <strong>pg_trgm</strong> (trigramme) de PostgreSQL. Un trigramme décompose un mot en groupes de 3 caractères consécutifs. Un index est créé sur ces trigrammes, permettant une recherche floue rapide. Par exemple, "dupon" trouve "Dupont" même avec une faute de frappe. La requête EF Core utilise l'opérateur <code>ILIKE '%terme%'</code> sur lequel l'index trigramme s'applique.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q17. Pourquoi utiliser des UUID plutôt que des entiers auto-incrémentés comme clés primaires ?</div>
+  <div class="qa-a">Les UUID (ex: <code>3f2504e0-4f89-11d3-9a0c-0305e82c3301</code>) sont générés côté application sans coordination avec la base de données. Cela évite les fuites d'information (un attaquant ne peut pas deviner l'ID suivant), facilite la fusion de bases de données de différents établissements, et permet de créer les entités avant de les sauvegarder (utile pour les tests et les événements de domaine).</div>
+</div>
+
+<h3>D. Questions sur la sécurité</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q18. Qu'est-ce que Keycloak et pourquoi l'avez-vous choisi ?</div>
+  <div class="qa-a">Keycloak est un serveur d'identité open-source de Red Hat implémentant OAuth 2.0 et OpenID Connect. Nous l'avons choisi car il gère toute la complexité de l'authentification (gestion des utilisateurs, rôles, sessions, renouvellement de tokens) sans que nous ayons à l'implémenter. Le backend se contente de valider les JWTs. C'est une solution éprouvée dans les environnements médicaux.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q19. Qu'est-ce qu'un JWT et comment est-il validé ?</div>
+  <div class="qa-a">Un JWT (JSON Web Token) est composé de 3 parties encodées en base64 séparées par des points : Header (algorithme), Payload (claims : user ID, rôles, expiration), Signature. Le backend valide la signature en téléchargeant la clé publique depuis l'endpoint JWKS de Keycloak. Si la signature est correcte et le token non expiré, la requête est autorisée. Aucune session n'est maintenue côté serveur.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q20. Qu'est-ce que le BCrypt et pourquoi est-il utilisé pour les mots de passe ?</div>
+  <div class="qa-a">BCrypt est un algorithme de hachage conçu spécifiquement pour les mots de passe. Il intègre un sel aléatoire (pour éviter les tables arc-en-ciel) et un facteur de coût (work factor) configurable qui rend le calcul intentionnellement lent, résistant aux attaques par force brute. Même si la base de données est compromise, les mots de passe ne peuvent pas être récupérés. Dans DeepBridge, il est implémenté via BCrypt.Net-Next.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q21. Qu'est-ce qu'un Correlation ID et à quoi sert-il ?</div>
+  <div class="qa-a">Un Correlation ID est un identifiant unique (UUID) ajouté à chaque requête HTTP par le middleware <code>CorrelationIdMiddleware</code>. Il est inclus dans tous les logs générés pendant le traitement de cette requête. Cela permet de retrouver tous les logs liés à une requête spécifique, même dans un système distribué avec plusieurs services. C'est essentiel pour le débogage en production.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q22. Comment est protégé l'upload de fichiers DICOM contre les attaques ?</div>
+  <div class="qa-a">Le service <code>LocalFileStorageService</code> implémente plusieurs protections : 1) Validation de l'extension du fichier (seuls .dcm, .zip, .tar.gz sont acceptés), 2) Protection contre le Path Traversal — les chemins contenant <code>../</code> sont rejetés, 3) Quota par patient (MaxFilesPerPatient configurable), 4) Authentification obligatoire, 5) Association au patient propriétaire pour l'isolation des données.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q23. Qu'est-ce que le rate limiting et comment est-il configuré ?</div>
+  <div class="qa-a">Le rate limiting limite le nombre de requêtes qu'une IP peut envoyer par minute. Dans DeepBridge : limite globale de 100 req/min par IP, et limite spécifique de 10 req/min pour la création et le retry d'analyses (pour protéger le worker ML des surcharges). C'est configuré via le middleware ASP.NET Core intégré (<code>AddRateLimiter</code>). Les dépassements reçoivent une réponse HTTP 429 (Too Many Requests).</div>
+</div>
+
+<h3>E. Questions sur le traitement des analyses</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q24. Que se passe-t-il exactement quand on crée une analyse ?</div>
+  <div class="qa-a">1) La requête <code>POST /analysis</code> est reçue et validée. 2) <code>CreateAnalysisUseCase</code> vérifie qu'il n'y a pas déjà une analyse Pending/Running pour le même patient et chemin DICOM (idempotence). 3) Un enregistrement Analysis est créé en base avec status <code>Pending</code>. 4) L'ID est placé dans la queue (canal borné). 5) Le use case retourne immédiatement avec l'ID. Le traitement réel se fait en arrière-plan de manière asynchrone.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q25. Qu'est-ce que le AnalysisProcessorService ?</div>
+  <div class="qa-a">C'est un <code>BackgroundService</code> .NET (singleton) qui tourne en arrière-plan pendant toute la durée de vie de l'API. Il implémente <code>IAnalysisQueue</code> (port d'enfilage) et maintient un canal borné (capacity 500). Il dépile les IDs un par un, met l'analyse en Running, appelle le worker ML, met à jour les résultats en base, émet les événements de domaine et envoie les emails. Il traite les analyses séquentiellement pour ne pas surcharger le GPU.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q26. Qu'est-ce qu'un circuit breaker et pourquoi n'y a-t-il pas de retry sur l'analyse ?</div>
+  <div class="qa-a">Un circuit breaker est un mécanisme de résilience : après N échecs consécutifs, le circuit s'ouvre et les appels échouent immédiatement sans solliciter le service en panne. Il n'y a pas de retry automatique pour l'analyse car <strong>l'analyse n'est pas idempotente</strong> : appeler deux fois <code>/analyze</code> pour le même ID créerait des incohérences. Si l'analyse échoue, le statut passe à Failed et le médecin peut relancer manuellement via <code>POST /analysis/{id}/retry</code>.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q27. Que signifient les statuts Pending, Running, Completed, Failed ?</div>
+  <div class="qa-a"><strong>Pending :</strong> analyse créée, en attente dans la queue. <strong>Running :</strong> analyse en cours de traitement par le worker ML. <strong>Completed :</strong> analyse terminée avec succès, résultats disponibles. <strong>Failed :</strong> erreur survenue pendant le traitement (message d'erreur enregistré). Ces statuts permettent au frontend d'afficher l'état en temps réel et de savoir quand les résultats sont disponibles.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q28. Comment est gérée la récupération après un crash du serveur ?</div>
+  <div class="qa-a">Au démarrage de l'API, une méthode de recovery est appelée : elle cherche toutes les analyses en status <code>Running</code> ou <code>Pending</code> en base de données. Les analyses <code>Running</code> sont remises à <code>Pending</code> (car le serveur a crashé pendant leur traitement), puis toutes les analyses Pending sont re-enfilées dans le canal. Cela garantit que toutes les analyses commandées avant le crash seront finalement traitées.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q29. Qu'est-ce que la vérification d'idempotence dans CreateAnalysisUseCase ?</div>
+  <div class="qa-a">L'idempotence signifie que plusieurs appels identiques produisent le même résultat. Dans <code>CreateAnalysisUseCase</code>, avant de créer une nouvelle analyse, on vérifie s'il existe déjà une analyse avec le même PatientId et DicomPath dont le statut est Pending ou Running. Si oui, on retourne l'analyse existante plutôt qu'en créer une nouvelle. Cela évite les doublons si l'utilisateur double-clique ou si le réseau duplique la requête.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q30. Qu'est-ce qu'un MaskRevision et quel est son rôle ?</div>
+  <div class="qa-a">Un MaskRevision est un enregistrement immuable qui documente une correction manuelle du masque de segmentation. Quand un médecin corrige le contour d'une artère dans le viewer, un nouveau MaskRevision est créé avec : le numéro de révision, le nom du fichier de masque corrigé, l'auteur de la correction, et les nouvelles mesures calculées. C'est une piste d'audit médicale — on ne modifie jamais un MaskRevision, on en crée un nouveau.</div>
+</div>
+
+<h3>F. Questions sur le domaine médical</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q31. Expliquez la formule NASCET en détail.</div>
+  <div class="qa-a">NASCET% = (1 - D_sténose / D_distal) × 100. <strong>D_sténose</strong> est le diamètre luminal minimum au point le plus étroit de l'artère (la sténose elle-même). <strong>D_distal</strong> est le diamètre de l'artère carotide interne en aval de la sténose, là où elle est revenue à sa taille normale. Par exemple : D_sténose = 3mm, D_distal = 6mm → NASCET = (1 - 3/6) × 100 = 50%. Sténose modérée.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q32. Quelle est la différence entre NASCET et ECST ?</div>
+  <div class="qa-a">La différence est dans la référence utilisée : <strong>NASCET</strong> utilise le diamètre distal (l'artère saine en aval). <strong>ECST</strong> utilise le diamètre du bulbe carotidien (l'élargissement naturel). Comme le bulbe est plus large que l'artère distale, ECST donne toujours un pourcentage plus élevé pour la même sténose. Une sténose NASCET 50% correspond environ à ECST 70%. NASCET est le standard nord-américain, ECST est européen. DeepBridge calcule les deux.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q33. Qu'est-ce qu'un patient symptomatique ?</div>
+  <div class="qa-a">Un patient <strong>symptomatique</strong> est un patient qui a présenté des symptômes neurologiques récents attribuables à sa sténose carotidienne : AIT (perte de vision temporaire, engourdissement, trouble de la parole) ou AVC. C'est un critère majeur dans la décision chirurgicale. Pour un patient symptomatique avec sténose NASCET > 50%, la chirurgie est recommandée. Pour un patient asymptomatique, le seuil est NASCET > 60-70%.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q34. Qu'est-ce qu'un AIT ?</div>
+  <div class="qa-a">Un AIT (Accident Ischémique Transitoire) est un épisode neurologique bref (généralement moins d'une heure) causé par une interruption temporaire du flux sanguin au cerveau. Les symptômes incluent : faiblesse d'un côté du corps, difficulté à parler, perte de vision (amaurose fugace). L'AIT est souvent appelé "mini-AVC" et est un signal d'alarme urgent — 10-15% des patients font un AVC dans les 90 jours suivant un AIT.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q35. Qu'est-ce qu'un shunt en chirurgie carotidienne ?</div>
+  <div class="qa-a">Lors d'une endartériectomie, le chirurgien doit clamer (arrêter le flux dans) l'artère carotide pour opérer. Un shunt est un tube temporaire placé à l'intérieur de l'artère pour maintenir le flux sanguin vers le cerveau pendant l'opération. DeepBridge enregistre l'utilisation d'un shunt (<code>shunt_used</code>) car c'est une donnée chirurgicale importante pour les études médicales.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q36. Qu'est-ce que TotalSegmentator ?</div>
+  <div class="qa-a">TotalSegmentator est un modèle d'intelligence artificielle open-source basé sur nnU-Net qui peut segmenter automatiquement 117 structures anatomiques sur des images CT. Dans DeepBridge, il est utilisé pour localiser et délimiter les artères carotides sur les coupes de scanner. Il prend un volume 3D DICOM en entrée et produit des masques binaires de segmentation en sortie.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q37. Qu'est-ce que MedSAM2 et comment l'utilisez-vous ?</div>
+  <div class="qa-a">MedSAM2 est une adaptation médicale de SAM2 (Segment Anything Model 2 de Meta). C'est un modèle de segmentation interactive : le médecin clique sur un point ou dessine un rectangle sur une coupe DICOM, et MedSAM2 délimite automatiquement la structure à segmenter. Dans DeepBridge, il est utilisé via <code>POST /segment/prompt</code> pour affiner ou corriger la segmentation automatique de TotalSegmentator.</div>
+</div>
+
+<h3>G. Questions sur les technologies .NET</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q38. Qu'est-ce qu'Entity Framework Core ?</div>
+  <div class="qa-a">Entity Framework Core est l'ORM (Object-Relational Mapper) officiel de Microsoft pour .NET. Il permet de travailler avec la base de données en utilisant des objets C# plutôt que d'écrire du SQL directement. EF Core gère les migrations de schéma, les requêtes LINQ-to-SQL, le tracking des changements, et les relations entre entités. Dans DeepBridge, il est configuré avec Npgsql pour PostgreSQL.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q39. Qu'est-ce que Serilog et pourquoi l'utiliser ?</div>
+  <div class="qa-a">Serilog est une bibliothèque de journalisation (logging) structurée pour .NET. Contrairement aux logs texte classiques, Serilog enregistre les logs comme des données structurées (avec des propriétés nommées). Ex : <code>Log.Information("Analyse {AnalysisId} complétée en {Duration}ms", id, ms)</code> — on peut filtrer par AnalysisId. Dans DeepBridge, Serilog écrit dans la console et peut être configuré pour écrire dans des fichiers ou des systèmes centralisés.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q40. Qu'est-ce que FluentValidation et comment l'utilisez-vous ?</div>
+  <div class="qa-a">FluentValidation est une bibliothèque .NET pour valider les objets entrants avec une syntaxe fluide. Exemple pour CreatePatientRequest : <code>RuleFor(x => x.FirstName).NotEmpty().MaximumLength(100)</code>. Les règles sont définies dans des classes séparées (ex: <code>CreatePatientRequestValidator</code>). En cas d'échec de validation, l'API retourne automatiquement un HTTP 400 avec la liste des erreurs. Cela évite de polluer les use cases avec du code de validation.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q41. Qu'est-ce que la Dependency Injection dans ASP.NET Core ?</div>
+  <div class="qa-a">La Dependency Injection (DI) est un mécanisme où le framework ASP.NET Core crée et fournit automatiquement les dépendances des classes. Dans <code>Program.cs</code>, on enregistre : <code>services.AddScoped&lt;IPatientRepository, PatientRepository&gt;()</code>. Quand un use case déclare <code>IPatientRepository</code> dans son constructeur, ASP.NET Core injecte automatiquement l'implémentation concrète. Cela facilite les tests (on peut injecter des mocks) et le remplacement des implémentations.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q42. Quelle est la différence entre AddScoped, AddSingleton et AddTransient ?</div>
+  <div class="qa-a"><strong>AddTransient</strong> : une nouvelle instance à chaque injection. <strong>AddScoped</strong> : une instance par requête HTTP (partagée dans la même requête). <strong>AddSingleton</strong> : une seule instance pour toute la durée de vie de l'application. Dans DeepBridge : les repositories sont Scoped (pour partager le DbContext de la requête), les services background comme AnalysisProcessorService sont Singleton (ils tournent en permanence).</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q43. Qu'est-ce qu'un middleware dans ASP.NET Core ?</div>
+  <div class="qa-a">Un middleware est un composant qui s'insère dans le pipeline de traitement des requêtes HTTP. Chaque requête passe par tous les middlewares dans l'ordre de leur enregistrement. Dans DeepBridge : <code>CorrelationIdMiddleware</code> ajoute un ID unique, <code>ErrorHandlingMiddleware</code> intercepte les exceptions et retourne une réponse JSON cohérente, <code>ResponseWrapperMiddleware</code> enveloppe toutes les réponses dans un objet <code>ApiResponse&lt;T&gt;</code> standard.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q44. Qu'est-ce que NSwag / OpenAPI ?</div>
+  <div class="qa-a">OpenAPI (anciennement Swagger) est une spécification standard pour documenter les APIs REST. NSwag est un outil qui génère automatiquement la documentation OpenAPI à partir des attributs et types C#. Cela produit une interface web interactive (Swagger UI) où on peut explorer et tester tous les endpoints de l'API sans écrire de code. C'est essentiel pour la collaboration entre backend et frontend.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q45. Comment est géré l'export Excel ?</div>
+  <div class="qa-a">L'export est géré par <code>ExportAnalysesUseCase</code> qui utilise la bibliothèque <strong>ClosedXML</strong>. L'endpoint <code>POST /export/analyses</code> accepte des filtres (PatientId, plage de dates, statut). Le use case récupère les analyses correspondantes, crée un workbook Excel avec ClosedXML, formate les cellules, et retourne le fichier en stream HTTP avec le content-type <code>application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</code>. Accessible uniquement aux administrateurs.</div>
+</div>
+
+<h3>H. Questions sur Docker et l'infrastructure</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q46. Qu'est-ce que Docker et pourquoi l'utilisez-vous ?</div>
+  <div class="qa-a">Docker est une plateforme de conteneurisation. Un conteneur emballe une application avec toutes ses dépendances (bibliothèques, runtime, configuration) dans une image isolée et portable. Cela résout le problème "ça marche sur ma machine" : si l'image fonctionne en développement, elle fonctionnera de la même manière en production. Dans DeepBridge, chaque service (API, PostgreSQL, Keycloak, ML) tourne dans son propre conteneur.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q47. Combien de services sont dans le Docker Compose et quels sont leurs rôles ?</div>
+  <div class="qa-a">8 services : 1) <strong>api</strong> — backend .NET sur le port 8000. 2) <strong>postgres</strong> — PostgreSQL sur 5432. 3) <strong>pgadmin</strong> — interface d'admin BD sur 5050. 4) <strong>keycloak</strong> — serveur SSO sur 9090. 5) <strong>mailpit</strong> — SMTP de test sur 1025 (UI sur 8025). 6) <strong>ml</strong> — worker Python sur le réseau interne (ml:8000). 7) <strong>ml-weights</strong> — conteneur one-shot qui télécharge les poids des modèles IA. 8) <strong>frontend</strong> — Next.js sur 3000.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q48. Qu'est-ce que Mailpit ?</div>
+  <div class="qa-a">Mailpit est un serveur SMTP de test qui intercepte tous les emails envoyés par l'application en développement. Au lieu d'envoyer de vrais emails aux patients, tous les messages sont capturés et affichés dans l'interface web de Mailpit (port 8025). Cela permet de tester le flux d'email (notifications de fin d'analyse) sans risque d'envoyer accidentellement des emails à de vraies adresses.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q49. Qu'est-ce qu'un volume Docker partagé (data/) ?</div>
+  <div class="qa-a">Le répertoire <code>data/</code> est un volume partagé monté dans plusieurs conteneurs. Il contient : <code>data/dicom/</code> (images DICOM uploadées), <code>data/outputs/</code> (résultats d'analyses : masques, previews, rapports), <code>data/dataset/</code> (données CHU Nice), <code>data/models/</code> (poids des modèles IA). Ce partage permet à l'API .NET et au worker ML d'accéder aux mêmes fichiers sans transfert réseau.</div>
+</div>
+
+<h3>I. Questions sur le frontend et DICOM</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q50. Qu'est-ce que le format DICOM ?</div>
+  <div class="qa-a">DICOM (Digital Imaging and Communications in Medicine) est le standard international pour les images médicales depuis 1993. Un fichier .dcm contient deux parties : 1) un <strong>en-tête</strong> avec les métadonnées (nom du patient, date, modalité : CT/IRM, paramètres d'acquisition), 2) les <strong>données pixel</strong> de l'image (valeurs en unités Hounsfield pour le CT). Une série DICOM est un ensemble de coupes formant un volume 3D.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q51. Qu'est-ce que Cornerstone.js ?</div>
+  <div class="qa-a">Cornerstone.js est une bibliothèque JavaScript open-source qui permet d'afficher et d'interagir avec des images médicales DICOM directement dans un navigateur web sans plugin. Elle gère : le rendu des coupes CT/IRM, la fenêtrage (ajustement du contraste), le zoom/panoramique, la superposition de masques de segmentation colorés, les mesures de distance, et les interactions tactiles. Dans DeepBridge, Cornerstone 5.8.2 est utilisé dans le viewer pour visualiser les carotides avec les masques.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q52. Qu'est-ce que Next.js et en quoi diffère-t-il de React pur ?</div>
+  <div class="qa-a">React est une bibliothèque UI pour construire des interfaces. Next.js est un framework complet basé sur React qui ajoute : rendu côté serveur (SSR) ou génération statique (SSG), routing basé sur les fichiers, optimisation automatique des images, API routes, lazy loading automatique. Il est développé par Vercel et est la recommandation officielle de l'équipe React. Dans DeepBridge, Next.js 14 avec le nouveau App Router est utilisé.</div>
+</div>
+
+<h3>J. Questions sur le worker ML</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q53. Comment le worker ML est-il appelé depuis le backend ?</div>
+  <div class="qa-a"><code>MlWorkerAnalysisEngine</code> (dans Infrastructure/ML/) est un adaptateur HTTP. Il utilise <code>HttpClient</code> .NET avec un timeout de 10 minutes pour envoyer un <code>POST http://ml:8000/analyze</code> avec le corps : <code>{ "analysis_id": "uuid", "patient_id": "uuid", "dicom_path": "/data/dicom/...", "model_variant": "base" }</code>. La réponse est désérialisée en <code>AnalysisEngineResult</code> qui contient les mesures des deux carotides, la recommandation et les métriques de confiance.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q54. Qu'est-ce que le MockAnalysisEngine et à quoi sert-il ?</div>
+  <div class="qa-a">Le <code>MockAnalysisEngine</code> est une implémentation alternative de <code>IAnalysisEngine</code> qui simule le worker ML en retournant des résultats fictifs après 8 secondes de délai. Il est utilisé en développement quand le vrai worker ML n'est pas disponible (pas de GPU, pas de modèles téléchargés). Il retourne des valeurs différentes selon le model_variant (base vs finetuned) pour tester la fonctionnalité de comparaison. C'est un exemple d'inversion de dépendance.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q55. Qu'est-ce que FastAPI ?</div>
+  <div class="qa-a">FastAPI est un framework web Python moderne et performant pour créer des APIs. Il utilise les type hints Python pour générer automatiquement la documentation OpenAPI, valider les données entrantes et sérialiser les réponses. Il est basé sur Starlette (serveur ASGI) et Pydantic (validation de données). Dans DeepBridge, FastAPI sert de serveur pour le worker ML, exposant les endpoints /analyze, /health, /segment/prompt, etc.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q56. Quelle est la différence entre les variantes "base" et "finetuned" du modèle ?</div>
+  <div class="qa-a">Le modèle <strong>base</strong> est TotalSegmentator dans sa version générique, entraîné sur des données publiques variées. Le modèle <strong>finetuned</strong> est une version ré-entraînée (fine-tuned) spécifiquement sur les données du CHU de Nice pour améliorer la précision sur les carotides de cette population particulière. La fonctionnalité de comparaison (<code>GET /analysis/compare</code>) permet au médecin de voir les différences de mesure entre les deux modèles pour prendre une décision éclairée.</div>
+</div>
+
+<h3>K. Questions sur la qualité et les tests</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q57. Comment avez-vous testé votre backend ?</div>
+  <div class="qa-a">Le projet contient des tests unitaires et d'intégration dans .NET. Les use cases sont testés avec des repositories mock (interfaces). Les endpoints sont testés avec WebApplicationFactory. Le worker ML Python a plus de 10 fichiers de tests couvrant : les calculs NASCET/ECST, les décisions de recommandation, le chargement DICOM, les mesures de diamètre, les adaptateurs TotalSegmentator, et les endpoints FastAPI. Les tests sont organisés par composant.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q58. Qu'est-ce que la réponse wrapper ApiResponse&lt;T&gt; ?</div>
+  <div class="qa-a"><code>ApiResponse&lt;T&gt;</code> est un objet standardisé qui enveloppe toutes les réponses de l'API. Il contient : <code>Success</code> (bool), <code>Status</code> (code HTTP), <code>Message</code> (description), <code>Data</code> (payload de type T), <code>Errors</code> (liste d'erreurs), <code>Meta</code> (métadonnées de pagination). Cela donne une structure cohérente pour le frontend : il peut toujours vérifier <code>response.success</code> avant d'accéder à <code>response.data</code>, quelque soit l'endpoint appelé.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q59. Comment gérez-vous les erreurs dans l'API ?</div>
+  <div class="qa-a"><code>ErrorHandlingMiddleware</code> intercepte toutes les exceptions non gérées dans le pipeline. Il mappe les types d'exceptions en codes HTTP appropriés : <code>ValidationException</code> → 400, <code>NotFoundException</code> → 404, <code>UnauthorizedException</code> → 401, exceptions génériques → 500. Dans tous les cas, il retourne un <code>ApiResponse</code> avec le message d'erreur. En production, les détails techniques ne sont pas exposés (seulement un message générique pour les 500).</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q60. Qu'est-ce que la resilience HTTP et comment est-elle configurée ?</div>
+  <div class="qa-a">La bibliothèque <code>Microsoft.Extensions.Http.Resilience</code> ajoute des politiques de résilience au HttpClient. Dans DeepBridge, le client HTTP vers le worker ML est configuré avec un circuit breaker (pas de retry car l'analyse n'est pas idempotente). Pour la segmentation interactive (endpoint /segment/prompt), un retry limité est configuré car ce type d'appel peut être tenté à nouveau sans risque de doublon. Les politiques sont définies dans DependencyInjection.cs.</div>
+</div>
+
+<h3>L. Questions conceptuelles avancées</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q61. Pourquoi avoir choisi une architecture en couches plutôt qu'une architecture monolithique simple ?</div>
+  <div class="qa-a">Pour plusieurs raisons : 1) <strong>Testabilité</strong> : les use cases peuvent être testés sans base de données ni HTTP grâce aux interfaces. 2) <strong>Maintenabilité</strong> : changer de base de données (ex: migrer vers MongoDB) ne touche que l'Infrastructure. 3) <strong>Collaboration</strong> : chaque développeur peut travailler sur une couche sans connaître les détails des autres. 4) <strong>Évolutivité</strong> : ajouter une nouvelle fonctionnalité (use case) n'implique pas de modifier le code existant.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q62. Pourquoi n'avez-vous pas utilisé un message broker (RabbitMQ, Kafka) ?</div>
+  <div class="qa-a">La décision est documentée dans <code>docs/decisions.md</code>. Le volume d'analyses ne justifie pas la complexité opérationnelle d'un broker. Un canal borné en mémoire (BoundedChannel) avec recovery au démarrage offre les mêmes garanties pour ce cas d'usage : pas de perte de messages (recovery), contrôle du débit (capacity 500), simplicité de déploiement. Un broker serait utile si plusieurs instances de l'API tournaient en parallèle ou si le volume était de milliers d'analyses par heure.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q63. Comment est géré le problème de la consistance des données quand une analyse échoue à mi-chemin ?</div>
+  <div class="qa-a">L'analyse est sauvegardée en deux étapes : 1) Creation initiale (status Pending), 2) Update final après traitement (Completed ou Failed). Si le serveur crashe entre les deux, la recovery au démarrage remet l'analyse en Pending et la re-traite. Si le worker ML retourne une erreur, le status passe à Failed avec le message d'erreur. Les données partielles ne sont jamais sauvegardées — on sauvegarde soit les résultats complets, soit une erreur.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q64. Qu'est-ce que l'inversion de dépendance (DIP) et comment s'applique-t-elle ?</div>
+  <div class="qa-a">Le principe d'inversion de dépendance stipule que les modules de haut niveau ne doivent pas dépendre des modules de bas niveau — les deux doivent dépendre d'abstractions. Dans DeepBridge : <code>CreateAnalysisUseCase</code> (haut niveau) dépend de <code>IAnalysisEngine</code> (abstraction), pas de <code>MlWorkerAnalysisEngine</code> (bas niveau). La DI injector configure quelle implémentation utiliser. En test, on injecte <code>MockAnalysisEngine</code>; en production, <code>MlWorkerAnalysisEngine</code>.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q65. Pourquoi le traitement des analyses est-il séquentiel plutôt que parallèle ?</div>
+  <div class="qa-a">Les modèles IA (TotalSegmentator, MedSAM2) utilisent un GPU. Exécuter plusieurs analyses en parallèle provoquerait des erreurs "CUDA out of memory" car le GPU n'a pas assez de mémoire vidéo pour charger plusieurs instances de modèle simultanément. Le traitement séquentiel est donc une contrainte matérielle, pas un choix architectural. La queue garantit que les analyses sont traitées dans l'ordre, une par une, sans dépasser la capacité du GPU.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q66. Comment est assurée la séparation des données entre utilisateurs ?</div>
+  <div class="qa-a">Chaque patient a un champ <code>created_by</code> contenant l'ID de l'utilisateur Keycloak qui l'a créé. Dans tous les use cases de consultation et de modification, si l'utilisateur n'est pas administrateur, un filtre <code>WHERE created_by = currentUserId</code> est appliqué. Ainsi, le Dr. Dupont ne peut pas voir les patients du Dr. Martin même s'il connaît leur ID UUID. Seuls les admins ont une vue globale.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q67. Qu'est-ce qu'un record C# et pourquoi StenosisResult l'utilise-t-il ?</div>
+  <div class="qa-a">Un <code>record</code> en C# est un type référence (ou valeur) qui génère automatiquement l'égalité basée sur les valeurs, l'immuabilité (propriétés init-only), et une représentation textuelle lisible. <code>StenosisResult</code> utilise un record car : il est immuable (une mesure médicale ne doit pas changer), son égalité est basée sur les valeurs (deux mesures identiques sont "égales"), et il est bien adapté au stockage JSON. <code>new StenosisResult(3.0, 6.0, 7.0)</code> comparé à un autre avec les mêmes valeurs retourne true.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q68. Comment fonctionne la configuration dans l'application ?</div>
+  <div class="qa-a">ASP.NET Core utilise le système de configuration en couches : <code>appsettings.json</code> (valeurs par défaut), <code>appsettings.Development.json</code> (surcharges dev), variables d'environnement (surcharges Docker). Les sections de configuration sont mappées en classes Options typées : <code>StorageOptions</code> (chemins fichiers), <code>EmailOptions</code> (SMTP), <code>DatasetOptions</code> (catalog). Ces classes sont injectées via <code>IOptions&lt;StorageOptions&gt;</code> dans les services qui en ont besoin.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q69. Qu'est-ce que le HealthCheck et comment est-il implémenté ?</div>
+  <div class="qa-a">Le HealthCheck est un endpoint <code>GET /health</code> qui vérifie l'état de toutes les dépendances du système. DeepBridge implémente : <code>IDbHealthCheck</code> (ping PostgreSQL), <code>IKeycloakHealthCheck</code> (ping Keycloak authority), <code>IMlWorkerHealthCheck</code> (ping <code>http://ml:8000/health</code>). La réponse indique l'état de chaque dépendance. C'est utilisé par les load balancers et les orchestrateurs (Kubernetes) pour décider si l'instance est prête à recevoir du trafic.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q70. Comment sont gérées les données des facteurs de risque patients ?</div>
+  <div class="qa-a">Les facteurs de risque (HTA, diabète, tabac, etc.) sont stockés comme un tableau JSON (<code>risk_factors jsonb</code>) dans PostgreSQL. Dans le code C#, c'est une <code>List&lt;string&gt;</code> sérialisée/désérialisée automatiquement par EF Core via un <code>ValueConverter</code> configuré dans <code>PatientConfiguration</code>. Cela évite de créer une table de relation many-to-many pour une liste qui ne change pas fréquemment et n'a pas besoin d'être requêtée individuellement.</div>
+</div>
+
+<h3>M. Questions sur les décisions d'architecture</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q71. Pourquoi Keycloak plutôt qu'une authentification maison ?</div>
+  <div class="qa-a">Implémenter l'authentification from scratch (gestion des sessions, renouvellement de tokens, protection CSRF, gestion des clés, revocation de tokens) est complexe et source de vulnérabilités. Keycloak, en tant que solution éprouvée depuis 2014, gère tout cela. Il supporte aussi le SSO (un utilisateur peut accéder à plusieurs applications), la fédération d'identité (connexion via LDAP/Active Directory hospitalier), et respecte les standards OAuth 2.0 / OIDC. Dans un contexte médical où la sécurité est critique, c'est le bon choix.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q72. Pourquoi avoir séparé le worker ML du backend .NET ?</div>
+  <div class="qa-a">Pour plusieurs raisons : 1) <strong>Langages différents</strong> : les bibliothèques IA (PyTorch, TotalSegmentator, MedSAM2) sont Python-only, impossible de les utiliser en .NET. 2) <strong>Ressources différentes</strong> : le worker ML nécessite un GPU et beaucoup de RAM, il peut être scalé indépendamment. 3) <strong>Stabilité</strong> : si le worker ML crashe (OOM GPU), le backend reste disponible pour d'autres opérations. 4) <strong>Déploiement flexible</strong> : le worker peut être déployé sur une machine avec GPU différente du serveur web.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q73. Pourquoi utiliser un canal borné (BoundedChannel) pour la queue ?</div>
+  <div class="qa-a">Un BoundedChannel .NET (System.Threading.Channels) est une file d'attente thread-safe avec capacité maximale. La capacité de 500 analyses en attente est suffisante pour l'usage médical (un hôpital ne lance pas 500 analyses simultanément). Si la capacité est dépassée, les nouvelles demandes sont rejetées (BoundedChannelFullMode.DropOldest ou retourner false sur TryEnqueue). C'est plus simple et performant qu'une queue externe, et suffit pour les garanties nécessaires (avec la recovery au démarrage).</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q74. Quels sont les avantages de JSONB pour les résultats de sténose ?</div>
+  <div class="qa-a">Par rapport à une table séparée (ex: AnalysisResults avec colonnes DStenosis, DDistal, etc.) : 1) Schéma plus simple (pas de JOIN nécessaire). 2) Flexibilité d'évoluer la structure sans migration de colonnes. 3) Performance : tout est dans une seule ligne d'une seule table. 4) La structure StenosisResult est toujours récupérée avec l'analyse, jamais séparément. JSONB (binaire) vs JSON (texte) : JSONB est indexable, parsé une seule fois à l'insertion, et plus rapide à requêter.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q75. Comment gérez-vous la suppression en cascade des données ?</div>
+  <div class="qa-a">Quand un patient est soft-deleted : 1) Le champ <code>deleted_at</code> du patient est rempli. 2) Toutes ses analyses reçoivent aussi <code>deleted_at</code> (cascade soft-delete). 3) Les fichiers DICOM du patient sont supprimés physiquement via <code>IFileStorageService.DeletePatientDicomAsync()</code>. 4) Un <code>PatientDeletedEvent</code> est émis pour les effets de bord futurs. Cette approche maintient la cohérence des données tout en préservant l'historique médical en base de données.</div>
+</div>
+
+<h3>N. Questions sur le déploiement et la production</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q76. Comment déploieriez-vous ce projet en production ?</div>
+  <div class="qa-a">En production : 1) Variables d'environnement sécurisées (secrets, pas dans le code). 2) HTTPS obligatoire (certificat TLS). 3) PostgreSQL sur un serveur dédié avec backups. 4) Keycloak configuré avec HTTPS. 5) Le worker ML sur une machine avec GPU (NVIDIA). 6) L'API derrière un reverse proxy (Nginx ou Caddy). 7) Monitoring (logs centralisés, alertes). 8) Backups automatiques des données DICOM. 9) RGPD/HIPAA : chiffrement des données médicales au repos.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q77. Quelles sont les limites actuelles du système ?</div>
+  <div class="qa-a">1) <strong>Traitement séquentiel</strong> : une seule analyse à la fois (contrainte GPU). 2) <strong>Stockage local</strong> : les DICOM sont stockés localement, pas dans un système distribué (S3). 3) <strong>Queue en mémoire</strong> : si l'API crashe et redémarre, les analyses dans le canal perdu sont récupérées mais pas en temps réel. 4) <strong>Modèle de mesure</strong> : la mesure précise des diamètres (stub measurer) n'est pas encore pleinement implémentée dans le stub. 5) <strong>Un seul GPU</strong> : pas de load balancing pour les analyses.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q78. Comment garantissez-vous la conformité RGPD pour les données médicales ?</div>
+  <div class="qa-a">Plusieurs mesures : 1) <strong>Isolation des données</strong> : chaque utilisateur ne voit que ses patients. 2) <strong>Soft delete</strong> : permet d'honorer le droit à l'effacement tout en gardant un historique contrôlé. 3) <strong>Authentification forte</strong> via Keycloak. 4) <strong>Logs d'audit</strong> : chaque action est tracée avec Correlation ID et user ID. 5) <strong>Données anonymisées</strong> pour le jeu de données d'entraînement (CHU Nice). 6) <strong>MaskRevision</strong> : piste d'audit immuable pour les corrections médicales.</div>
+</div>
+
+<h3>O. Questions sur les fonctionnalités spécifiques</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q79. Qu'est-ce que la fonctionnalité de comparaison de modèles ?</div>
+  <div class="qa-a">L'endpoint <code>GET /analysis/compare?patientId=X</code> retourne un <code>AnalysisComparisonDto</code> qui met côte à côte les résultats des modèles "base" et "finetuned" pour le même patient. Il calcule le delta entre les mesures (ex: différence NASCET en pourcentage). Le médecin peut voir si le modèle affiné donne des résultats significativement différents du modèle générique, et choisir lequel utiliser pour sa décision clinique.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q80. Qu'est-ce qu'un chunked upload et pourquoi l'utilisez-vous pour DICOM ?</div>
+  <div class="qa-a">Un chunked upload envoie un fichier en plusieurs morceaux (chunks) plutôt qu'en une seule requête. Pour les séries DICOM (qui peuvent faire plusieurs centaines de Mo pour un scan complet), envoyer tout en une seule requête causerait des timeouts HTTP. Le frontend DicomUploadModal découpe les fichiers en chunks et les envoie séquentiellement à <code>POST /patients/{id}/dicom/upload</code>. Le backend réassemble les chunks dans le bon ordre. C'est aussi plus résilient en cas de coupure réseau.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q81. Qu'est-ce que le ExcelDataSeeder ?</div>
+  <div class="qa-a"><code>ExcelDataSeeder</code> est un service one-time qui importe les données du CHU de Nice depuis le fichier Excel "BaseCarotideAnonymisee.xlsx". Il lit chaque ligne (un patient et ses données chirurgicales), crée les entités Patient et Analysis correspondantes avec toutes les données chirurgicales, et les sauvegarde en base. C'est utile pour initialiser la base de données avec les données historiques de l'hôpital partenaire. Il est exécuté une seule fois lors du setup initial.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q82. Comment fonctionne le health check du worker ML ?</div>
+  <div class="qa-a"><code>MlWorkerHealthCheck</code> envoie un <code>GET http://ml:8000/health</code> au worker. La réponse du worker inclut : le flag "is_stub" (si le modèle réel est chargé ou si c'est le stub de développement), le nom du measurer actif, et les warnings éventuels (ex: "GPU not available, using CPU"). Ces informations sont transmises dans la réponse <code>/health</code> de l'API principale, permettant aux opérateurs de savoir si le vrai modèle IA est opérationnel.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q83. Qu'est-ce que le DatasetCatalog ?</div>
+  <div class="qa-a"><code>ManifestDatasetCatalog</code> charge au démarrage les métadonnées des séries DICOM disponibles dans le dataset du CHU de Nice à partir du fichier Excel. Il expose ces métadonnées via <code>GET /dataset/series</code>. Cela permet au frontend d'afficher une bibliothèque de séries disponibles pour l'analyse, sans avoir à scanner le système de fichiers. Le catalog est mis en cache en mémoire au démarrage pour des performances optimales.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q84. Comment est calculée la recommandation chirurgicale ?</div>
+  <div class="qa-a">La recommandation est calculée par le module <code>ml/domain/decision.py</code> selon des règles médicales basées sur les guidelines internationaux : 1) Si NASCET ≥ 70% et patient symptomatique → chirurgie fortement recommandée. 2) Si NASCET 50-69% et symptomatique → chirurgie à discuter. 3) Si NASCET ≥ 60% et asymptomatique → chirurgie possible selon les facteurs de risque. 4) Si NASCET < 50% → traitement médical. La probabilité de succès et le risque de complication sont aussi estimés.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q85. Qu'est-ce que le clamp time (clamping_duration_minutes) ?</div>
+  <div class="qa-a">Le temps de clampage est la durée pendant laquelle l'artère carotide est clampée (pincée) lors de l'endartériectomie. Pendant ce temps, le flux sanguin vers le cerveau est interrompu (ou réduit si un shunt est utilisé). Un clampage long augmente le risque d'ischémie cérébrale. C'est un paramètre clinique important pour évaluer la complexité de l'intervention et le risque de complications neurologiques. DeepBridge l'enregistre pour les études rétrospectives.</div>
+</div>
+
+<h3>P. Questions sur le code spécifique</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q86. Quelle est la structure d'un Use Case dans DeepBridge ?</div>
+  <div class="qa-a">Chaque Use Case est une classe avec une méthode <code>ExecuteAsync(request, cancellationToken)</code>. Le constructeur déclare ses dépendances (repositories, services). Exemple de <code>CreateAnalysisUseCase</code> : il injecte <code>IAnalysisCommandRepository</code>, <code>IAnalysisQueryRepository</code>, <code>IAnalysisQueue</code>, <code>ICurrentUserService</code>. Dans Execute : 1) Valider que le patient existe, 2) Vérifier l'idempotence, 3) Créer l'entité Analysis, 4) Sauvegarder, 5) Enfilesr dans la queue, 6) Retourner l'AnalysisDto.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q87. Comment le cancellationToken est-il utilisé ?</div>
+  <div class="qa-a">Un <code>CancellationToken</code> permet d'annuler une opération asynchrone. Dans DeepBridge, il est passé partout : aux requêtes EF Core, aux appels HTTP vers le ML worker, aux méthodes de stockage. Si un client HTTP se déconnecte, ASP.NET Core annule le token de la requête, et toutes les opérations en cours sont annulées proprement. Le worker de traitement utilise aussi un token : quand l'application s'arrête (Ctrl+C), le token est annulé et le worker finit proprement l'analyse en cours avant de s'arrêter.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q88. Qu'est-ce que ICurrentUserService ?</div>
+  <div class="qa-a"><code>ICurrentUserService</code> est une interface avec des propriétés : <code>UserId</code>, <code>UserName</code>, <code>Roles</code>, <code>IsAdmin</code>. L'implémentation <code>HttpCurrentUserService</code> extrait ces informations des claims du JWT dans le <code>HttpContext.User</code>. Les use cases injectent ce service pour savoir qui fait la requête sans avoir à dépendre de HttpContext (ce qui briserait la Clean Architecture en couplant l'Application au HTTP).</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q89. Qu'est-ce qu'un ValueConverter EF Core et comment est-il utilisé ?</div>
+  <div class="qa-a">Un ValueConverter EF Core convertit un type C# en type stocké en base de données et vice-versa. Dans <code>AnalysisConfiguration</code>, <code>StenosisResult</code> (objet C#) est converti en JSON string pour la colonne JSONB PostgreSQL : <code>HasConversion(v => JsonSerializer.Serialize(v, ...), v => JsonSerializer.Deserialize&lt;StenosisResult&gt;(v, ...))</code>. EF Core gère automatiquement la sérialisation à l'écriture et la désérialisation à la lecture, transparent pour le reste du code.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q90. Comment est configuré le CORS dans l'application ?</div>
+  <div class="qa-a">CORS (Cross-Origin Resource Sharing) est configuré dans <code>Program.cs</code> avec <code>AddCors()</code>. La politique autorise les requêtes depuis <code>http://localhost:3000</code> (le frontend Next.js) avec les méthodes GET, POST, PUT, PATCH, DELETE et les headers standard incluant Authorization. En production, cette liste d'origines serait lue depuis la configuration (<code>Cors:AllowedOrigins</code>). Les requêtes depuis d'autres origines sont rejetées par le navigateur.</div>
+</div>
+
+<h3>Q. Questions de réflexion et de synthèse</h3>
+
+<div class="qa-block">
+  <div class="qa-q">Q91. Quel est le principal défi technique que vous avez rencontré ?</div>
+  <div class="qa-a">Le principal défi était la gestion fiable du pipeline asynchrone d'analyse avec garantie de non-perte de données. Il fallait garantir que si le serveur crashait pendant une analyse, celle-ci serait relancée au redémarrage. La solution : statuts persistants en base de données + recovery au démarrage + canal borné. Un autre défi était la coordination entre trois services dans des langages différents (.NET, Python, JavaScript) via un contrat HTTP partagé.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q92. Comment amélioreriez-vous le projet si vous aviez plus de temps ?</div>
+  <div class="qa-a">1) Stocker les DICOM sur un service de stockage objet (MinIO/S3) plutôt que le système de fichiers local pour la scalabilité. 2) Implémenter un vrai broker de messages (RabbitMQ) pour permettre plusieurs instances du backend. 3) Ajouter du monitoring temps réel (Grafana + Prometheus). 4) Implémenter la mesure réelle des diamètres dans le worker ML (actuellement partiellement stub). 5) Ajouter un mode multi-tenant pour gérer plusieurs hôpitaux. 6) Développer une application mobile pour les chirurgiens.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q93. Quelle est la valeur ajoutée de ce projet pour le domaine médical ?</div>
+  <div class="qa-a">DeepBridge automatise une tâche médicale répétitive et chronophage : la mesure de la sténose carotidienne sur des images DICOM. Cette mesure manuelle prend plusieurs minutes par patient et est sujette à la variabilité inter-observateur. L'IA permet une mesure rapide, reproductible, et objective. Le système couvre aussi le suivi post-chirurgical (données opératoires) et permet des études rétrospectives sur les données du CHU de Nice. Il peut aider à standardiser les pratiques entre hôpitaux.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q94. Qu'est-ce que le principe de responsabilité unique (SRP) et comment le respectez-vous ?</div>
+  <div class="qa-a">Le SRP (Single Responsibility Principle) stipule qu'une classe ne doit avoir qu'une seule raison de changer. Dans DeepBridge : <code>CreateAnalysisUseCase</code> ne gère que la création d'analyses (pas le stockage, pas l'envoi d'emails). <code>SmtpEmailService</code> ne gère que l'envoi d'emails. <code>PatientRepository</code> ne gère que la persistance des patients. Chaque classe a une responsabilité clairement définie, ce qui facilite les modifications localisées et les tests unitaires.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q95. Comment assurez-vous la traçabilité des modifications médicales ?</div>
+  <div class="qa-a">Trois mécanismes : 1) <strong>MaskRevision</strong> : piste d'audit immuable des corrections de masques, avec révision numérotée, auteur, et nouvelles mesures. 2) <strong>created_by / created_at</strong> sur toutes les entités : on sait qui a créé chaque donnée et quand. 3) <strong>Logs Serilog</strong> avec Correlation ID et User ID : toutes les actions API sont logguées. 4) <strong>Soft delete</strong> : les suppressions sont enregistrées avec la date. Ces mécanismes sont essentiels pour la conformité médicale et juridique.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q96. Qu'est-ce que le principe Open/Closed et comment est-il appliqué ?</div>
+  <div class="qa-a">Le principe Open/Closed dit qu'une classe doit être ouverte à l'extension mais fermée à la modification. Dans DeepBridge : pour ajouter un nouveau modèle IA, on crée une nouvelle implémentation de <code>IAnalysisEngine</code> sans modifier le code existant. Pour ajouter un nouveau service de stockage (S3), on implémente <code>IFileStorageService</code> sans modifier les use cases. Les interfaces (ports) permettent d'étendre le système sans risquer de casser l'existant.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q97. Comment est gérée la pagination dans la liste des patients ?</div>
+  <div class="qa-a"><code>GetPatientsUseCase</code> accepte les paramètres <code>skip</code> (nombre d'enregistrements à sauter) et <code>limit</code> (nombre à retourner). La requête EF Core utilise <code>.Skip(skip).Take(limit)</code>. La réponse <code>ApiResponse&lt;List&lt;PatientDto&gt;&gt;</code> inclut dans le champ <code>Meta</code> le total d'enregistrements pour que le frontend puisse calculer le nombre de pages. La recherche (<code>search</code>) filtre par nom/prénom via l'index trigramme avant d'appliquer la pagination.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q98. Qu'est-ce que l'athérosclérose et comment elle cause la sténose ?</div>
+  <div class="qa-a">L'athérosclérose est un processus pathologique dans lequel des plaques (composées de lipides, de cellules inflammatoires et de calcium) s'accumulent sous la paroi interne des artères. Au fil du temps, ces plaques grossissent et rétrécissent la lumière de l'artère (sténose). Si une plaque se rupture, un caillot peut se former, bloquer l'artère ou migrer vers le cerveau, causant un AVC. La sténose carotidienne résulte de l'athérosclérose au niveau de la bifurcation carotidienne, zone de turbulence du flux sanguin.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q99. Comment le système gère-t-il un patient dont l'analyse IA est incorrecte ?</div>
+  <div class="qa-a">Deux mécanismes : 1) <strong>Correction de masque</strong> : via le viewer DICOM, le médecin peut dessiner un masque corrigé. Le worker ML recalcule les mesures sur ce masque corrigé et crée un MaskRevision. 2) <strong>PATCH d'analyse</strong> : l'endpoint <code>PATCH /analysis/{id}</code> permet de corriger directement les valeurs (NascetPercent, recommendation) si le médecin préfère sa mesure manuelle. Dans les deux cas, une trace d'audit est conservée pour documenter la correction.</div>
+</div>
+
+<div class="qa-block">
+  <div class="qa-q">Q100. Quel est l'avenir de ce projet et quelles technologies émergentes pourriez-vous intégrer ?</div>
+  <div class="qa-a">Plusieurs pistes : 1) <strong>LLM intégré</strong> : le champ <code>llm_report</code> dans Analysis suggère l'intégration d'un grand modèle de langage pour générer des rapports médicaux en langage naturel. 2) <strong>Finetuning continu</strong> : au fur et à mesure que des médecins corrigent des masques, ces corrections alimentent l'entraînement du modèle affiné. 3) <strong>Cloud hybride</strong> : API dans le cloud, GPU on-premise (pour les données sensibles). 4) <strong>Interopérabilité HL7 FHIR</strong> : standard d'échange de données médicales pour s'intégrer aux dossiers patients hospitaliers. 5) <strong>Analyse 3D</strong> : segmentation et visualisation volumétrique des carotides.</div>
+</div>
+
+<hr style="margin:40px 0; border:2px solid #1a5276;">
+<div style="text-align:center; color:#888; font-size:12px; margin:20px 0;">
+  DeepBridge — Guide de Soutenance Complet — 100 Questions/Réponses<br>
+  Projet TPI Haiti 2025-2026 | Développeur Backend : Carlory
+</div>
+
+</body>
+</html>

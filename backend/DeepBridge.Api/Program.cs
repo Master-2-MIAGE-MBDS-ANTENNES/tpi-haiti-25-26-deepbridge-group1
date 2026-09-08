@@ -3,6 +3,7 @@ using DeepBridge.Api.Middleware;
 using DeepBridge.Api.Services;
 using DeepBridge.Application.Ports;
 using DeepBridge.Application.UseCases.Analyses;
+using DeepBridge.Application.UseCases.Dashboard;
 using DeepBridge.Application.UseCases.Patients;
 using DeepBridge.Application.Validators;
 using DeepBridge.Infrastructure;
@@ -165,6 +166,10 @@ builder.Services.AddScoped<UpdateAnalysisSurgicalDataUseCase>();
 builder.Services.AddScoped<PatchAnalysisUseCase>();
 builder.Services.AddScoped<CompareAnalysesUseCase>();
 builder.Services.AddScoped<ExportAnalysesUseCase>();
+builder.Services.AddScoped<GetDashboardSummaryUseCase>();
+builder.Services.AddScoped<GetDashboardTrendsUseCase>();
+builder.Services.AddScoped<GetDashboardStenosisDistributionUseCase>();
+builder.Services.AddScoped<GetRecentAnalysesUseCase>();
 
 // Validators
 builder.Services.AddValidatorsFromAssemblyContaining<CreatePatientValidator>();
@@ -199,6 +204,7 @@ app.MapAnalysisEndpoints();
 app.MapAnalysisOutputEndpoints();
 app.MapDatasetEndpoints();
 app.MapExportEndpoints();
+app.MapDashboardEndpoints();
 
 // DB Migration + Seed
 await DependencyInjection.SeedAsync(app.Services);
