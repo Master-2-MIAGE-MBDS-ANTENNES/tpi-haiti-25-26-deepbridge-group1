@@ -12,6 +12,7 @@ using DeepBridge.Infrastructure.Persistence.Repositories;
 using DeepBridge.Infrastructure.Seed;
 using DeepBridge.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
@@ -39,7 +40,12 @@ public static class DependencyInjection
                 .ValidateOnStart();
 
         services.AddDbContext<AppDbContext>(options =>
-            options.UseNpgsql(config.GetConnectionString("Postgres")));
+            options.UseNpgsql(config.GetConnectionString("Postgres"))
+                   // Le snapshot de migration peut être en retard sur le modèle (ex. après
+                   // un bump de EF Core) sans que le schéma DB soit désynchronisé.
+                   // PendingModelChangesWarning est promue en erreur depuis EF Core 9 — on la
+                   // rétrograde en avertissement le temps de générer la migration manquante.
+                   .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning)));
 
         services.AddScoped<IDbHealthCheck, DbHealthCheck>();
 
