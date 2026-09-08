@@ -5,10 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const NAV_LINKS = [
-  { href: "/",         label: "Accueil"      },
-  { href: "/patients", label: "Patients"     },
-  { href: "/viewer",   label: "Viewer DICOM" },
-  { href: "/analysis", label: "Analyses"     },
+  { href: "/",          label: "Accueil"      },
+  { href: "/dashboard", label: "Dashboard"    },
+  { href: "/patients",  label: "Patients"     },
+  { href: "/viewer",    label: "Viewer DICOM" },
+  { href: "/analysis",  label: "Analyses"     },
   // `/reports` n'est pas listé : la page existe mais n'affiche que « à construire ».
   // Une entrée de menu qui ne mène nulle part fait douter de celles qui fonctionnent.
   // La route reste accessible par URL directe, pour qui la construit.

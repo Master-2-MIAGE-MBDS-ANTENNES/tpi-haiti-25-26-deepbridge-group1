@@ -189,6 +189,64 @@ export interface AnalysisResponse {
   surgery_comments: string | null;
 }
 
+// ── Dashboard types ──────────────────────────────────────────
+
+export interface DashboardStatusCounts {
+  pending: number;
+  running: number;
+  completed: number;
+  failed: number;
+}
+
+export interface DashboardSummary {
+  total_patients: number;
+  total_analyses: number;
+  analyses_by_status: DashboardStatusCounts;
+  success_rate: number;
+  avg_completion_time_seconds: number | null;
+}
+
+export interface DashboardTrendPoint {
+  date: string;
+  total: number;
+  completed: number;
+  failed: number;
+}
+
+export interface DashboardTrends {
+  period: string;
+  points: DashboardTrendPoint[];
+}
+
+export interface DashboardStenosisSide {
+  mild: number;
+  moderate: number;
+  severe: number;
+}
+
+export interface DashboardStenosisDistribution {
+  right: DashboardStenosisSide;
+  left: DashboardStenosisSide;
+  avg_nascet_right: number | null;
+  avg_nascet_left: number | null;
+}
+
+export interface DashboardQueue {
+  pending: number;
+  running: number;
+  ml_worker_ready: boolean;
+}
+
+export interface DashboardRecentAnalysis {
+  id: string;
+  patient_name: string;
+  status: string;
+  nascet_right: number | null;
+  nascet_left: number | null;
+  recommendation: string | null;
+  completed_at: string | null;
+}
+
 /** Rend absolue une URL relative renvoyée par l'API (`artifact.url`, `files_url`). */
 export function apiUrl(path: string): string {
   return path.startsWith("http") ? path : `${API_BASE}${path}`;
@@ -446,5 +504,30 @@ export const api = {
   // Health
   healthCheck(): Promise<{ status: string }> {
     return fetchAPI<{ status: string }>("/health");
+  },
+
+  healthFull(): Promise<{ database: string; keycloak: string; ml_worker: string }> {
+    return fetchAPI<{ database: string; keycloak: string; ml_worker: string }>("/health");
+  },
+
+  // Dashboard
+  getDashboardSummary(): Promise<DashboardSummary> {
+    return fetchAPI<DashboardSummary>("/dashboard/summary");
+  },
+
+  getDashboardTrends(period = "30d"): Promise<DashboardTrends> {
+    return fetchAPI<DashboardTrends>(`/dashboard/trends?period=${period}`);
+  },
+
+  getDashboardStenosisDistribution(): Promise<DashboardStenosisDistribution> {
+    return fetchAPI<DashboardStenosisDistribution>("/dashboard/stenosis-distribution");
+  },
+
+  getDashboardQueue(): Promise<DashboardQueue> {
+    return fetchAPI<DashboardQueue>("/dashboard/queue");
+  },
+
+  getDashboardRecent(limit = 10): Promise<DashboardRecentAnalysis[]> {
+    return fetchAPI<DashboardRecentAnalysis[]>(`/dashboard/recent?limit=${limit}`);
   },
 };
