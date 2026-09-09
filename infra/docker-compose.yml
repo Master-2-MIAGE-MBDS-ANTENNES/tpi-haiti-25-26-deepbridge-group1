@@ -16,6 +16,10 @@ services:
       - Cors__AllowedOrigins__0=${FRONTEND_URL}
       - Storage__DicomBasePath=/data/uploads/dicom
       - Dataset__ExcelPath=/data/dataset/BaseCarotideAnonymisee.xlsx
+      # Propriétaire du corpus au chargement : le `sub` Keycloak du compte qui doit
+      # le voir. Vide, le corpus est chargé mais reste invisible pour tout compte
+      # sans le rôle `admin` — la liste des patients paraît alors simplement vide.
+      - Dataset__OwnerUserId=${DEEPBRIDGE_CORPUS_OWNER:-}
       # Racine du corpus, lue par `ManifestDatasetCatalog` pour servir /dataset/series.
       - Dataset__Root=/data/dataset
       - Email__Host=mailpit

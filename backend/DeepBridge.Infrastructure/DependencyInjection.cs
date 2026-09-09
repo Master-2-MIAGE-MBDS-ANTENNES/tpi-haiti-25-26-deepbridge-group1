@@ -215,12 +215,17 @@ public static class DependencyInjection
 
         await db.Database.MigrateAsync();
 
-        var excelPath = scope.ServiceProvider
-            .GetRequiredService<IConfiguration>()["Dataset:ExcelPath"] ?? string.Empty;
+        var config    = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var excelPath = config["Dataset:ExcelPath"] ?? string.Empty;
+        // À QUI appartient le corpus. Le seed tourne au démarrage, sans utilisateur
+        // connecté : personne ne peut le déduire, il faut le déclarer. Sans ce `sub`, les
+        // 365 dossiers naissent sans propriétaire et n'apparaissent chez aucun compte
+        // non-admin (cf. `ExcelDataSeeder.SeedFromExcelAsync`).
+        var owner     = config["Dataset:OwnerUserId"];
 
         var seeder = new ExcelDataSeeder(db,
             scope.ServiceProvider.GetRequiredService<ILogger<ExcelDataSeeder>>());
-        await seeder.SeedFromExcelAsync(excelPath);
+        await seeder.SeedFromExcelAsync(excelPath, owner);
     }
 
     public static async Task RecoverPendingAnalysesAsync(IServiceProvider services)
