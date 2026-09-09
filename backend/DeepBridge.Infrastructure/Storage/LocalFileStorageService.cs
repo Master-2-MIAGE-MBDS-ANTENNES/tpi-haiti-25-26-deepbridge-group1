@@ -1,6 +1,8 @@
 using DeepBridge.Application.Options;
 using DeepBridge.Application.Ports;
 using Microsoft.Extensions.Options;
+using SharpCompress.Archives;
+using SharpCompress.Common;
 
 namespace DeepBridge.Infrastructure.Storage;
 
@@ -9,6 +11,36 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
     private string DicomBase    => options.Value.DicomBasePath;
     private string OutputsBase  => options.Value.OutputsBasePath;
     private string BackupsBase  => options.Value.BackupsBasePath;
+
+    private static readonly HashSet<string> ArchiveExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".zip", ".tar", ".gz", ".cab" };
+
+    private static bool IsArchive(string fileName)
+        => ArchiveExtensions.Contains(Path.GetExtension(fileName));
+
+    // SharpCompress exige un stream cherchable pour CAB et ZIP.
+    // On bufferise entièrement en mémoire — les archives DICOM dépassent rarement 200 Mo.
+    private static async Task ExtractArchiveToDirectoryAsync(
+        Stream content, string targetDir, CancellationToken ct)
+    {
+        using var ms = new MemoryStream();
+        await content.CopyToAsync(ms, ct);
+        ms.Position = 0;
+
+        using var archive = ArchiveFactory.OpenArchive(ms, null);
+        foreach (var entry in archive.Entries.Where(e => !e.IsDirectory))
+        {
+            // On garde uniquement le nom de fichier — jamais le chemin interne de l'archive
+            // (protection contre le path traversal via "../../etc/passwd" dans un .cab).
+            var safeName = Path.GetFileName(entry.Key ?? Guid.NewGuid().ToString("N"));
+            if (string.IsNullOrWhiteSpace(safeName)) continue;
+
+            var destPath = Path.Combine(targetDir, safeName);
+            using var entryStream = entry.OpenEntryStream();
+            await using var fs = File.Create(destPath);
+            await entryStream.CopyToAsync(fs, ct);
+        }
+    }
 
     public async Task<string> SaveDicomAsync(Guid patientId, Stream fileStream, string fileName, CancellationToken ct = default)
     {
@@ -58,9 +90,16 @@ public class LocalFileStorageService(IOptions<StorageOptions> options) : IFileSt
 
         foreach (var (content, fileName) in fileList)
         {
-            var safeName = Path.GetFileName(fileName);
-            await using var fs = File.Create(Path.Combine(seriesDir, safeName));
-            await content.CopyToAsync(fs, ct);
+            if (IsArchive(fileName))
+            {
+                await ExtractArchiveToDirectoryAsync(content, seriesDir, ct);
+            }
+            else
+            {
+                var safeName = Path.GetFileName(fileName);
+                await using var fs = File.Create(Path.Combine(seriesDir, safeName));
+                await content.CopyToAsync(fs, ct);
+            }
         }
 
         return seriesDir;

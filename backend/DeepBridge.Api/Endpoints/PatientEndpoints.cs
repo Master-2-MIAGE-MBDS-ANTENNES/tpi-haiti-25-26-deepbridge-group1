@@ -119,11 +119,11 @@ public static class PatientEndpoints
                     [new ApiError("files", "Aucun fichier fourni")]));
 
             var invalide = files.FirstOrDefault(f =>
-                Path.GetExtension(f.FileName).ToLowerInvariant() is not (".dcm" or ".zip" or ".tar" or ".gz"));
+                Path.GetExtension(f.FileName).ToLowerInvariant() is not (".dcm" or ".zip" or ".tar" or ".gz" or ".cab"));
             if (invalide is not null)
                 return Results.UnprocessableEntity(ApiResponse<object>.ValidationError(
                     [new ApiError("files",
-                        $"'{invalide.FileName}' : format non accepté. Formats valides : .dcm, .zip, .tar, .gz")]));
+                        $"'{invalide.FileName}' : format non accepté. Formats valides : .dcm, .zip, .tar, .gz, .cab")]));
 
             var patient = await getPatient.ExecuteAsync(id);
             if (patient is null)
