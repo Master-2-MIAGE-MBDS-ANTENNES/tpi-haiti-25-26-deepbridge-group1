@@ -15,5 +15,5 @@ public class HttpCurrentUserService(IHttpContextAccessor accessor) : ICurrentUse
                            ?? User?.Identity?.Name
                            ?? "anonymous";
 
-    public bool IsAdmin    => User?.IsInRole("admin") ?? false;
+    public bool IsAdmin    => User?.IsInRole("Admin") ?? false;
 }
