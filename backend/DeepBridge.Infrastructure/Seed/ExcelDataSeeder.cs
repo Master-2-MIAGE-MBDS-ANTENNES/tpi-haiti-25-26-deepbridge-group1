@@ -8,13 +8,35 @@ namespace DeepBridge.Infrastructure.Seed;
 
 public class ExcelDataSeeder(AppDbContext db, ILogger<ExcelDataSeeder> logger)
 {
-    public async Task SeedFromExcelAsync(string filePath, CancellationToken ct = default)
+    /// <summary>
+    /// Charge le corpus CHU depuis l'Excel, et l'ATTRIBUE à <paramref name="ownerUserId"/>.
+    /// </summary>
+    /// <param name="ownerUserId">
+    /// Identifiant Keycloak (<c>sub</c>) du propriétaire du corpus, via <c>Dataset:OwnerUserId</c>.
+    ///
+    /// Sans lui, les dossiers naissent avec <c>created_by = NULL</c>. Or `GetPatientsUseCase`
+    /// filtre sur <c>created_by = currentUser.UserId</c> pour tout compte sans le rôle
+    /// <c>admin</c>, et NULL n'égale aucun identifiant : le corpus est alors chargé,
+    /// intact, et INVISIBLE. Constaté en conditions réelles — 365 dossiers en base, une
+    /// liste vide à l'écran, et aucun message nulle part pour le dire.
+    /// </param>
+    public async Task SeedFromExcelAsync(string filePath, string? ownerUserId = null,
+                                         CancellationToken ct = default)
     {
         if (!File.Exists(filePath))
         {
             logger.LogWarning("Excel dataset not found at {Path} — skipping seed", filePath);
             return;
         }
+
+        // Le seed reste possible sans propriétaire — refuser bloquerait le démarrage de
+        // l'API pour une question d'affichage. Mais il ne passe PAS en silence : la
+        // conséquence est nommée, et la clé qui la corrige aussi.
+        if (string.IsNullOrWhiteSpace(ownerUserId))
+            logger.LogWarning(
+                "Dataset:OwnerUserId absent — le corpus sera chargé avec created_by = NULL, "
+                + "donc INVISIBLE pour tout compte sans le rôle admin. Renseigner le `sub` "
+                + "Keycloak du propriétaire pour que la liste des patients ne soit pas vide.");
 
         if (await db.Patients.AnyAsync(p => p.MedicalRecordNumber.StartsWith("CHU-"), ct))
         {
@@ -54,7 +76,8 @@ public class ExcelDataSeeder(AppDbContext db, ILogger<ExcelDataSeeder> logger)
                     sex: sex,
                     symptomatic: symptomatic ?? false,
                     riskFactors: [],
-                    notes: string.Empty);
+                    notes: string.Empty,
+                    createdBy: ownerUserId);
 
                 var interventionDate = ParseDateOnly(row.Cell(4));
                 var rawTechnique      = ParseInt(row.Cell(9));
@@ -110,7 +133,8 @@ public class ExcelDataSeeder(AppDbContext db, ILogger<ExcelDataSeeder> logger)
         await db.Analyses.AddRangeAsync(analyses, ct);
         await db.SaveChangesAsync(ct);
 
-        logger.LogInformation("Seeded {P} patients and {A} analyses from Excel", patients.Count, analyses.Count);
+        logger.LogInformation("Seeded {P} patients and {A} analyses from Excel, owner {Owner}",
+                              patients.Count, analyses.Count, ownerUserId ?? "(aucun)");
     }
 
     private static DateOnly? ParseDateOnly(IXLCell cell)
