@@ -11,11 +11,11 @@
 // 1355, soit environ 270 Mo. Le déclencher tout seul à l'ouverture du viewer serait
 // une surprise coûteuse.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { imageLoader, metaData, getEnabledElementByViewportId } from "@cornerstonejs/core";
 import { segmentation, Enums as csToolsEnums } from "@cornerstonejs/tools";
 import { api, fetchArtifact, type SeriesIndex, type AnalysisResponse,
-         type MaskRevision } from "@/services/api";
+         type MaskRevision, type MaskRevisionSide, type StenosisResult } from "@/services/api";
 import { exportLabelmapAsSeg } from "@/lib/cornerstone/segRevision";
 
 export const SEGMENTATION_ID = "deepbridge-carotides";
@@ -38,7 +38,7 @@ type Etat =
 
 export function SegmentationPanel({
   viewportId, index, imageIds, analyse, pret, onCharge, mprViewportIds,
-  autoCharger, onAutoCharge,
+  autoCharger, onAutoCharge, onSegmentActif,
 }: {
   viewportId: string;
   index: SeriesIndex | null;
@@ -54,6 +54,11 @@ export function SegmentationPanel({
   /** Prévient le parent qu'un masque existe — sans lui, le pinceau créerait une
    *  segmentation à partir de rien, ce qui n'a aucun sens cliniquement. */
   onCharge: (charge: boolean) => void;
+  /** Quel segment reçoit les écritures. Le parent en a besoin pour le RAPPELER là où
+   *  l'on écrit : le panneau MedSAM2 propage dans le segment actif, et celui-ci vaut la
+   *  carotide droite par défaut. Corriger la gauche sans y penser relabellise le masque
+   *  d'un côté à l'autre. */
+  onSegmentActif?: (segment: { index: number; label: string } | null) => void;
 }) {
   const [etat, setEtat] = useState<Etat>({ phase: "absent" });
   // L'enregistrement d'une correction est une action à part : elle peut échouer sans que
@@ -119,14 +124,32 @@ export function SegmentationPanel({
       //    doivent être en cache. Six chargements en parallèle, pour ne pas saturer.
       setEtat({ phase: "lecture", faites: 0, total: referencedImageIds.length });
       let faites = 0;
+      let echecs = 0;
       const file = [...referencedImageIds];
       await Promise.all(Array.from({ length: 6 }, async () => {
         for (let id = file.pop(); id; id = file.pop()) {
-          try { await imageLoader.loadAndCacheImage(id); } catch { /* coupe illisible */ }
+          try { await imageLoader.loadAndCacheImage(id); } catch { echecs += 1; }
           faites += 1;
           if (faites % 10 === 0) setEtat({ phase: "lecture", faites, total: referencedImageIds.length });
         }
       }));
+
+      // On s'arrête ICI si des coupes manquent, plutôt que de laisser l'adaptateur mourir
+      // dessus. Une coupe absente du cache n'a pas de métadonnée, et
+      // `createFromDICOMSegBuffer` déréférence celle de la PREMIÈRE coupe référencée :
+      // le médecin lisait « Cannot read properties of undefined (reading 'rows') », qui
+      // ne nomme ni la coupe, ni le nombre, ni la cause.
+      //
+      // La cause mesurée était le plafond de requêtes de l'API : 623 coupes demandées,
+      // 100 autorisées par minute, le reste en 429 — et l'échec avalé coupe par coupe.
+      // Le plafond a sa propre politique depuis (`dicom-slices`), mais l'avertissement
+      // reste : c'est lui qui rendra lisible la prochaine cause, quelle qu'elle soit.
+      if (echecs > 0)
+        throw new Error(
+          `${echecs} coupe(s) sur ${referencedImageIds.length} n'ont pas pu être lues — `
+          + "le masque ne peut pas être assemblé sans elles. Vérifier que l'API répond, "
+          + "puis réessayer.",
+        );
 
       // 4. Conversion du SEG en labelmap.
       setEtat({ phase: "assemblage" });
@@ -252,6 +275,17 @@ export function SegmentationPanel({
     void charger();
   }, [autoCharger, etat.phase, pret, serieAccordee, onAutoCharge, charger]);
 
+  // Le parent doit savoir dans QUEL segment on écrit : le panneau MedSAM2 propage
+  // là-dedans, et le défaut posé au chargement est la carotide droite. Sans ce rappel à
+  // l'endroit où l'on propage, corriger la gauche relabellise un côté en l'autre.
+  useEffect(() => {
+    if (!onSegmentActif) return;
+    const label = etat.phase === "charge"
+      ? etat.segments.find((s) => s.index === actif)?.label ?? ""
+      : "";
+    onSegmentActif(actif == null ? null : { index: actif, label });
+  }, [actif, etat, onSegmentActif]);
+
   function choisirActif(i: number) {
     segmentation.segmentIndex.setActiveSegmentIndex(SEGMENTATION_ID, i);
     setActif(i);
@@ -346,6 +380,16 @@ export function SegmentationPanel({
 
       {etat.phase === "charge" && (
         <div className="space-y-3">
+          {/* Deux commandes par ligne, et elles ne font pas la même chose. Sans cette
+              légende, la case à cocher — qui ne règle que l'AFFICHAGE — se lit comme le
+              choix du segment, et le nom à côté passe pour une simple étiquette. Le
+              médecin cherche alors où sélectionner le côté à corriger, et ne trouve
+              pas. */}
+          <p className="text-[11px] text-slate-500 leading-snug">
+            La case affiche ou masque le segment. Le bouton rond choisit celui
+            <strong className="text-slate-400"> où écrivent MedSAM2, le pinceau et la
+            gomme</strong>.
+          </p>
           {etat.segments.map((s) => {
             const alerte = reserveDuCote(analyse, s.label);
             return (
@@ -363,17 +407,32 @@ export function SegmentationPanel({
                     className="w-3 h-3 rounded-sm shrink-0"
                     style={{ backgroundColor: COULEURS[(s.index - 1) % COULEURS.length].hex }}
                   />
-                  <button
-                    onClick={() => choisirActif(s.index)}
-                    className={`text-xs text-left flex-1 rounded px-1 py-0.5 transition-colors ${
+                  {/* Un VRAI bouton radio, et non un nom cliquable : c'est un choix
+                      exclusif entre deux segments, et rien dans un texte au fond
+                      légèrement plus clair ne disait qu'il se cliquait. */}
+                  <label
+                    className={`flex-1 flex items-center gap-2 text-xs rounded px-1.5 py-1
+                                cursor-pointer transition-colors ${
                       actif === s.index
                         ? "text-white bg-slate-700"
                         : "text-slate-300 hover:bg-slate-800"
                     }`}
-                    title="Segment que le pinceau et la gomme modifient"
+                    title="Segment où écrivent MedSAM2, le pinceau et la gomme"
                   >
-                    {s.label}
-                  </button>
+                    <input
+                      type="radio"
+                      name="segment-actif"
+                      checked={actif === s.index}
+                      onChange={() => choisirActif(s.index)}
+                      className="accent-sky-500"
+                    />
+                    <span className="flex-1">{s.label}</span>
+                    {actif === s.index && (
+                      <span className="text-[10px] uppercase tracking-wider text-sky-300">
+                        actif
+                      </span>
+                    )}
+                  </label>
                 </div>
                 {alerte && (
                   <p className="text-[11px] text-amber-500 leading-snug pl-7">{alerte}</p>
@@ -409,30 +468,14 @@ export function SegmentationPanel({
                     Révision {revision.resultat.revision} enregistrée
                     {revision.resultat.author !== "inconnu" && ` par ${revision.resultat.author}`}.
                   </p>
-                  {(["right", "left"] as const).map((cote) => {
-                    const apres = revision.resultat.measurements[cote];
-                    const avant = cote === "right"
-                      ? analyse.right_carotid?.nascet_percent
-                      : analyse.left_carotid?.nascet_percent;
-                    const nom = cote === "right" ? "Droite" : "Gauche";
-                    if (!apres?.measurable) {
-                      return (
-                        <p key={cote} className="text-amber-500 leading-snug">
-                          {nom} : non mesurable — {apres?.reason ?? "motif non renvoyé"}
-                        </p>
-                      );
-                    }
-                    const ecart = avant != null && apres.nascet_percent != null
-                      ? apres.nascet_percent - avant : null;
-                    return (
-                      <p key={cote} className="text-slate-300 font-mono">
-                        {nom} : NASCET {apres.nascet_percent} %
-                        {avant != null && ` (machine ${avant} %`}
-                        {ecart != null && `, écart ${ecart > 0 ? "+" : ""}${ecart} pt`}
-                        {avant != null && ")"}
-                      </p>
-                    );
-                  })}
+                  {(["right", "left"] as const).map((cote) => (
+                    <RevisionCote
+                      key={cote}
+                      nom={cote === "right" ? "Droite" : "Gauche"}
+                      apres={revision.resultat.measurements[cote]}
+                      avant={cote === "right" ? analyse.right_carotid : analyse.left_carotid}
+                    />
+                  ))}
                 </div>
               )}
             </div>
@@ -453,6 +496,91 @@ export function SegmentationPanel({
       )}
     </section>
   );
+}
+
+/** Ce qu'une correction a changé, pour un côté.
+ *
+ *  Les six grandeurs sont refaites par le worker sur le masque corrigé — même recadrage,
+ *  même sphère inscrite — et arrivaient déjà ici : `MaskRevisionSide` les porte depuis le
+ *  début. Seul le NASCET était affiché, si bien qu'une correction qui déplaçait le
+ *  diamètre distal sans bouger le rapport des deux passait pour sans effet.
+ *
+ *  La colonne « machine » est la mesure d'origine, jamais remplacée : une révision
+ *  s'ajoute. C'est elle qui donne son sens à l'écart, et c'est pourquoi un côté que le
+ *  médecin a laissé vide est déclaré non mesurable au lieu d'être recopié. */
+function RevisionCote({ nom, apres, avant }: {
+  nom: string;
+  apres: MaskRevisionSide | undefined;
+  avant: StenosisResult | null;
+}) {
+  // Les réserves valent pour les deux cas : un côté mesurable peut garder un trou
+  // ailleurs qu'au point de sténose, et c'est justement ce qu'on veut savoir après une
+  // propagation en z — « écrit sur 17 coupes » ne dit pas si le décrochage est refermé.
+  const reserves = (
+    <>
+      {(apres?.warnings ?? []).map((w, i) => (
+        <p key={i} className="text-amber-500/90 leading-snug font-sans">{w}</p>
+      ))}
+    </>
+  );
+
+  if (!apres?.measurable) {
+    return (
+      <div className="space-y-0.5">
+        <p className="text-amber-500 leading-snug">
+          {nom} : non mesurable — {apres?.reason ?? "motif non renvoyé"}
+        </p>
+        {reserves}
+      </div>
+    );
+  }
+
+  // `unite` porte le suffixe ET le nombre de décimales : un diamètre au centième, un
+  // pourcentage entier. Les afficher au même format ferait lire « 43.00 % ».
+  const lignes: { label: string; apres?: number; avant?: number; unite: "%" | "mm" }[] = [
+    { label: "NASCET", apres: apres.nascet_percent, avant: avant?.nascet_percent, unite: "%" },
+    { label: "ECST", apres: apres.ecst_percent, avant: avant?.ecst_percent, unite: "%" },
+    { label: "Ø sténose", apres: apres.d_stenosis, avant: avant?.d_stenosis, unite: "mm" },
+    { label: "Ø distal", apres: apres.d_distal, avant: avant?.d_distal, unite: "mm" },
+    { label: "Ø bulbe", apres: apres.d_bulb, avant: avant?.d_bulb, unite: "mm" },
+  ];
+
+  return (
+    <div className="space-y-0.5">
+      <p className="text-slate-200">{nom}</p>
+      <div className="grid grid-cols-[auto_1fr_1fr_1fr] gap-x-2 text-[10px] font-mono
+                      text-slate-300 tabular-nums">
+        <span />
+        <span className="text-right text-slate-500">révision</span>
+        <span className="text-right text-slate-500">machine</span>
+        <span className="text-right text-slate-500">écart</span>
+        {lignes.map((l) => (
+          <Fragment key={l.label}>
+            <span className="font-sans text-slate-400">{l.label}</span>
+            <span className="text-right">{format(l.apres, l.unite)}</span>
+            <span className="text-right text-slate-500">{format(l.avant, l.unite)}</span>
+            <span className="text-right">{ecart(l.apres, l.avant, l.unite)}</span>
+          </Fragment>
+        ))}
+      </div>
+      {reserves}
+    </div>
+  );
+}
+
+function format(valeur: number | undefined, unite: "%" | "mm"): string {
+  if (valeur == null) return "—";
+  return unite === "%" ? `${Math.round(valeur)} %` : valeur.toFixed(2);
+}
+
+/** L'écart n'existe que si les deux mesures existent : un côté que la machine n'a pas su
+ *  mesurer n'a pas de référence, et « +61 pt » y ferait croire à une aggravation. */
+function ecart(apres: number | undefined, avant: number | undefined,
+               unite: "%" | "mm"): string {
+  if (apres == null || avant == null) return "—";
+  const d = unite === "%" ? Math.round(apres) - Math.round(avant) : apres - avant;
+  const signe = d > 0 ? "+" : "";
+  return unite === "%" ? `${signe}${d} pt` : `${signe}${d.toFixed(2)}`;
 }
 
 /** Masquer un segment.
