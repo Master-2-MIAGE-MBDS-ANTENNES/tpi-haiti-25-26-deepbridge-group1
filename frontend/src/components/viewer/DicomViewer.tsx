@@ -115,6 +115,10 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
   const [voi, setVoi]         = useState({ ww: 0, wc: 0 });
   const [analyse, setAnalyse] = useState<AnalysisResponse | null>(null);
   const [segChargee, setSegChargee] = useState(false);
+  // Le segment qui reçoit les écritures, remonté par le panneau Segmentations. Il sert à
+  // le RAPPELER dans le panneau MedSAM2, où l'on propage sans le voir.
+  const [segmentActif, setSegmentActif] =
+    useState<{ index: number; label: string } | null>(null);
   const [mode, setMode] = useState<"axial" | "mpr">("axial");
   const [outilMpr, setOutilMpr] = useState<OutilMpr>("croix");
   /** L'invite MedSAM2 : active ou non, et ce que le dernier geste a donné.
@@ -128,7 +132,8 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
     actif: boolean;
     phase: "repos" | "envoi" | "propagation" | "erreur";
     message?: string;
-    dernier?: { ecrits: number; coupes?: number; ignorees?: number; annuler: () => void };
+    dernier?: { ecrits: number; coupes?: number; ignorees?: number;
+               conflits?: number; autreSegment?: number; annuler: () => void };
     clic?: { sop_instance_uid: string; x: number; y: number };
   }>({ actif: false, phase: "repos" });
   const [mpr, setMpr] = useState<
@@ -675,7 +680,8 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
       const masque = decodeRle(reponse.rle, reponse.rows, reponse.columns);
       const ecriture = writeMaskToActiveSlice(VIEWPORT_ID, SEGMENTATION_ID, segmentActif, masque);
       setInvite((v) => ({
-        ...v, phase: "repos", dernier: ecriture,
+        ...v, phase: "repos",
+        dernier: { ...ecriture, conflits: ecriture.conflits, autreSegment: ecriture.autreSegment },
         clic: { sop_instance_uid: uid, x: Math.round(i), y: Math.round(j) },
       }));
     } catch (err) {
@@ -733,6 +739,7 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
       });
 
       const ecriture = writeMasksToSlices(SEGMENTATION_ID, segmentActif, aEcrire);
+
       setInvite((v) => ({
         ...v, phase: "repos",
         dernier: {
@@ -742,6 +749,11 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
           // toutes deux sont des coupes rendues par le modèle et non écrites, et les
           // séparer à l'écran n'aiderait pas le médecin.
           ignorees: ecriture.coupesIgnorees + (reponse.slices.length - aEcrire.length),
+          // Les voxels ÉCARTÉS parce qu'ils appartenaient à l'autre carotide. Quelques-uns
+          // sont un débordement de frontière ; beaucoup disent que le segment actif n'est
+          // pas celui qu'on corrige.
+          conflits: ecriture.conflit?.voxels,
+          autreSegment: ecriture.conflit?.autreSegment,
           annuler: ecriture.annuler,
         },
       }));
@@ -1343,6 +1355,7 @@ npm run dev`}
             mprViewportIds={mpr.phase === "prete" ? MPR_VUES.map((v) => v.id) : null}
             autoCharger={chargerSegAuto}
             onAutoCharge={() => setChargerSegAuto(false)}
+            onSegmentActif={setSegmentActif}
           />
           <WorkflowPanel
             analyse={analyse}
@@ -1359,6 +1372,7 @@ npm run dev`}
             invite={invite}
             onInvite={basculerInvite}
             onPropager={propager}
+            segmentActif={segmentActif}
           />
         </aside>
       </div>

@@ -105,11 +105,42 @@ builder.Services.AddRateLimiter(opts =>
 
     // Global : 100 req/min par IP
     opts.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
+    {
+        // Les coupes DICOM sortent du plafond GLOBAL — il s'applique à toute requête, y
+        // compris celles qui portent déjà une politique de route, donc une politique
+        // dédiée seule n'y changerait rien. Elles gardent le leur, posé sur la route.
+        //
+        // Afficher une segmentation impose de lire CHAQUE coupe qu'elle référence : 623
+        // sur la série TSA de 1230. À 100 requêtes par minute et sans file d'attente, la
+        // quasi-totalité repartait en 429 — 867 rejets mesurés pour un seul chargement.
+        // Le viewer n'en voyait rien, les échecs étant avalés coupe par coupe, et
+        // l'adaptateur mourait plus loin sur une métadonnée absente : « Cannot read
+        // properties of undefined (reading 'rows') », qui ne désigne pas la cause.
+        //
+        // La route reste AUTHENTIFIÉE et plafonnée. C'est le plafond qui était calibré
+        // pour des appels d'API ordinaires, pas la protection qu'on retire.
+        if (ctx.Request.Path.StartsWithSegments("/dataset/files"))
+            return RateLimitPartition.GetNoLimiter<string>("dicom-slices");
+
+        return RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit          = 100,
+                Window               = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit           = 0,
+            });
+    });
+
+    // Les coupes DICOM : large, parce qu'un seul geste du médecin en demande des
+    // centaines — mais borné, pour qu'un client emballé reste rattrapable.
+    opts.AddPolicy("dicom-slices", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit          = 3000,
                 Window               = TimeSpan.FromMinutes(1),
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                 QueueLimit           = 0,

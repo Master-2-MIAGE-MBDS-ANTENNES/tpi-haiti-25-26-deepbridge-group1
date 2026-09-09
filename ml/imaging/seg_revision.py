@@ -21,7 +21,7 @@ import logging
 
 import numpy as np
 
-from . import carotid_measure, dicom_volume, neck_bounds
+from . import carotid_measure, dicom_volume, neck_bounds, totalseg
 
 logger = logging.getLogger("deepbridge.ml")
 
@@ -101,30 +101,55 @@ def masks_from_seg(seg_bytes: bytes, series, kept) -> dict[str, np.ndarray]:
     return masks
 
 
-def measure_masks(masks: dict[str, np.ndarray], spacing, z_kept) -> dict[str, dict]:
+def measure_masks(masks: dict[str, np.ndarray], spacing, z_kept, kept=None) -> dict[str, dict]:
     """Diamètres et NASCET par côté, sur des masques fournis.
 
     Un côté que le médecin a laissé vide, ou dont il n'a gardé qu'un fragment, n'est pas
     mesurable : on le dit, on ne le remplace pas par la mesure machine. Recopier
     silencieusement l'ancienne valeur ferait passer une correction pour une confirmation.
+
+    **La règle d'admissibilité est celle de l'analyse**, `analysis_bundle.measurement` :
+    un diamètre de sténose au plancher de résolution fait refuser la mesure. Elle manquait
+    ici, si bien qu'une révision publiait un NASCET que la chaîne d'analyse aurait tu —
+    et le panneau du viewer affiche les deux côte à côte, comme s'ils avaient passé les
+    mêmes contrôles. Corriger un masque pouvait ainsi faire APPARAÎTRE un chiffre là où la
+    machine s'était tue, ce qui se lit comme un progrès.
+
+    `kept` ne sert qu'aux avertissements : il situe les trous restants dans la série, donc
+    dans la numérotation que le viewer affiche. Sans lui la phrase se dénonce comme
+    interne (cf. `totalseg.gap_warnings`).
     """
     from domain import stenosis
 
     out: dict[str, dict] = {}
     for side, mask in masks.items():
+        # Les trous SUBSISTANTS, mesurés sur le masque corrigé. C'est le seul retour qui
+        # dise si la propagation en z a refermé le décrochage : le worker annonçait
+        # jusqu'ici un nombre de coupes écrites, pas un résultat.
+        trous = totalseg.gaps(mask) if mask.any() else []
+        avertissements = totalseg.gap_warnings({side: trous}, spacing[0],
+                                               z=z_kept, kept=kept)
+
         if not mask.any():
-            out[side] = {"measurable": False,
+            out[side] = {"measurable": False, "warnings": avertissements,
                          "reason": "aucun voxel dessiné de ce côté dans la révision"}
             continue
         profile = carotid_measure.diameter_profile(mask, spacing)
         d = carotid_measure.pick_diameters(profile, z_kept, floor_mm=2 * spacing[1])
+        avertissements += list(d.warnings)
         if not (d.d_stenosis and d.d_distal and d.d_bulb):
-            out[side] = {"measurable": False,
+            out[side] = {"measurable": False, "warnings": avertissements,
                          "reason": " | ".join(d.warnings) or "diamètres de référence absents"}
+            continue
+        au_plancher = [w for w in d.warnings if "PLANCHER" in w]
+        if au_plancher:
+            out[side] = {"measurable": False, "warnings": avertissements,
+                         "reason": " | ".join(au_plancher)}
             continue
         assessment = stenosis.assess(float(d.d_stenosis), float(d.d_distal), float(d.d_bulb))
         out[side] = {
             "measurable": True,
+            "warnings": avertissements,
             "d_stenosis": float(d.d_stenosis),
             "d_distal": float(d.d_distal),
             "d_bulb": float(d.d_bulb),
@@ -150,4 +175,4 @@ def measure_revision(dicom_path: str, seg_bytes: bytes) -> dict[str, dict]:
     kept = neck_bounds.crop_indices(series, bounds)
     spacing = (series.spacing_z, *series.pixel_spacing)
     masks = masks_from_seg(seg_bytes, series, kept)
-    return measure_masks(masks, spacing, series.z[kept])
+    return measure_masks(masks, spacing, series.z[kept], kept=kept)

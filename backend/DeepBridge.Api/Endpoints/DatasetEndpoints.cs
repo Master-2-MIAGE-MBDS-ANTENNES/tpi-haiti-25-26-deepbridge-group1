@@ -77,6 +77,7 @@ public static class DatasetEndpoints
                 : Results.File(file, "application/dicom", Path.GetFileName(file));
         })
         .RequireAuthorization()
+        .RequireRateLimiting("dicom-slices")
         .WithName("GetDatasetFile")
         .WithTags("Dataset");
 

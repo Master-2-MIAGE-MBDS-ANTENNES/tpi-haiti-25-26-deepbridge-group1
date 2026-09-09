@@ -35,6 +35,15 @@ public record MaskRevisionSide
     [JsonPropertyName("reason")]
     public string? Reason { get; init; }
 
+    /// <summary>
+    /// Réserves de la remesure : trous SUBSISTANTS du masque corrigé, et diamètre au
+    /// plancher de résolution. Sans ce champ, le médecin voyait combien de coupes la
+    /// propagation avait écrites, jamais si le décrochage était refermé.
+    /// Le relais désérialise dans ce record : un champ absent d'ici est jeté en silence.
+    /// </summary>
+    [JsonPropertyName("warnings")]
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
     [JsonPropertyName("d_stenosis")]
     public double? DStenosis { get; init; }
 

@@ -22,6 +22,7 @@ const PASTILLE: Record<EtatEtape, string> = {
 export function WorkflowPanel({
   analyse, outil, onOutil, segmentationChargee, mpr, outilMpr, onOutilMpr,
   patientId, serieAffichee, lancement, onLancer, invite, onInvite, onPropager,
+  segmentActif,
 }: {
   analyse: AnalysisResponse | null;
   outil: PrimaryTool;
@@ -46,12 +47,16 @@ export function WorkflowPanel({
     actif: boolean;
     phase: "repos" | "envoi" | "propagation" | "erreur";
     message?: string;
-    dernier?: { ecrits: number; coupes?: number; ignorees?: number; annuler: () => void };
+    dernier?: { ecrits: number; coupes?: number; ignorees?: number;
+                 conflits?: number; autreSegment?: number; annuler: () => void };
     /** Le dernier clic réussi. Sans lui il n'y a rien à propager. */
     clic?: { sop_instance_uid: string; x: number; y: number };
   };
   onInvite: (actif: boolean) => void;
   onPropager: (direction: "forward" | "backward", coupes: number) => void;
+  /** Le segment qui recevra l'écriture. Affiché ICI, et pas seulement dans le panneau
+   *  Segmentations : c'est d'ici qu'on propage, et le défaut est la carotide droite. */
+  segmentActif: { index: number; label: string } | null;
 }) {
   const aDesReserves = (analyse?.warnings?.length ?? 0) > 0;
   // L'invite écrit dans le masque de la PILE, comme le pinceau : même contrainte, mêmes
@@ -196,11 +201,24 @@ export function WorkflowPanel({
             )}
 
             {invite.actif && inviteUtilisable && invite.phase !== "erreur" && (
-              <p className="mt-1 text-[11px] text-slate-500 leading-snug">
-                Un clic dans la lumière du vaisseau, sur la coupe affichée. Le masque
-                s&apos;écrit dans le segment actif — comptez une dizaine de secondes au
-                premier clic, le temps que le modèle se charge.
-              </p>
+              <>
+                <p className="mt-1 text-[11px] text-slate-500 leading-snug">
+                  Un clic dans la lumière du vaisseau, sur la coupe affichée. Le masque
+                  s&apos;écrit dans le segment actif — comptez une dizaine de secondes au
+                  premier clic, le temps que le modèle se charge.
+                </p>
+                {/* AVANT le premier clic, et pas seulement au moment de propager : ce
+                    premier clic écrit déjà. C'est lui qui, le 09/09, a commencé à
+                    relabelliser la carotide gauche en droite sans que rien ne le dise. */}
+                <p className="mt-1 text-[11px] leading-snug">
+                  <span className="text-slate-500">Écrit dans :</span>{" "}
+                  {segmentActif
+                    ? <span className="text-slate-200 font-medium">{segmentActif.label}</span>
+                    : <span className="text-amber-500">
+                        aucun segment actif — choisir le côté dans le panneau Segmentations
+                      </span>}
+                </p>
+              </>
             )}
 
             {invite.phase === "erreur" && invite.message && (
@@ -220,6 +238,19 @@ export function WorkflowPanel({
                   {invite.dernier.coupes === undefined ? "Annuler ce clic" : "Tout annuler"}
                 </button>
               </div>
+            )}
+
+            {/* Les voxels tombés sur l'AUTRE carotide. Ils ne sont jamais écrasés — les
+                deux carotides ne se recouvrent pas — donc quelques-uns ne sont qu'un
+                débordement de frontière. En nombre, ils disent tout autre chose : que le
+                masque rendu est celui du côté opposé au segment actif. */}
+            {invite.phase === "repos" && (invite.dernier?.conflits ?? 0) > 0 && (
+              <p className="mt-1 text-[11px] text-amber-500 leading-snug">
+                {invite.dernier?.conflits} pixels non écrits : ils appartiennent déjà à
+                l&apos;autre carotide (segment {invite.dernier?.autreSegment}). Un
+                débordement de frontière en produit quelques-uns ; s&apos;il y en a
+                beaucoup, c&apos;est le segment actif qu&apos;il faut changer.
+              </p>
             )}
 
             {/* Les coupes rendues par le modèle mais hors du masque de travail. Le taire

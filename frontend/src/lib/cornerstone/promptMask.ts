@@ -29,6 +29,21 @@ export function decodeRle(rle: number[], rows: number, columns: number): Uint8Ar
 
 export class MaskWriteError extends Error {}
 
+/* Les voxels qui appartiennent à l'AUTRE carotide ne sont jamais écrasés.
+ *
+ * Mesuré le 09/09/2026 sur l'analyse 49462be6 : une propagation MedSAM2 lancée sur la
+ * carotide gauche alors que le segment actif était la droite a relabellisé 363 voxels sur
+ * 22 coupes — 100 % de ce que la gauche a perdu, repris par la droite aux positions
+ * identiques. Trou gauche passé de 4,2 à 10,8 mm, et NASCET droit de 45 % calculé en
+ * partie sur la carotide gauche. Plausible, et faux.
+ *
+ * Ces voxels sont donc ÉCARTÉS, pas refusés : les deux carotides ne se recouvrent jamais,
+ * si bien qu'un masque clippé à la frontière de l'autre reste anatomiquement juste. Une
+ * correction gauche légitime passe donc entière, et seul un débordement est retenu. Le
+ * compte remonte à l'écran : c'est lui qui trahit un segment actif erroné, où le masque
+ * rendu tombe presque entièrement sur l'autre côté.
+ */
+
 /** Écrit le masque dans le segment actif, sur la coupe actuellement affichée.
  *
  *  Rend le nombre de pixels écrits, et l'état PRÉCÉDENT de ces mêmes pixels : c'est lui
@@ -40,7 +55,7 @@ export function writeMaskToActiveSlice(
   segmentationId: string,
   segmentIndex: number,
   masque: Uint8Array,
-): { ecrits: number; annuler: () => void } {
+): { ecrits: number; conflits: number; autreSegment: number; annuler: () => void } {
   const labelmapImageId = segmentation.state.getCurrentLabelmapImageIdForViewport(
     viewportId, segmentationId,
   );
@@ -49,10 +64,13 @@ export function writeMaskToActiveSlice(
       "Cette coupe n'a pas de masque de travail : la segmentation ne la référence pas.",
     );
   }
-  const { ecrits, defaire } = ecrireDansLabelmap(labelmapImageId, segmentIndex, masque);
+  const { ecrits, conflits, autreSegment, defaire } =
+    ecrireDansLabelmap(labelmapImageId, segmentIndex, masque);
   segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
   return {
     ecrits,
+    conflits,
+    autreSegment,
     annuler: () => {
       defaire();
       segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
@@ -84,11 +102,23 @@ export function writeMasksToSlices(
   segmentationId: string,
   segmentIndex: number,
   coupes: SliceMask[],
-): { ecrits: number; coupesEcrites: number; coupesIgnorees: number; annuler: () => void } {
+): {
+  ecrits: number; coupesEcrites: number; coupesIgnorees: number;
+  /** Non nul dès que des voxels ont été ÉCARTÉS parce qu'ils appartenaient à l'autre
+   *  carotide. Compté À PART de `coupesIgnorees` : une coupe hors du labelmap est
+   *  attendue, un recouvrement dit que le masque rendu tombe sur l'autre côté. Un
+   *  débordement de frontière en produit quelques-uns ; un segment actif erroné en
+   *  produit presque autant que le masque compte de voxels. */
+  conflit: { coupes: number; voxels: number; autreSegment: number } | null;
+  annuler: () => void;
+} {
   const defaires: (() => void)[] = [];
   let ecrits = 0;
   let coupesEcrites = 0;
   let coupesIgnorees = 0;
+  let coupesEnConflit = 0;
+  let voxelsEnConflit = 0;
+  let autreSegment = 0;
 
   for (const { sourceImageId, masque } of coupes) {
     const labelmapImageIds =
@@ -103,6 +133,11 @@ export function writeMasksToSlices(
       defaires.push(resultat.defaire);
       ecrits += resultat.ecrits;
       coupesEcrites += 1;
+      if (resultat.conflits > 0) {
+        coupesEnConflit += 1;
+        voxelsEnConflit += resultat.conflits;
+        autreSegment = resultat.autreSegment;
+      }
     } catch (e) {
       if (!(e instanceof MaskWriteError)) throw e;
       coupesIgnorees += 1;
@@ -115,6 +150,9 @@ export function writeMasksToSlices(
     ecrits,
     coupesEcrites,
     coupesIgnorees,
+    conflit: coupesEnConflit > 0
+      ? { coupes: coupesEnConflit, voxels: voxelsEnConflit, autreSegment }
+      : null,
     annuler: () => {
       for (const defaire of defaires) defaire();
       segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(segmentationId);
@@ -131,7 +169,7 @@ function ecrireDansLabelmap(
   labelmapImageId: string,
   segmentIndex: number,
   masque: Uint8Array,
-): { ecrits: number; defaire: () => void } {
+): { ecrits: number; conflits: number; autreSegment: number; defaire: () => void } {
   const image = cache.getImage(labelmapImageId);
   const voxels = image?.voxelManager;
   if (!voxels) {
@@ -150,10 +188,17 @@ function ecrireDansLabelmap(
 
   const avant: [number, number][] = [];
   let ecrits = 0;
+  let conflits = 0;
+  let autreSegment = 0;
   for (let i = 0; i < masque.length; i++) {
     if (!masque[i]) continue;
     const precedent = voxels.getAtIndex(i) as number;
     if (precedent === segmentIndex) continue;      // déjà écrit : rien à défaire
+    if (precedent !== 0) {                          // appartient à l'AUTRE carotide
+      conflits += 1;
+      autreSegment = precedent;
+      continue;
+    }
     avant.push([i, precedent]);
     voxels.setAtIndex(i, segmentIndex);
     ecrits += 1;
@@ -161,6 +206,8 @@ function ecrireDansLabelmap(
 
   return {
     ecrits,
+    conflits,
+    autreSegment,
     defaire: () => {
       for (const [i, valeur] of avant) voxels.setAtIndex(i, valeur);
     },

@@ -10,7 +10,7 @@ import { getToken } from "@/services/api";
 import {
   init as toolsInit, addTool,
   PanTool, ZoomTool, WindowLevelTool, StackScrollTool, LengthTool,
-  BrushTool, EraserTool, CrosshairsTool, ScaleOverlayTool, RegionSegmentPlusTool, ToolGroupManager,
+  BrushTool, CrosshairsTool, ScaleOverlayTool, RegionSegmentPlusTool, ToolGroupManager,
   Enums as csToolsEnums, annotation as csAnnotation, utilities as csToolsUtilities,
 } from "@cornerstonejs/tools";
 
@@ -33,7 +33,23 @@ export const PRIMARY_TOOL_NAME: Record<PrimaryTool, string> = {
   zoom:   ZoomTool.toolName,
   length: LengthTool.toolName,
   brush:  BrushTool.toolName,
-  eraser: EraserTool.toolName,
+  // MÊME outil que le pinceau, et ce n'est pas un raccourci.
+  //
+  // La classe exportée par Cornerstone sous le nom `EraserTool` est en réalité
+  // `AnnotationEraserTool` (`@cornerstonejs/tools`, `tools/index.js`, ligne 67) : elle
+  // efface des ANNOTATIONS — mesures de longueur, flèches, ROI — et ne touche jamais un
+  // voxel de masque. La gomme paraissait donc sans effet : elle cherchait à supprimer
+  // des annotations là où le médecin voulait retirer de la segmentation.
+  //
+  // Gommer dans un labelmap, c'est le pinceau avec une autre stratégie. D'où la même
+  // valeur ici, et le choix de stratégie dans `setPrimaryTool`.
+  eraser: BrushTool.toolName,
+};
+
+/** Ce que le bouton gauche ÉCRIT dans le masque, selon l'outil choisi. */
+const BRUSH_STRATEGY: Record<"brush" | "eraser", string> = {
+  brush:  "FILL_INSIDE_CIRCLE",
+  eraser: "ERASE_INSIDE_CIRCLE",
 };
 
 let pret: Promise<void> | null = null;
@@ -70,7 +86,7 @@ export function ensureCornerstone(): Promise<void> {
       { addons: { polySeg: infer P } } ? P : never } });
 
     for (const t of [PanTool, ZoomTool, WindowLevelTool, StackScrollTool, LengthTool,
-                     BrushTool, EraserTool, CrosshairsTool, ScaleOverlayTool,
+                     BrushTool, CrosshairsTool, ScaleOverlayTool,
                      RegionSegmentPlusTool]) {
       addTool(t);
     }
@@ -96,7 +112,7 @@ export function ensureToolGroup() {
   const groupe = ToolGroupManager.createToolGroup(TOOL_GROUP_ID);
   if (!groupe) throw new Error("Groupe d'outils non créé");
 
-  for (const t of [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, BrushTool, EraserTool]) {
+  for (const t of [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, BrushTool]) {
     groupe.addTool(t.toolName);
   }
   groupe.addTool(ScaleOverlayTool.toolName, { scaleLocation: "bottom" });
@@ -184,6 +200,13 @@ export function setPrimaryTool(outil: PrimaryTool) {
   const cible = PRIMARY_TOOL_NAME[outil];
   for (const nom of Object.values(PRIMARY_TOOL_NAME)) {
     if (nom !== cible) groupe.setToolPassive(nom);
+  }
+  // Pinceau et gomme sont le même outil : c'est la stratégie qui décide si le clic
+  // remplit ou creuse. `overwrite` est laissé à sa valeur par défaut — la configuration
+  // est FUSIONNÉE, donc le rayon de pinceau réglé plus haut survit au changement.
+  if (outil === "brush" || outil === "eraser") {
+    groupe.setToolConfiguration(BrushTool.toolName,
+                                { activeStrategy: BRUSH_STRATEGY[outil] });
   }
   groupe.setToolActive(cible, { bindings: [{ mouseButton: MouseBindings.Primary }] });
 }
