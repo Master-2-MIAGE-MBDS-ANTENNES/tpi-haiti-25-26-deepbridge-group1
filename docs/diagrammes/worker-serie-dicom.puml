@@ -111,16 +111,25 @@ else série présente
     else cache valide
       Seg -> FS : relit les masques
     end
-    Seg -> Seg : gap_warnings()
+    Seg -> Seg : gaps()
     note over Seg #FDEDED
       Le masque ICA lâche à la bifurcation :
       trou de 5 à 7 mm, sur 37 côtés / 54.
       Mesuré, pas réparé.
+      Rendu en INDICES du volume recadré :
+      `Seg` ignore `kept` et `z`.
     end note
-    Seg --> Model : Segmentation{sides, warnings}
+    Seg --> Model : Segmentation{sides, gaps, warnings}
     deactivate Seg
-    Model --> Adapter : Segmentation{sides, warnings}
+    Model --> Adapter : Segmentation{sides, gaps, warnings}
     deactivate Model
+
+    Adapter -> Adapter : gap_warnings(gaps, z, kept)
+    note over Adapter #FDEDED
+      La phrase est composée ICI, où la série est
+      connue : « coupes 549–565 », le numéro que
+      le viewer affiche, et non l'indice interne.
+    end note
 
     note over Model #EAF3EE
       `ml/models/` détient les modèles : registre, ports, adaptateurs.

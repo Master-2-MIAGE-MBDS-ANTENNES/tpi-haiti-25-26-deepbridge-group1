@@ -70,6 +70,10 @@ class Segmentation:
     tasks: list[str]                 # tâches effectivement fusionnées
     seconds: float
     warnings: list[str]
+    # Trous du masque, par côté, en indices du volume RECADRÉ. Pas de valeur par défaut :
+    # un champ optionnel laisserait construire une `Segmentation` sans trous, et le
+    # rapport perdrait l'avertissement sans que rien n'échoue.
+    gaps: dict[str, list[tuple[int, int]]]
 
     @property
     def mask(self) -> np.ndarray:
@@ -258,11 +262,18 @@ def segment(volume: np.ndarray | Callable[[], np.ndarray], spacing, z0: float,
     for side in SIDES:
         if not sides[side].any():
             warnings.append(f"Aucun voxel carotidien du côté {side}.")
-    warnings += gap_warnings(sides, spacing[0])
+
+    # Les trous sont MESURÉS ici et FORMULÉS ailleurs. `segment()` ne manipule qu'un
+    # volume recadré : il ignore `kept`, qui situe ces coupes dans la série, et `z`, qui
+    # les situe dans le patient. Une phrase composée ici ne pourrait donc citer que
+    # l'indice du volume recadré — un nombre que le viewer n'affiche nulle part et qui se
+    # lit comme un numéro de coupe. Voir `gap_warnings()`.
+    found = {side: gaps(m) for side, m in sides.items()}
 
     return Segmentation(sides=sides, by_task=by_task,
                         source="cache" if from_cache else "TotalSegmentator",
-                        tasks=done, seconds=time.time() - t0, warnings=warnings)
+                        tasks=done, seconds=time.time() - t0, warnings=warnings,
+                        gaps=found)
 
 
 
@@ -291,11 +302,40 @@ def gaps(mask: np.ndarray) -> list[tuple[int, int]]:
     return out
 
 
-def gap_warnings(sides: dict[str, np.ndarray], dz: float) -> list[str]:
+def gap_warnings(gaps_by_side: dict[str, list[tuple[int, int]]], dz: float, *,
+                 z=None, kept=None) -> list[str]:
+    """Formule les trous mesurés par `gaps()`, dans le repère que le lecteur possède.
+
+    `gaps()` rend des indices du volume RECADRÉ. Le viewer, lui, numérote les coupes de la
+    série ENTIÈRE — « Coupe 549 / 1230 » — et affiche leur cote z. Les deux numérotations
+    ne coïncident pas : mesuré le 09/09/2026 sur la série TSA de 1230 coupes, le recadrage
+    occupe les indices 255 à 877, si bien que « coupes 293–309 » désignait un étage du cou
+    situé 8 cm plus bas que le décrochage. Un médecin qui suivait l'avertissement ne
+    trouvait rien d'anormal et concluait que l'avertissement était du bruit.
+
+    D'où les deux paramètres, que seul un appelant connaissant la série peut fournir :
+
+      - `kept` : indices des coupes retenues dans la série, donc `kept[i] + 1` est le
+        numéro affiché par le viewer, qui compte à partir de 1 ;
+      - `z` : cote de chaque coupe du volume recadré, en millimètres patient. Lue dans le
+        tableau et jamais recalculée par `z0 + i * dz` : le pas n'est constant que sur une
+        pile axiale régulière, et `Series.spacing_z` en prend la médiane.
+
+    Les deux sont donnés ensemble en pratique. Le z seul reste juste si la numérotation
+    des coupes diverge — deux coupes de même cote se départagent par le nom de fichier
+    côté worker, par l'ordre d'arrivée des threads côté API. Sans ni l'un ni l'autre, la
+    phrase DIT qu'elle parle du volume recadré plutôt que de laisser croire à un numéro de
+    coupe.
+    """
     out = []
-    for side, m in sides.items():
-        for start, end in gaps(m):
-            out.append(f"Côté {side_adjective(side)} : masque INTERROMPU sur {(end - start + 1) * dz:.1f} mm "
-                       f"(coupes {start}–{end}) — la classe ICA décroche à la bifurcation. "
-                       f"Un minimum de diamètre situé là est un trou, pas une sténose.")
+    for side, trous in gaps_by_side.items():
+        for start, end in trous:
+            ou = (f"coupes {int(kept[start]) + 1}–{int(kept[end]) + 1}" if kept is not None
+                  else f"coupes {start}–{end} du volume recadré")
+            if z is not None:
+                ou += f", z {float(z[start]):+.1f} à {float(z[end]):+.1f} mm"
+            out.append(f"Côté {side_adjective(side)} : masque INTERROMPU sur "
+                       f"{(end - start + 1) * dz:.1f} mm ({ou}) — la classe ICA décroche "
+                       f"à la bifurcation. Un minimum de diamètre situé là est un trou, "
+                       f"pas une sténose.")
     return out

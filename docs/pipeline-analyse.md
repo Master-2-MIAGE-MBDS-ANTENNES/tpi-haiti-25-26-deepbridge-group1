@@ -192,6 +192,13 @@ milieu du trou. **C'est l'étiquette qui manque, pas l'image.**
 `totalseg.gaps()` mesure ce décrochage et `gap_warnings()` le formule. Aucune des deux ne
 le répare.
 
+La formulation se fait **là où les coordonnées de la série sont connues** — dans
+`measurement/totalseg_adapter.py` et dans `analysis_bundle/assembly.py`, qui tiennent
+`kept` et `z` — et non dans `segment()`, qui ne manipule qu'un volume recadré. La phrase
+cite ainsi le numéro de coupe affiché par le viewer, pas l'indice interne : sur la série
+TSA de 1230 coupes, le recadrage commence à l'indice 255, et les deux numérotations
+diffèrent de 8 cm.
+
 ---
 
 ## 5. Étape 4 — La continuité, et pourquoi elle n'est pas branchée

@@ -41,8 +41,8 @@ class TotalSegmentatorMeasurer:
 
     def _chain(self):
         """Import tardif : l'absence des dépendances ne doit pas empêcher le worker de démarrer."""
-        from imaging import carotid_measure, dicom_volume, neck_bounds
-        return dicom_volume, neck_bounds, carotid_measure
+        from imaging import carotid_measure, dicom_volume, neck_bounds, totalseg
+        return dicom_volume, neck_bounds, carotid_measure, totalseg
 
     def available(self) -> tuple[bool, str]:
         try:
@@ -67,7 +67,7 @@ class TotalSegmentatorMeasurer:
         """
         import pathlib
 
-        dicom_volume, neck_bounds, carotid_measure = self._chain()
+        dicom_volume, neck_bounds, carotid_measure, totalseg = self._chain()
 
         series = dicom_volume.load_series(dicom_path)
         z, air = neck_bounds.air_profile(series)
@@ -103,11 +103,15 @@ class TotalSegmentatorMeasurer:
         # le NASCET se mesure sur l'interne », le journal le disait, et la réponse rendue au
         # médecin ne portait AUCUN avertissement. Un NASCET calculé sur la primitive seule
         # arrivait donc comme une mesure ordinaire.
-        for w in seg.warnings:
-            logger.warning("Mesure %s : %s", dicom_path, w)
-
         z_kept = series.z[kept]
-        warnings: list[str] = list(seg.warnings)
+        # Les trous du masque sont mesurés par la segmentation et FORMULÉS ici : `segment()`
+        # ne connaît ni `kept`, qui situe ces coupes dans la série, ni `z`, qui les situe
+        # dans le patient. Il ne pourrait citer que l'indice du volume recadré, que le
+        # viewer n'affiche nulle part (cf. `gap_warnings`).
+        warnings: list[str] = list(seg.warnings) + totalseg.gap_warnings(
+            seg.gaps, spacing[0], z=z_kept, kept=kept)
+        for w in warnings:
+            logger.warning("Mesure %s : %s", dicom_path, w)
 
         results: dict[Side, tuple[float, float, float] | None] = {}
         for side in ("right", "left"):

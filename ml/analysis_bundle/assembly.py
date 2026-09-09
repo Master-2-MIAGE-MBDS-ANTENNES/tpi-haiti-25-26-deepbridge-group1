@@ -4,8 +4,11 @@ Ne calcule rien lui-même — il ordonne. C'est le seul module à connaître les
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
+
+from imaging.totalseg import gap_warnings
 
 from .contract import payload
 from .masks import write_dicom_seg, write_masks
@@ -20,6 +23,14 @@ def build(analysis_id, patient, series_, kept, volume, spacing, seg, dest_root,
     dest = pathlib.Path(dest_root) / str(analysis_id)
     dest.mkdir(parents=True, exist_ok=True)
     z = series_.z[kept]
+
+    # Les réserves de trou sont formulées ICI, seul endroit du lot où `kept` et `z`
+    # existent : `segment()` ne connaît ni l'un ni l'autre et ne saurait citer que
+    # l'indice du volume recadré, que le viewer n'affiche nulle part. `report.py` et
+    # `contract.py` lisent tous deux `seg.warnings`, donc l'enrichissement les précède.
+    seg = dataclasses.replace(
+        seg, warnings=[*seg.warnings,
+                       *gap_warnings(seg.gaps, spacing[0], z=z, kept=kept)])
 
     measurements = measure(seg, spacing, z)
     files = write_masks(dest, seg, spacing, float(z[0]))
