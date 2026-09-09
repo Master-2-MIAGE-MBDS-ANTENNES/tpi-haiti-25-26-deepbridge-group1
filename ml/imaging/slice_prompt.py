@@ -43,7 +43,7 @@ def find_slice(series_path: str | pathlib.Path, sop_instance_uid: str) -> pathli
     if not directory.is_dir():
         raise SliceNotFound(f"Série introuvable : {directory}")
 
-    for f in sorted(directory.glob("*.dcm")):
+    for f in sorted(directory.rglob("*.dcm")):
         ds = pydicom.dcmread(f, stop_before_pixels=True)
         if str(getattr(ds, "SOPInstanceUID", "")) == sop_instance_uid:
             return f

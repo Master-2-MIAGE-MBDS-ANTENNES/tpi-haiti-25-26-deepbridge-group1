@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/services/api";
 
@@ -11,11 +11,12 @@ interface Props {
   onSuccess: () => void;
 }
 
-const MAX_FILES = 20;
+const BATCH_SIZE = 20;
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function isDicom(file: File) {
@@ -30,7 +31,15 @@ export function DicomUploadModal({ patientId, patientName, onClose, onSuccess }:
   const [progress, setProgress]   = useState(0);
   const [done, setDone]           = useState(false);
   const [error, setError]         = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef   = useRef<HTMLInputElement>(null);
+  const folderRef  = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (folderRef.current) {
+      folderRef.current.setAttribute("webkitdirectory", "");
+      folderRef.current.setAttribute("multiple", "");
+    }
+  }, []);
 
   const addFiles = useCallback((list: FileList | null) => {
     if (!list) return;
@@ -38,7 +47,7 @@ export function DicomUploadModal({ patientId, patientName, onClose, onSuccess }:
     const invalid = Array.from(list).length - valid.length;
     if (invalid > 0) setError(`${invalid} fichier(s) ignoré(s) — seuls les fichiers .dcm sont acceptés.`);
     else setError(null);
-    setFiles((prev) => [...prev, ...valid].slice(0, MAX_FILES));
+    setFiles((prev) => [...prev, ...valid]);
   }, []);
 
   function removeFile(i: number) {
@@ -57,8 +66,8 @@ export function DicomUploadModal({ patientId, patientName, onClose, onSuccess }:
     setUploading(true); setError(null); setProgress(0);
     try {
       let seriesRef: string | null = null;
-      for (let i = 0; i < files.length; i += MAX_FILES) {
-        const batch = files.slice(i, i + MAX_FILES);
+      for (let i = 0; i < files.length; i += BATCH_SIZE) {
+        const batch = files.slice(i, i + BATCH_SIZE);
         const form = new FormData();
         batch.forEach((f) => form.append("files", f));
         if (seriesRef) form.append("seriesRef", seriesRef);
@@ -103,29 +112,58 @@ export function DicomUploadModal({ patientId, patientName, onClose, onSuccess }:
               onDragOver={onDragOver}
               onDragLeave={onDragLeave}
               onDrop={onDrop}
-              onClick={() => inputRef.current?.click()}
-              className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors ${
+              className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
                 dragging
                   ? "border-sky-500 bg-sky-500/5"
-                  : "border-slate-600 hover:border-slate-500 bg-slate-700/30 hover:bg-slate-700/50"
+                  : "border-slate-600 bg-slate-700/30"
               }`}
             >
+              {/* inputs cachés */}
               <input
                 ref={inputRef}
                 type="file"
                 multiple
                 accept=".dcm,application/dicom"
                 className="hidden"
-                onChange={(e) => addFiles(e.target.files)}
+                onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }}
               />
+              <input
+                ref={folderRef}
+                type="file"
+                className="hidden"
+                onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }}
+              />
+
               <svg className={`w-8 h-8 mx-auto mb-3 ${dragging ? "text-sky-400" : "text-slate-500"}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
               </svg>
-              <p className={`text-sm font-medium ${dragging ? "text-sky-300" : "text-slate-300"}`}>
-                {dragging ? "Relâchez pour ajouter" : "Glissez-déposez vos fichiers ici"}
+              <p className={`text-sm font-medium mb-3 ${dragging ? "text-sky-300" : "text-slate-300"}`}>
+                {dragging ? "Relâchez pour ajouter" : "Glissez-déposez des fichiers ou un dossier"}
               </p>
-              <p className="text-xs text-slate-500 mt-1">ou cliquez pour parcourir</p>
-              <p className="text-xs text-slate-600 mt-2">Fichiers .dcm uniquement · max {MAX_FILES} fichiers par envoi</p>
+
+              <div className="flex justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => inputRef.current?.click()}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-300 border border-slate-600 rounded-md hover:bg-slate-700 transition-colors flex items-center gap-1.5"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                  Fichiers .dcm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => folderRef.current?.click()}
+                  className="px-3 py-1.5 text-xs font-medium text-sky-300 border border-sky-500/40 rounded-md hover:bg-sky-500/10 transition-colors flex items-center gap-1.5"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                  </svg>
+                  Sélectionner un dossier
+                </button>
+              </div>
+              <p className="text-xs text-slate-600 mt-3">Fichiers .dcm — envoi par lots de {BATCH_SIZE}</p>
             </div>
           )}
 
@@ -136,33 +174,56 @@ export function DicomUploadModal({ patientId, patientName, onClose, onSuccess }:
                 <span className="text-xs text-slate-400">
                   {files.length} fichier{files.length > 1 ? "s" : ""}
                   <span className="text-slate-600 ml-1">· {formatSize(totalSize)}</span>
+                  {files.length > BATCH_SIZE && (
+                    <span className="text-slate-500 ml-1">· {Math.ceil(files.length / BATCH_SIZE)} lots</span>
+                  )}
                 </span>
-                {files.length >= MAX_FILES && (
-                  <span className="text-xs text-amber-400">Maximum atteint</span>
+                {!uploading && (
+                  <button
+                    onClick={() => setFiles([])}
+                    className="text-xs text-slate-500 hover:text-slate-300 transition-colors"
+                  >
+                    Tout effacer
+                  </button>
                 )}
               </div>
-              <div className="max-h-44 overflow-y-auto divide-y divide-slate-700/60 border border-slate-700 rounded-lg">
-                {files.map((f, i) => (
-                  <div key={i} className="flex items-center justify-between px-3 py-2 hover:bg-slate-700/40 transition-colors">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <svg className="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                      </svg>
-                      <span className="text-xs text-slate-300 truncate">{f.name}</span>
+              {/* Au-delà de 50 fichiers : résumé uniquement, pas de liste individuelle */}
+              {files.length <= 50 ? (
+                <div className="max-h-44 overflow-y-auto divide-y divide-slate-700/60 border border-slate-700 rounded-lg">
+                  {files.map((f, i) => (
+                    <div key={i} className="flex items-center justify-between px-3 py-2 hover:bg-slate-700/40 transition-colors">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <svg className="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        <span className="text-xs text-slate-300 truncate">{f.name}</span>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0 ml-2">
+                        <span className="text-xs text-slate-600">{formatSize(f.size)}</span>
+                        {!uploading && (
+                          <button onClick={() => removeFile(i)} className="text-slate-600 hover:text-slate-400 transition-colors">
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0 ml-2">
-                      <span className="text-xs text-slate-600">{formatSize(f.size)}</span>
-                      {!uploading && (
-                        <button onClick={() => removeFile(i)} className="text-slate-600 hover:text-slate-400 transition-colors">
-                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                          </svg>
-                        </button>
-                      )}
-                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="border border-slate-700 rounded-lg px-4 py-3 bg-slate-700/20 flex items-center gap-3">
+                  <svg className="w-8 h-8 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                  </svg>
+                  <div>
+                    <p className="text-sm font-medium text-slate-200">{files.length} coupes prêtes</p>
+                    <p className="text-xs text-slate-500">
+                      {formatSize(totalSize)} · envoi en {Math.ceil(files.length / BATCH_SIZE)} lots de {BATCH_SIZE}
+                    </p>
                   </div>
-                ))}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -170,7 +231,14 @@ export function DicomUploadModal({ patientId, patientName, onClose, onSuccess }:
           {uploading && (
             <div>
               <div className="flex justify-between text-xs text-slate-500 mb-1.5">
-                <span>Upload en cours…</span>
+                <span>
+                  Upload en cours…
+                  {files.length > BATCH_SIZE && (
+                    <span className="ml-1 text-slate-600">
+                      lot {Math.ceil((progress / 100) * Math.ceil(files.length / BATCH_SIZE))} / {Math.ceil(files.length / BATCH_SIZE)}
+                    </span>
+                  )}
+                </span>
                 <span className="text-slate-300">{Math.round(progress)}%</span>
               </div>
               <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
