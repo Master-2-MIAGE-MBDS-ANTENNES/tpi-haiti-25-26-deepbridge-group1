@@ -1,6 +1,7 @@
 using DeepBridge.Application.Common;
 using DeepBridge.Application.DTOs;
 using DeepBridge.Application.Ports;
+using DeepBridge.Application.UseCases.Analyses;
 using DeepBridge.Application.UseCases.Patients;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
@@ -156,5 +157,63 @@ public static class PatientEndpoints
         // La protection n'aurait rien à protéger : l'authentification passe par un jeton
         // porteur, pas par un cookie, donc aucun navigateur n'envoie d'identifiant seul.
         .DisableAntiforgery();
+
+        // Route dédiée au viewer : upload + création d'analyse en un seul appel.
+        // Le viewer l'appelle quand il n'a pas d'analyse à afficher — plutôt que d'imposer
+        // deux allers-retours (POST upload → POST analysis), un seul suffit.
+        group.MapPost("/{id:guid}/dicom/upload-and-analyze", async (
+            Guid id,
+            IFormFileCollection files,
+            IFileStorageService storage,
+            GetPatientUseCase getPatient,
+            CreateAnalysisUseCase createAnalysis,
+            IAnalysisQueue queue,
+            [FromForm] string? seriesRef,
+            [FromForm] string? modelVariant,
+            CancellationToken ct) =>
+        {
+            if (files.Count == 0)
+                return Results.BadRequest(ApiResponse<object>.ValidationError(
+                    [new ApiError("files", "Aucun fichier fourni")]));
+
+            var invalide = files.FirstOrDefault(f =>
+                Path.GetExtension(f.FileName).ToLowerInvariant() is not (".dcm" or ".zip" or ".tar" or ".gz" or ".cab"));
+            if (invalide is not null)
+                return Results.UnprocessableEntity(ApiResponse<object>.ValidationError(
+                    [new ApiError("files",
+                        $"'{invalide.FileName}' : format non accepté. Formats valides : .dcm, .zip, .tar, .gz, .cab")]));
+
+            var patient = await getPatient.ExecuteAsync(id);
+            if (patient is null)
+                return Results.NotFound(ApiResponse<object>.NotFound(Messages.Patient.NotFound));
+
+            string dir;
+            var streams = files.Select(f => (Content: f.OpenReadStream(), f.FileName)).ToList();
+            try
+            {
+                dir = await storage.SaveDicomSeriesAsync(id, seriesRef, streams, ct);
+            }
+            finally
+            {
+                foreach (var (content, _) in streams) await content.DisposeAsync();
+            }
+
+            var req = new CreateAnalysisRequest(id.ToString(), dir, modelVariant ?? "base");
+            var (result, isNew, error) = await createAnalysis.ExecuteAsync(req, ct);
+            if (error is not null)
+                return Results.UnprocessableEntity(ApiResponse<AnalysisDto>.ValidationError(
+                    [new ApiError("analysis", error)]));
+
+            if (isNew && !queue.TryEnqueue(Guid.Parse(result!.Id)))
+                return Results.StatusCode(503);
+
+            return Results.Created($"/analysis/{result!.Id}",
+                ApiResponse<AnalysisDto>.Created(result, Messages.Analysis.Launched));
+        })
+        .WithName("UploadAndAnalyze")
+        .WithTags("Patients")
+        .WithMetadata(new RequestSizeLimitAttribute(128 * 1024 * 1024))
+        .DisableAntiforgery()
+        .RequireRateLimiting("analysis");
     }
 }
