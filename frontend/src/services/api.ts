@@ -121,6 +121,8 @@ export interface DatasetSeries {
 export interface MaskRevisionSide {
   measurable: boolean;
   reason?: string;
+  /** Trous subsistants du masque corrigé, et diamètre au plancher de résolution. */
+  warnings?: string[];
   d_stenosis?: number;
   d_distal?: number;
   d_bulb?: number;
