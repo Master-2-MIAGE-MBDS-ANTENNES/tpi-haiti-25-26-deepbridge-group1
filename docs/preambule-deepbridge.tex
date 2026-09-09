@@ -46,3 +46,26 @@
 \newunicodechar{②}{\ensuremath{\text{\raisebox{0.2ex}{\textcircled{\scriptsize 2}}}}}
 \newunicodechar{③}{\ensuremath{\text{\raisebox{0.2ex}{\textcircled{\scriptsize 3}}}}}
 
+
+% ── Captures d'écran pas encore fournies ─────────────────────────────────────
+%
+% Une figure dont le PNG manque ne fait pas échouer xelatex là où on le croit :
+% `\includegraphics` rend une boîte de largeur nulle, puis `\pandocbounded` divise
+% par cette largeur — l'erreur tombe cent lignes plus loin, dans du code engendré
+% par pandoc, et ne nomme pas le fichier absent. On intercepte donc avant.
+%
+% Le .md garde une écriture ordinaire — ![légende](images/ecran-analyse.png) — donc
+% lisible sur GitHub et remplaçable par le vrai fichier sans toucher au texte.
+\newcommand{\capturemanquante}[1]{%
+  \setlength{\fboxrule}{0.8pt}%
+  \fcolorbox{codegray}{white}{%
+    \begin{minipage}[c][0.20\textheight][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}%
+      \centering\color{codegray}\small
+      \textbf{Capture à insérer}\\[0.6em]
+      \texttt{\detokenize{#1}}%
+    \end{minipage}}%
+}
+\let\includegraphicsoriginal\includegraphics
+\renewcommand{\includegraphics}[2][]{%
+  \IfFileExists{#2}{\includegraphicsoriginal[#1]{#2}}{\capturemanquante{#2}}%
+}

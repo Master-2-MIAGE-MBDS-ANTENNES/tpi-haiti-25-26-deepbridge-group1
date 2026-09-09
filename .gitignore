@@ -48,8 +48,14 @@ __pycache__/
 # chaque nouveau document, les exclure tous ne demande rien.
 docs/*.tex
 !docs/preambule-deepbridge.tex
+!docs/preambule-rapport.tex
 docs/*.pdf
 !docs/studies/*.pdf
+# Une exception : le rapport de projet est un livrable, un correcteur doit le trouver dans
+# le dépôt sans avoir à installer pandoc et MacTeX. Il reprend deux des figures d'imagerie
+# de `docs/images/`, déjà versionnées et assumées comme telles — le rapport explique
+# pourquoi, et à quelle condition ce choix se renverse.
+!docs/rapport.pdf
 
 # Images produites par plantuml à partir des .puml
 docs/diagrammes/*.png
@@ -67,3 +73,7 @@ docs/*.synctex.gz
 # Figures issues des notebooks : ce sont des coupes de scanner de patients. Elles se
 # régénèrent avec ml/notebooks/04-continuite-du-masque.ipynb.
 docs/images/
+
+# Schémas du support de soutenance : dérivés de docs/soutenance/figures.py, et déjà
+# embarqués dans le .pptx, lui versionné. Les garder en double n'apporte rien.
+docs/soutenance/figures/

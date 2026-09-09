@@ -32,9 +32,14 @@ qui les feraient changer sont documentés dans [docs/decisions.md](docs/decision
 | `ml/` | Worker ML Python (à venir) |
 | `infra/` | Orchestration Docker (`docker-compose.yml`, realm Keycloak) |
 | `data/` | Données partagées API/ML — non versionné, voir `data/README.md` |
-| `docs/` | Documentation — [installation](docs/installation.md), [rapport technique](docs/rapport-technique.md), [décisions](docs/decisions.md), [plan segmentation](docs/plan-implementation-segmentation.md), [méthode & état de l'art](docs/methode-segmentation.md), [feuille de route et *definition of done*](docs/feuille-de-route.md), [bifurcation](docs/bifurcation.md), [repérage YOLO](docs/reperage-yolo.md), [contour actif](docs/contour-actif.md), [continuité du masque](docs/continuite-masque.md), [annotation 3D et entraînement](docs/annotation-3d.md), [flux d'une analyse](docs/flux-analyse.md), [comptes de test](docs/comptes-de-test.md), [fixtures frontend](docs/frontend-fixtures.md), [écran d'analyse et visionneuse DICOM](docs/frontend-viewer.md) |
+| `docs/` | Documentation — **[rapport de projet](docs/rapport.pdf)** et **[support de soutenance](docs/soutenance-deepbridge.pptx)** (les deux livrables), **[prise en main](docs/onboarding.md)** (à lire en premier), [installation](docs/installation.md), [rapport technique](docs/rapport-technique.md), [décisions](docs/decisions.md), [plan segmentation](docs/plan-implementation-segmentation.md), [méthode & état de l'art](docs/methode-segmentation.md), [feuille de route et *definition of done*](docs/feuille-de-route.md), [bifurcation](docs/bifurcation.md), [repérage YOLO](docs/reperage-yolo.md), [contour actif](docs/contour-actif.md), [continuité du masque](docs/continuite-masque.md), [annotation 3D et entraînement](docs/annotation-3d.md), [flux d'une analyse](docs/flux-analyse.md), [comptes de test](docs/comptes-de-test.md), [fixtures frontend](docs/frontend-fixtures.md), [écran d'analyse et visionneuse DICOM](docs/frontend-viewer.md) |
 
-Les `.md` de `docs/` sont la **source**. Les `.tex` et les `.pdf` n'y sont pas versionnés :
+Les `.md` de `docs/` sont la **source**. Les `.tex` et les `.pdf` n'y sont pas versionnés —
+sauf les deux livrables, `docs/rapport.pdf` et `docs/soutenance-deepbridge.pptx`. Onze figures
+d'imagerie sont versionnées dans `docs/images/` et le rapport en reprend deux : projections et
+coupes recadrées sur le cou, sans en-tête ni identifiant, gardées comme **preuve** des défauts
+décrits. Aucun DICOM, aucun masque, aucun identifiant n'est dans le dépôt. Le support de
+soutenance se refabrique lui aussi, depuis `docs/soutenance/build.js` :
 un artefact committé finit toujours par diverger de sa source sans que personne ne le voie,
 et certains PDF embarquent des figures de notebooks — c'est-à-dire des coupes de scanner de
 patients. Ils se régénèrent :
@@ -42,11 +47,14 @@ patients. Ils se régénèrent :
 ```bash
 cd docs && make            # tous les PDF
 make pipeline-analyse.pdf  # un seul
+make soutenance            # le .pptx de soutenance et ses schémas
 make diagrammes            # PNG et SVG depuis les .puml
 make clean                 # efface tout le dérivé
 ```
 
 Prérequis : `brew install pandoc plantuml && brew install --cask mactex-no-gui`.
+Pour le support de soutenance, il faut en plus `npm install -g pptxgenjs` et matplotlib,
+que `make` prend dans l'environnement de `ml/tools`.
 
 ## Lancer la stack
 
