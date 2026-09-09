@@ -1,8 +1,35 @@
-# DeepBridge — Rapport technique
+---
+title: "DeepBridge — Rapport technique"
+---
 
-**Projet** — Mesure de sténose carotidienne (NASCET) à partir d'angioscanners DICOM
-**Dataset** — CHU Nice, export 2020–2021 (acquisitions 2010–2017)
-**Date** — 17 août 2026
+## Abstract
+
+::: {lang=en}
+DeepBridge measures carotid stenosis (NASCET) from CTA studies. This report records the
+architecture and the corpus analysis, and above all the reasons behind each decision.
+
+Two measured results shape everything else.
+
+The first is negative and will not change. The CHU Nice corpus carries no annotation at
+all: 138,008 DICOM headers were read, and not one segmentation or measurement object came
+back — no RTSTRUCT, no SEG, no structured report holding a radiologist's NASCET. There is
+no Dice to compute and no ground truth to measure against. Any supervised finetuning has
+to start by producing the labels.
+
+The second was negative and no longer is. Linking the 150 imaging studies to the 651
+clinical rows looked unrecoverable by inference: matching on sex and dates is unique for
+only 22% of studies. The key was in the data. The `CODES` column of the spreadsheet names
+the study folder, and it matches 149 studies out of 150 — confirmed by two independent
+signals.
+
+Between those two, the measurement chain was corrected. Cervical cropping could land on
+the skull, and the internal carotid mask touched the last slice of the volume in 50 sides
+out of 54, so the NASCET denominator was being read on a truncated vessel. 134 of the 135
+carotid CTA series have gone through the chain, 122 of them with a usable measurement. The junction between the two TotalSegmentator tasks
+still breaks on 37 of those 54 sides; repairing that mask in the viewer is the current
+work. The measurements are mechanically sounder than they were — they are not validated,
+and cannot be until a ground truth exists.
+:::
 
 ---
 
@@ -29,8 +56,8 @@ devra commencer par produire les étiquettes.
 Le second était négatif et ne l'est plus. La correspondance entre les 150 études d'imagerie
 et les 651 lignes cliniques semblait irrécupérable par inférence, et le rapport a longtemps
 conclu qu'il fallait la demander au CHU. Elle a finalement été trouvée dans les données
-elles-mêmes : la colonne `CODES` de l'Excel porte la date d'intervention, ce qui relie
-**149 études sur 150**, vérifié par deux signaux indépendants (§5.4). C'est ce qui rend
+elles-mêmes : la colonne `CODES` de l'Excel porte le nom du dossier d'étude DICOM, ce qui
+relie **149 études sur 150**, vérifié par deux signaux indépendants (§5.4). C'est ce qui rend
 l'étude morphologie / complications possible.
 
 ---
@@ -165,6 +192,8 @@ Dans la vue comparée, chaque colonne est identifiée par `analysis.model_varian
 par l'ordre du tableau** : les deux POST partent quasi simultanément et le polling se fait
 par identifiant.
 
+![Le sélecteur de variante sur l'écran d'analyse](images/ecran-selecteur-variante.png){width=100%}
+
 Un défaut préexistant a été corrigé au passage : `handleLaunch` lisait `selectedSerie` sans
 l'avoir en dépendance de `useCallback`. Changer de série après avoir choisi le patient
 pouvait poster l'ancien chemin.
@@ -180,6 +209,8 @@ finetuned  droite = 69 % (severe)     gauche = 29 % (mild)
 Les deux variantes renvoient des mesures **délibérément différentes** dans le bouchon : si
 elles étaient identiques, la vue comparée serait invérifiable.
 
+![Vue comparée : les deux variantes côte à côte, chaque colonne identifiée par `model_variant`](images/ecran-vue-comparee.png){width=100%}
+
 ### 3.4 Le modèle finetuné n'existe pas encore
 
 Il est traité comme un **emplacement déclaré** : entrée de registre plus chemin de poids
@@ -193,7 +224,9 @@ colonnes identiques sans que personne ne comprenne pourquoi.
 ### 3.5 Recadrage cervical et mesure des diamètres — trois corrections mesurées
 
 Le pipeline réduit la série au cou avant l'inférence, puis mesure les diamètres par sphère
-inscrite. Trois défauts y ont été trouvés et corrigés en août 2026. Chacun était **silencieux** :
+inscrite le long de l'axe du vaisseau ; mesurer ainsi, axe d'abord et section ensuite, est
+la démarche que suit aussi la quantification de sténose carotidienne sur angioscanner
+décrite par [@Tang2013]. Trois défauts y ont été trouvés et corrigés en août 2026. Chacun était **silencieux** :
 aucun ne levait d'erreur, tous produisaient des chiffres plausibles et faux.
 
 **a) Le recadrage pouvait tomber sur le crâne.** Le critère retenait la *plus longue* plage
@@ -355,6 +388,11 @@ image/masque. Il faudra **créer** les labels. L'option la moins coûteuse est d
 pseudo-labels avec TotalSegmentator puis de les faire corriger (~10–15 min par cas au lieu
 de 30–60 min pour une annotation *ex nihilo*).
 
+L'ordre de grandeur atteignable est connu : entraîné sur des contourages de radiologue, un
+modèle nnU-Net segmente les vaisseaux carotidiens avec un Dice de 0,974 et s'accorde avec
+les médecins sur le degré de sténose à Kappa 0,930 [@Zhu2022]. Ce résultat suppose
+exactement ce qui nous manque — 70 études contourées à la main.
+
 ### 5.4 La jointure clinique existe — colonne `CODES`
 
 > **Corrigé le 20 août 2026.** Nous concluions ici à l'absence de clé de jointure. C'est
@@ -442,7 +480,9 @@ fabrique pas. Préparer les données est une tâche humaine ponctuelle ; la fair
 | `match_clinical.py` | mesure le taux d'unicité de la jointure clinique → `join_report.csv` |
 | `extract_studies.py` | extrait un échantillon, en ne gardant que la série TSA |
 
-134 des 135 études TSA ont depuis été extraites et mesurées ; les 15 premières, visibles à l'identique dans les deux conteneurs sous
+134 des 135 études TSA ont depuis été extraites et passées à la chaîne de mesure — 122
+en ressortent mesurées (§7). Elles sont visibles à
+l'identique dans les deux conteneurs, sous
 `/data/dataset/scan/<étude>/<série>/`. Le chemin descend **jusqu'au niveau série** : un
 dossier contient exactement une série, sans ambiguïté pour `dicom_path`.
 
@@ -457,7 +497,9 @@ importance, comme le montre le premier point ci-dessous.
 ### Ce qui fonctionne de bout en bout
 
 `ml/tools/integration_check.py` exerce les services entre eux une fois la stack debout —
-19 contrôles, code de retour non nul si l'un échoue. **12 passent.**
+une vingtaine de contrôles, code de retour non nul si l'un échoue. **12 passaient au matin du
+30 août, 16 le soir même.** Le décompte n'a pas été relevé depuis : c'est la première chose à
+refaire avant de conclure quoi que ce soit de cette section.
 
 - Une série DICOM porte **le même chemin dans `api` et dans `ml`**. C'est le pari
   d'architecture central — un `dicom_path` écrit par l'API doit se résoudre à l'identique
@@ -469,6 +511,8 @@ importance, comme le montre le premier point ci-dessous.
 - Le repli finetuné → base est **annoncé** : `model_used` diffère de `model_requested`, et
   la raison figure dans `warnings`.
 - Keycloak protège les routes : 401 sans jeton, 200 avec.
+
+![Résultat d'une analyse : NASCET, ECST et gradation ; plus bas, `success_probability` et `complication_risk` sous leur badge « valeurs de démonstration »](images/ecran-resultat-analyse.png){width=100%}
 
 ### Deux défauts qui ont empêché ce résultat jusqu'au 30 août
 
@@ -483,20 +527,49 @@ Ils méritent d'être rapportés parce qu'ils illustrent la limite des contrôle
 Le branchement du worker était écrit, relu et fusionné depuis plusieurs jours. Il n'avait
 jamais fonctionné. C'est la raison d'être du contrôle d'intégration.
 
+### Ce qui a été fait depuis cet instantané
+
+Le tableau de cette section annonçait dix chantiers ouverts le 30 août. **Sept sont
+tombés**, et l'un d'eux commandait les autres.
+
+**Le verrou principal est levé.** `ml/measurement/` importait `ml/tools/`, que le
+`Dockerfile` ne copie pas : en conteneur, seul le bouchon était atteignable. Cinq modules —
+lecture DICOM, bornage cervical, segmentation, cache d'empreinte, mesure des diamètres —
+sont passés dans **`ml/imaging/`**, paquet copié par l'image au même titre que `domain/`,
+`models/` et `measurement/`. Un garde-fou d'import fait désormais échouer `docker build` si
+la chaîne en sort. **Les diamètres servis proviennent du DICOM** ; le bouchon subsiste en
+repli, toujours annoncé dans `warnings`.
+
+| Chantier | Où il en est |
+|---|---|
+| `warnings` remontés jusqu'à l'API | **fait**, sur cinq sauts : worker → `MlWorkerAnalysisEngine` → entité `Analysis` (deux migrations) → `AnalysisDto` → `WarningsPanel` |
+| Routes `/dataset/series`, `/segment/status`, `/analysis/{id}/outputs` | **servies** par le backend, sous authentification. `fixture_server.py` n'est plus le seul serveur |
+| Écriture des sorties par le worker | **faite** — `analysis_bundle.build` est appelé depuis la chaîne de mesure, `OUTPUT_ROOT` est injecté et n'est plus une constante morte |
+| `/data/derived` | **monté en écriture** dans le service `ml` |
+| Parallélisme des analyses | **borné** : file de 500, un seul lecteur, traitement séquentiel, délai de 15 min par analyse. Au démarrage, les analyses restées `Running` repassent `Pending` et sont réenfilées |
+| Test bout en bout dans le navigateur | **exécuté**, et à plusieurs reprises — un clic, une propagation, un masque déposé et remesuré |
+| Correction du masque à la bifurcation | **livrée** : MedSAM2 branché sur la visionneuse, propagation en z (dix-sept coupes pour un clic), masque corrigé remesuré côté worker |
+
+S'y ajoute ce que le tableau du 30 août ne prévoyait pas : la pointe mémoire d'une analyse
+est tombée de **7,64 à 1,02 Gio** en mesurant les deux côtés en une passe, et une vague de
+durcissement du backend a apporté disjoncteur vers le worker, limitation de débit,
+suppression logique, index et recherche trigramme, journalisation corrélée et un projet de
+tests d'intégration sur conteneurs jetables.
+
 ### Ce qui reste
 
 | Sujet | État |
 |---|---|
-| Chaîne de mesure dans l'image du worker | **le verrou principal.** `ml/measurement/` importe `ml/tools/`, que le `Dockerfile` ne copie pas : en conteneur, seul le bouchon est atteignable. Les diamètres servis ne proviennent pas du DICOM, et le worker le dit dans ses `warnings` |
-| `warnings` remontés jusqu'à l'API | le worker les produit, le backend ne les transmet pas — un repli sur le bouchon est donc **invisible à l'écran** |
-| Routes `/dataset/series`, `/segment/status`, `/analysis/{id}/outputs` | absentes du backend (404). Servies aujourd'hui par `ml/tools/fixture_server.py` seul |
-| Écriture des sorties par le worker | `analysis_bundle` est complet mais n'est **jamais appelé** depuis `/analyze` ; `OUTPUT_ROOT` est une constante morte |
-| `/data/derived` | non monté dans le service `ml` — le cache de masques de l'adaptateur réel n'a pas d'emplacement |
-| Parallélisme des analyses | non borné : `_ = ProcessAsync(...)` est un *fire-and-forget*, et la file en mémoire perd ses travaux au redémarrage |
-| Re-seed après la correction du sexe | non fait — les **365 patients valent encore `M`** en base |
-| Modèle de prédiction des complications | non commencé. `success_probability` et `complication_risk` restent en dur ; l'interface les affiche sous un badge « valeurs de démonstration » |
-| Annotations pour le finetuning | à produire — **aucune n'existe dans le corpus**, 138 008 en-têtes lus |
-| Test bout en bout dans le navigateur | jamais exécuté |
+| **Lumière ou paroi ?** | **le verrou du moment.** MedSAM2 semble segmenter la lumière du vaisseau là où TotalSegmentator inclut la paroi. Si c'est le cas, une mesure révisée n'est pas comparable à une mesure machine, et le NASCET est biaisé. Se tranche à l'œil, avec le médecin |
+| Modèle de prédiction des complications | non commencé — seul des cinq items dans ce cas. `success_probability` et `complication_risk` restent en dur des deux côtés, sous un badge « valeurs de démonstration » |
+| Annotations pour le finetuning | à produire — **aucune n'existe dans le corpus**, 138 008 en-têtes lus. La boucle de correction existe désormais ; c'est le temps du médecin qui manque |
+| Re-seed après la correction du sexe | la lecture est corrigée dans le code depuis le 29 août, mais **rien ne force la reprise** des lignes déjà en base : le semeur s'arrête dès qu'un patient `CHU-` existe |
+| Points d'exclusion dans la visionneuse | le contrat porte `positive: false` ; aucun geste de l'interface ne l'émet |
+| `fixture_server.py` coupé | les routes existent ; reste à arrêter la fixture et à vérifier que les écrans tiennent |
+| Purge de `/data/outputs` | une analyse par série et par variante s'accumule |
+| Relais 404/422/501 replié en **503** | un `slice_count` hors bornes remonte au médecin en « service indisponible » |
+
+![Reprise d'un masque dans la visionneuse : un clic dans la lumière, le masque de la coupe en retour](images/ecran-viewer-masque.png){width=100%}
 
 ### Ce qui a été achevé depuis la version précédente de cette section
 
@@ -505,23 +578,25 @@ jamais fonctionné. C'est la raison d'être du contrôle d'intégration.
   15 séries.
 - La jointure clinique est établie et vérifiée par deux signaux indépendants.
 - Les notebooks sont versés **sorties vidées** : les 26 images qu'ils portaient sont des
-  coupes de scanner de patients.
-- Les `.tex` et les `.pdf` ne sont plus versionnés — `docs/Makefile` les régénère. Le `.tex`
-  qui traînait dans le dépôt avait 29 lignes de préambule de retard.
+  coupes de scanner de patients. **Onze d'entre elles ont ensuite été versées à part**, dans
+  `docs/images/`, et c'est un choix assumé : ce sont les seules preuves visuelles des défauts
+  que la documentation décrit. Elles sont recadrées sur le cou, sans en-tête ni identifiant.
+  Le choix se renverse si le dépôt devient public.
+- Les `.tex` ne sont pas versionnés — `docs/Makefile` les régénère. Le `.tex` qui traînait
+  dans le dépôt avait 29 lignes de préambule de retard. Les PDF non plus, hors le rapport de
+  projet, qui est un livrable.
 
 ### Défauts identifiés, non corrigés
 
-- `GET /patients/` sans paramètres renvoie **400** : `[FromQuery] int skip` et `int limit`
-  n'ont pas de valeur par défaut, donc la liaison échoue avant la ligne
-  `if (limit <= 0) limit = 20;` prévue pour ça. Le frontend passe toujours les deux, ce qui
-  masque le défaut.
-- **20 avertissements `NU1903`** au build : `System.IO.Packaging` 6.0.0 (via ClosedXML) et
-  `Microsoft.OpenApi` 2.0.0 présentent des vulnérabilités de sévérité haute.
-- `DicomUploadModal` envoie le champ `files` là où l'endpoint attend `file`, et sans
-  en-tête `Authorization`.
-- L'upload produit un **fichier** (`{patientId}/{guid}_{nom}`) là où une analyse porte sur
-  un **répertoire** de série : le chemin rendu par l'upload n'est pas utilisable tel quel
-  par `POST /analysis`.
+Trois des cinq défauts de cette liste ont été corrigés depuis. `GET /patients/` porte ses
+valeurs par défaut (`skip = 0`, `limit = 20`, bornés à 200). L'upload rend un **répertoire**
+de série, accepté tel quel par `POST /analysis`. Et le champ `files` au pluriel était en fait
+correct des deux côtés — l'endpoint lie une `IFormFileCollection` — la requête portant bien
+son en-tête `Authorization`. Restent :
+
+- Les avertissements **`NU1903`** au build : `System.IO.Packaging` via ClosedXML et
+  `Microsoft.OpenApi` présentent des vulnérabilités de sévérité haute. Les versions n'ont pas
+  bougé et aucune suppression n'est posée ; le décompte exact demande un `dotnet build`.
 - Le sens `0 = femme, 1 = homme` retenu au *seeding* est une **inférence** — ordre de
   l'intitulé de la colonne et ratio observé de 71 % — et non une donnée documentée. À faire
   confirmer par le médecin en charge du projet.
@@ -545,6 +620,13 @@ jamais fonctionné. C'est la raison d'être du contrôle d'intégration.
 
 Le détail de chaque décision, avec les conditions qui la feraient changer, est dans
 [`decisions.md`](decisions.md).
+
+---
+
+## Références
+
+::: {#refs}
+:::
 
 ---
 
@@ -574,10 +656,13 @@ poumon vu lors du bornage cervical, et minimum de diamètre au plancher de réso
 
 ## A.2 Frontend, backend, worker et Docker
 
-Le bloc rouge est **l'existant** : `DependencyInjection.cs` enregistre `MockAnalysisEngine`,
-et le conteneur `ml` n'est jamais appelé. Les blocs verts sont **la cible** : l'adaptateur
-HTTP vers `http://ml:8000/analyze` et les deux routes `/outputs`, dont aucune n'est écrite
-à ce jour.
+> **Ce diagramme est daté.** Il a été tracé quand `DependencyInjection.cs` enregistrait
+> encore `MockAnalysisEngine` : son bloc rouge montre cet état, et ses blocs verts la cible
+> — l'adaptateur HTTP vers `http://ml:8000/analyze` et les deux routes `/outputs`. **La
+> cible est atteinte** : l'adaptateur est branché, les routes sont servies sous
+> authentification, et le conteneur `ml` calcule réellement les analyses. Le diagramme reste
+> ici parce qu'il montre la structure des échanges, qui n'a pas changé ; seule la couleur
+> des blocs est à lire au passé.
 
 ```{=latex}
 \begin{landscape}
@@ -600,10 +685,11 @@ Ce fichier Markdown est la **source unique**. Le `.tex` et le `.pdf` en sont dé
 cd docs
 pandoc rapport-technique.md -s --from=markdown --columns=60 --to=latex \
   --include-in-header=preambule-deepbridge.tex \
+  --citeproc --bibliography=deepbridge.bib -M lang=fr \
   -V documentclass=article -V fontsize=11pt -V papersize=a4 -V lang=fr \
   -V title="\vspace{-1.5cm}\color{deepblue}\bfseries DeepBridge — Rapport technique" \
   -V author="Mesure de sténose carotidienne (NASCET) à partir d'angioscanners DICOM" \
-  -V date="Dataset CHU Nice, export 2020–2021 (acquisitions 2010–2017) \\\\[0.3em] 28 août 2026" \
+  -V date="Dataset CHU Nice, export 2020–2021 (acquisitions 2010–2017) \\\\[0.3em] 8 septembre 2026" \
   --syntax-highlighting=tango -o rapport-technique.tex
 xelatex rapport-technique.tex && xelatex rapport-technique.tex
 ```
@@ -612,6 +698,11 @@ Les blocs `` ```{=latex} `` de l'annexe A passent le `\begin{landscape}` tel que
 LaTeX ; ils n'ont pas d'effet en lecture Markdown. Le paquet `pdflscape` est chargé par
 `preambule-deepbridge.tex`, et **fait pivoter la page dans le PDF** plutôt que le seul
 contenu.
+
+Les captures d'écran encore absentes de `images/` ne bloquent pas la compilation :
+`preambule-deepbridge.tex` intercepte `\includegraphics` et dessine à la place un cadre
+portant le nom du fichier attendu. Déposer le PNG sous ce nom suffit à le remplacer, sans
+toucher au Markdown.
 
 Le quadruple antislash de `-V date` n'est pas une coquille : le shell en consomme la
 moitié, et pandoc doit recevoir `\\\\[0.3em]`. Avec deux antislashs, LaTeX reçoit

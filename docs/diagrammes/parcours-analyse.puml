@@ -1,0 +1,53 @@
+@startuml parcours-analyse
+' Le parcours d'une analyse, du point de vue du médecin — les six étapes de rapport.md §4.1.
+' Volontairement PLUS COURT que flux-frontend-backend-worker.puml : celui-ci montre les
+' conteneurs et les volumes, celui-là ne montre que ce que le médecin traverse. Un lecteur
+' qui découvre le projet doit pouvoir suivre le second sans avoir lu le premier.
+'
+' CONTRAINTE DE LISIBILITÉ, à ne pas défaire sans mesurer. Mis à la largeur du texte dans
+' le rapport, la police à l'écran vaut 12 pt × (largeur de texte en pt) ÷ (largeur du PNG
+' en pixels). À 1028 px de large, cela donnait 5,4 pt — illisible. Chaque libellé est donc
+' court À DESSEIN, et `maxMessageSize` force le retour à la ligne : c'est la largeur en
+' pixels, et elle seule, qui commande la taille de la police sur la page.
+'
+' Source de vérité : docs/flux-analyse.md §1 et §3, ml/app/main.py, ml/imaging/,
+' backend/DeepBridge.Api/Endpoints/.
+' Rendu : plantuml -tpng docs/diagrammes/parcours-analyse.puml
+
+skinparam backgroundColor #FEFEFE
+skinparam shadowing false
+skinparam BoxPadding 6
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 13
+skinparam maxMessageSize 165
+skinparam sequence {
+  ArrowColor #33475B
+  LifeLineBorderColor #99A7B8
+  ParticipantBorderColor #33475B
+  ParticipantBackgroundColor #EEF3F8
+  GroupBackgroundColor #F5F7FA
+  GroupBorderColor #99A7B8
+}
+
+actor "Médecin" as Doc
+participant "Écran" as FE
+participant "API .NET" as API
+participant "Worker ML" as ML
+
+== Lancer ==
+Doc -> FE : **1.** choisit un patient,\npuis une série
+FE -> API : **2.** POST /analysis
+API --> FE : identifiant tout de suite\n(l'écran n'attend pas le calcul)
+
+== Calculer ==
+API -> ML : **3.** POST /analyze
+ML -> ML : recadre au cou, segmente,\nligne centrale, trois diamètres\npar côté, écrit les sorties
+ML --> API : mesures + avertissements
+API -> API : **4.** enregistre les chiffres, le modèle\nréellement employé, la raison d'un échec
+
+== Restituer, puis reprendre ==
+API --> Doc : **5.** NASCET et ECST par côté, et les\naperçus qui montrent **où** ils sont pris
+Doc -> ML : **6.** un clic dans la lumière,\npuis propagation aux coupes voisines
+ML --> Doc : dix-sept coupes corrigées, **remesurées**,\nà côté de la mesure machine
+
+@enduml

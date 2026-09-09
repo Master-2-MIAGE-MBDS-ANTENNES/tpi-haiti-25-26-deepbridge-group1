@@ -1,0 +1,132 @@
+% Préambule propre au rapport de soutenance.
+%
+% Il est donné à pandoc APRÈS `preambule-deepbridge.tex` et a donc le dernier mot sur
+% la présentation : couleurs, titres, en-têtes, page de garde. Les huit autres documents
+% du dossier gardent la présentation d'origine — c'est la raison d'être de ce second
+% fichier plutôt que d'une modification du premier.
+%
+% Ce qu'il conserve du préambule commun : les caractères Unicode mappés, la police
+% monospace DejaVu, et l'interception des captures manquantes. Rien de tout cela n'est
+% une question de style.
+
+% ── Identité de couverture ───────────────────────────────────────────────────
+%
+% Ces valeurs vivent ici et non dans le Makefile : la page de garde les compose, et
+% une chaîne LaTeX qui traverse le shell puis make se paie en antislashs doublés.
+\newcommand{\rapportetablissement}{Université Côte d'Azur}
+\newcommand{\rapportformation}{Master 2 MIAGE --- MBDS, antenne Haïti}
+% Le diplôme est délivré par Côte d'Azur ; l'antenne est hébergée par la Faculté des
+% Sciences de l'UEH. Les deux institutions figurent donc en couverture, dans cet ordre.
+\newcommand{\rapporthote}{Faculté des Sciences --- Université d'État d'Haïti}
+\newcommand{\rapportannee}{Année universitaire 2025--2026}
+\newcommand{\rapportsoustitre}{Une plateforme d'aide à la mesure de la sténose carotidienne\\et à l'analyse des données cliniques}
+\newcommand{\rapportencadrant}{Gregory Galli}
+\newcommand{\rapportnature}{Projet d'innovation}
+% Logo officiel de l'établissement, fond transparent. Il est versionné dans docs/images/
+% comme les figures : le rapport doit se recomposer sans accès au réseau.
+\newcommand{\rapportlogo}{images/logo-uca.png}
+\newcommand{\rapportlogohote}{images/logo-ueh.png}
+
+% ── Typographie de corps ─────────────────────────────────────────────────────
+%
+% pandoc charge `parskip` : aucun alinéa, une ligne blanche entre les paragraphes.
+% La convention d'un mémoire est l'inverse — alinéa, pas d'espace. Le texte y gagne
+% aussi en compacité, ce qui compte sous une limite de pages.
+\setlength{\parindent}{1.4em}
+\setlength{\parskip}{0pt plus 1pt}
+
+% Les listes de pandoc héritent de l'espacement des paragraphes : sans cela elles
+% s'aèrent deux fois plus que le texte qui les entoure.
+\usepackage{enumitem}
+\setlist{topsep=0.4ex, itemsep=0.2ex, parsep=0pt}
+
+% Légendes de figures et de tableaux : plus petites que le corps, étiquette en gras.
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf, labelsep=period, skip=6pt}
+
+% ── Titres : noirs, numérotés par LaTeX ──────────────────────────────────────
+%
+% Le bleu et le turquoise conviennent à une documentation interne, pas à un mémoire.
+% La numérotation vient de `--number-sections` : elle n'est plus tapée dans les titres
+% du Markdown, donc elle ne peut plus se désynchroniser d'un déplacement de section.
+\titleformat{\section}{\large\bfseries}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalsize\itshape}{\thesubsubsection}{0.7em}{}
+\titlespacing*{\section}{0pt}{2.6ex plus 1ex minus .2ex}{1.3ex plus .2ex}
+\titlespacing*{\subsection}{0pt}{2.0ex plus .8ex minus .2ex}{0.9ex plus .2ex}
+
+% ── En-tête et pied ──────────────────────────────────────────────────────────
+%
+% Folio en pied de page, centré, comme un mémoire imprimé — et non en tête à droite.
+\fancyhf{}
+\fancyhead[L]{\small\itshape DeepBridge --- Projet d'innovation}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+% `plain` s'applique aux pages de début de matière : même folio, sans filet ni titre.
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ── Page de garde ────────────────────────────────────────────────────────────
+%
+% Le gabarit pandoc appelle `\maketitle` juste après `\begin{document}` : on le
+% redéfinit plutôt que d'injecter une page avant lui, sinon la couverture arriverait
+% après le titre courant. `\@title`, `\@author` et `\@date` portent ce que le Makefile
+% a passé ; `\and` sépare les auteurs et devient ici un retour à la ligne.
+\makeatletter
+\renewcommand{\maketitle}{%
+  \begin{titlepage}
+    \centering
+    \vspace*{0.6cm}
+
+    % Les deux logos sur une même ligne, alignés sur leur milieu : le diplôme à gauche,
+    % l'établissement d'accueil à droite. `\includegraphicsoriginal` et non
+    % `\includegraphics` — le préambule commun intercepte ce dernier pour dessiner un
+    % cadre « capture manquante », ce qui n'a aucun sens pour un logo.
+    \noindent
+    \begin{minipage}[c]{0.52\linewidth}
+      \centering
+      \IfFileExists{\rapportlogo}{\includegraphicsoriginal[width=6.4cm]{\rapportlogo}}{}
+    \end{minipage}\hfill
+    \begin{minipage}[c]{0.40\linewidth}
+      \centering
+      \IfFileExists{\rapportlogohote}{\includegraphicsoriginal[width=3.6cm]{\rapportlogohote}}{}
+    \end{minipage}
+
+    \vspace{1.6em}
+
+    {\large \rapportformation\par}
+    \vspace{0.35em}
+    {\rapporthote\par}
+    \vspace{0.5em}
+    {\rapportannee\par}
+
+    \vfill
+
+    {\large\scshape\color{deepblue} \rapportnature\par}
+    \vspace{0.9em}
+    \rule{\linewidth}{0.8pt}\par
+    \vspace{1.1em}
+    {\Huge\bfseries \@title\par}
+    \vspace{1.1em}
+    {\large\bfseries \rapportsoustitre\par}
+    \vspace{1.1em}
+    \rule{\linewidth}{0.8pt}\par
+
+    \vfill
+
+    {\large\begingroup\renewcommand{\and}{\par\vspace{0.35em}}\@author\par\endgroup}
+
+    \vspace{2.2em}
+    {Encadrant : \textbf{\rapportencadrant}\par}
+
+    \vspace{2.2em}
+    {\@date\par}
+
+    \vspace*{1.2cm}
+  \end{titlepage}
+}
+\makeatother
+
+% Le sommaire commence sa propre page et le corps du texte aussi : le gabarit pandoc
+% enchaîne `\maketitle`, `\tableofcontents` puis le corps sans aucune coupure.
+\let\tableofcontentsoriginal\tableofcontents
+\renewcommand{\tableofcontents}{\tableofcontentsoriginal\clearpage}
