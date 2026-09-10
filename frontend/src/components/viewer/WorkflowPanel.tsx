@@ -320,7 +320,9 @@ export function WorkflowPanel({
                 : !segmentationChargee ? "Charger d'abord la segmentation"
                 : "Le pinceau écrit dans le masque de la pile : repasser en vue axiale"}
               className={`flex-1 px-2 py-1.5 text-[11px] rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                outil === o ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-300 hover:enabled:bg-slate-700"
+                // Pendant l'invite, le bouton gauche ne leur appartient plus : le dire.
+                outil === o && !invite.actif
+                  ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-300 hover:enabled:bg-slate-700"
               }`}
             >
               {o === "brush" ? "Pinceau" : "Gomme"}

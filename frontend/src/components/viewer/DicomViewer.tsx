@@ -94,6 +94,14 @@ const TOOLS: { id: PrimaryTool; label: string; hint: string }[] = [
   { id: "length", label: "Mesure",    hint: "Tracer un segment — distance en millimètres" },
 ];
 
+/** Phases de l'invite MedSAM2 pendant lesquelles une requête est EN COURS.
+ *
+ *  Elles survivent à l'activation comme à l'extinction : le clic est déjà parti au
+ *  worker, et se redéclarer « au repos » rouvrirait un second envoi qu'il refuse en 409.
+ */
+const requeteEnCours = (phase: "repos" | "envoi" | "propagation" | "erreur") =>
+  phase === "envoi" || phase === "propagation";
+
 type Chargement =
   | { etat: "attente" }
   | { etat: "init" }
@@ -763,12 +771,30 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
     }
   }, [analyse?.id, invite.clic, invite.phase, index, imageIds]);
 
+  /** Éteint l'invite. Le bouton gauche n'a qu'UN maître.
+   *
+   *  L'invite traite son clic elle-même, en dehors de cornerstone. Si elle restait active
+   *  pendant qu'un outil tient le bouton gauche, un seul clic ferait DEUX gestes sur le
+   *  même pixel : la retouche manuelle ET un envoi au worker. Tout ce qui réclame le
+   *  bouton gauche passe donc par ici d'abord.
+   *
+   *  `restoreTool` dit si l'outil cornerstone de la pile doit reprendre le bouton : faux
+   *  quand l'appelant vient justement d'en armer un autre — il le prend à la ligne
+   *  suivante —, vrai quand il arme le bouton d'un AUTRE groupe d'outils et laisse donc
+   *  celui de la pile libre.
+   */
+  const deactivatePrompt = useCallback((restoreTool: boolean) => {
+    if (!invite.actif) return;
+    if (restoreTool) setPrimaryTool(outil);
+    setInvite((v) => ({ actif: false, phase: requeteEnCours(v.phase) ? v.phase : "repos" }));
+  }, [invite.actif, outil]);
+
   /** Activer l'invite LIBÈRE le bouton gauche ; la quitter rend l'outil précédent. */
   const basculerInvite = useCallback((actif: boolean) => {
-    if (actif) libererBoutonPrimaire();
-    else setPrimaryTool(outil);
-    setInvite({ actif, phase: "repos" });
-  }, [outil]);
+    if (!actif) { deactivatePrompt(true); return; }
+    libererBoutonPrimaire();
+    setInvite((v) => ({ actif: true, phase: requeteEnCours(v.phase) ? v.phase : "repos" }));
+  }, [deactivatePrompt]);
 
   // Compteurs de coupe des vues reconstruites, rafraîchis quand une caméra bouge.
   useEffect(() => {
@@ -906,9 +932,24 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
   }, [patientId, series, serieId]);
 
   // ── Actions ────────────────────────────────────────────────────────────────
-  const choisirOutil = useCallback((o: PrimaryTool) => { setPrimaryTool(o); setOutil(o); }, []);
+  const choisirOutil = useCallback((o: PrimaryTool) => {
+    deactivatePrompt(false);          // l'outil armé juste après prend le bouton gauche
+    setPrimaryTool(o);
+    setOutil(o);
+  }, [deactivatePrompt]);
 
-  const choisirOutilMpr = useCallback((o: OutilMpr) => { setMprPrimaryTool(o); setOutilMpr(o); }, []);
+  const choisirOutilMpr = useCallback((o: OutilMpr) => {
+    deactivatePrompt(true);           // autre groupe d'outils : la pile reprend le sien
+    setMprPrimaryTool(o);
+    setOutilMpr(o);
+  }, [deactivatePrompt]);
+
+  /** Les vues reconstruites donnent le bouton gauche au curseur en croix, et l'invite
+   *  n'écrit que dans le masque de la pile : y passer l'éteint. */
+  const selectMode = useCallback((m: "axial" | "mpr") => {
+    if (m === "mpr") deactivatePrompt(true);
+    setMode(m);
+  }, [deactivatePrompt]);
 
   // Si le masque disparaît, l'outil de retouche ne doit pas rester armé.
   const majSegChargee = useCallback((charge: boolean) => {
@@ -1005,7 +1046,7 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
           ] as const).map((d) => (
             <button
               key={d.id}
-              onClick={() => setMode(d.id)}
+              onClick={() => selectMode(d.id)}
               title={d.hint}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                 mode === d.id ? "bg-slate-700 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -1028,7 +1069,7 @@ export default function DicomViewer({ serieInitiale }: { serieInitiale?: string 
                 ? "En MPR, le bouton gauche déplace le curseur en croix"
                 : t.hint}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                outil === t.id && mode === "axial"
+                outil === t.id && mode === "axial" && !invite.actif
                   ? "bg-sky-600 text-white"
                   : "bg-slate-800 text-slate-300 hover:enabled:bg-slate-700"
               }`}
