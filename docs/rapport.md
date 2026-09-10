@@ -220,7 +220,7 @@ l'item 4 est atteignable.
 
 ## L'équipe
 
-L'équipe réunit trois personnes et le projet s'est déroulé du 11 août au 8 septembre 2026,
+L'équipe réunit trois personnes et le projet s'est déroulé du 4 au 31 août 2026,
 soit quatre semaines. Les rôles ci-dessous ne sont pas déclaratifs : chacun décrit la couche
 effectivement portée.
 
