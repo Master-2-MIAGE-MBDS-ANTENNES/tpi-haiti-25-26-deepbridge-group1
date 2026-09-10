@@ -91,30 +91,28 @@ FE -> API : GET /analysis/{id}
 activate API
 API --> FE : AnalysisResponse
 deactivate API
-note right of API #FDEDED
-  **L'ÉCART D'AUJOURD'HUI.** Cette réponse ne porte
-  ni `artifacts` ni `source_series_uid`. Le panneau
-  cherche pourtant le masque dans `analyse.artifacts` :
-  contre l'API .NET, le bouton « Charger la
-  segmentation » n'apparaît donc JAMAIS, et tout ce
-  qui suit est inatteignable.
-
-  Le serveur de fixtures, lui, remplit ce champ — ce
-  qui a longtemps masqué l'écart.
+note right of API #FFF7E0
+  Cette réponse ne porte PAS les artefacts : les
+  lister coûterait une lecture de disque à chaque
+  sondage, et le sondage tourne toutes les deux
+  secondes.
 end note
 
-group #EDF7ED Ce qu'il faut : passer par la route qui existe
-  FE -> API : GET /analysis/{id}/outputs
-  activate API
-  API -> VOL : liste le lot (ro), sous liste blanche
-  API --> FE : [{name, kind, bytes, url}]
-  deactivate API
-  note right of API #FFF7E0
-    `kind: "dicom_seg"` porte l'URL du masque.
-    C'est ce que fait déjà l'écran Analyses ; la
-    visionneuse, elle, ne le fait pas encore.
-  end note
-end
+FE -> API : GET /analysis/{id}/outputs
+activate API
+API -> VOL : liste le lot (ro), sous liste blanche
+API --> FE : [{name, kind, bytes, url}]
+deactivate API
+note right of API #FFF7E0
+  `kind: "dicom_seg"` porte l'URL du masque. Le
+  panneau cherche le SEG dans `analyse.artifacts` :
+  la visionneuse les demande donc ici, une fois,
+  par la route prévue pour cela. Sans cet appel, le
+  bouton « Charger la segmentation » n'apparaissait
+  jamais contre l'API .NET — le serveur de fixtures
+  remplissant ce champ, l'écart est resté invisible
+  longtemps.
+end note
 
 Doc -> FE : « Charger la segmentation »
 FE -> API : GET /analysis/{id}/outputs/carotid_seg.dcm
