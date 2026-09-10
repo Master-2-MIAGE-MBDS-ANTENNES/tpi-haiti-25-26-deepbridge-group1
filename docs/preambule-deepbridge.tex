@@ -7,7 +7,11 @@
 % une page portrait. `pdflscape` fait pivoter la page DANS le PDF, pas seulement le
 % contenu — le lecteur n'a pas à tourner la tête. `lscape` seul ne le ferait pas.
 \usepackage{pdflscape}
-\usepackage{titlesec}
+% `nobottomtitles*` : sans cette option, titlesec laisse un titre tomber au ras du bas de
+% page. LaTeX interdit la coupure juste après un titre, si bien que le titre et ses premières
+% lignes sortent du papier — le folio se retrouve imprimé PAR-DESSUS le texte. Deux pages du
+% rapport et une de `contour-actif` en souffraient.
+\usepackage[nobottomtitles*]{titlesec}
 
 \definecolor{deepblue}{HTML}{0C4A6E}
 \definecolor{accent}{HTML}{0284C7}

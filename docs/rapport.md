@@ -1,80 +1,50 @@
+<!--
+CE FICHIER N'EST PLUS LA SOURCE DU RAPPORT.
+
+Depuis le 10 septembre 2026, le rapport de soutenance est rédigé directement en LaTeX :
+la source est `rapport.tex`, versionnée, et c'est elle que `make rapport.pdf` compile.
+Ce Markdown est conservé comme état d'origine de la conversion ; le modifier n'a plus
+aucun effet sur le PDF, et `make rapport-depuis-markdown` écraserait la rédaction faite
+depuis dans le .tex.
+-->
+
 ---
 title: "Conception et Développement de DeepBridge"
 ---
 
 ## Résumé {.unnumbered}
 
-La sténose carotidienne est un rétrécissement de l'artère qui irrigue le cerveau, causé
-par une plaque d'athérome. Au-delà d'un certain degré, elle expose à l'accident vasculaire
-cérébral, et l'ablation chirurgicale de la plaque devient bénéfique. Ce seuil n'est pas une
-appréciation : il vient d'un essai contrôlé qui a fixé du même coup la méthode de mesure —
-le NASCET — et l'indication opératoire [@NASCET1991].
+La sténose carotidienne est le rétrécissement de l'artère qui irrigue le cerveau, sous l'effet
+d'une plaque d'athérome. Au-delà d'un certain degré elle expose à l'accident vasculaire
+cérébral, et retirer la plaque devient bénéfique : la décision tient donc à un pourcentage,
+dont le seuil et la méthode de mesure — le rapport NASCET — proviennent d'un essai contrôlé
+[@NASCET1991].
 
-Toute la décision tient donc à un chiffre : *de combien l'artère est-elle rétrécie ?* Le
-radiologue l'obtient aujourd'hui à la main, en cherchant sur des centaines de coupes
-l'endroit le plus serré, puis l'artère saine en aval qui sert de référence. C'est long, et
-cela se refait à chaque examen. **DeepBridge produit ce chiffre de bout en bout et rend au
-médecin la décision, pas le tracé.**
+Plusieurs examens le détectent. L'écho-Doppler cervical vient en première intention, mais
+dépend de l'opérateur ; l'angiographie par soustraction numérique (DSA) a longtemps servi de
+référence, au prix d'un geste invasif ; l'angioscanner des troncs supra-aortiques (CTA) s'est
+imposé en pratique courante, non invasif et volumique ; l'angiographie par résonance magnétique
+(ARM) en est l'alternative sans irradiation. Ce travail part de l'angioscanner, parce que c'est
+ce dont dispose le service — et parce que le pourcentage s'y mesure encore à la main, coupe par
+coupe.
 
-Trois étapes, dont la deuxième est celle qui rend l'ensemble utilisable.
+Le problème résolu est celui-là : produire ce chiffre automatiquement, et le rendre vérifiable
+par le médecin. Deux obstacles s'y opposent — le corpus ne contient aucune annotation de
+référence, ce qui interdit tout entraînement supervisé, et les modèles pré-entraînés laissent
+un trou à la bifurcation, sur 37 côtés de 54, précisément là où siège la plaque.
 
-**1. Une première annotation, automatique — et incomplète.** TotalSegmentator
-[@Wasserthal2023] segmente les carotides en 3D sur le volume recadré au cou, sans
-entraînement ni annotation préalable. Le masque obtenu est exploitable, mais il a des trous :
-la carotide primitive et la carotide interne viennent de deux tâches distinctes,
-entraînées séparément à deux résolutions, et rien ne garantit qu'elles se rejoignent. Mesuré
-sur 54 côtés, **37 présentent une interruption à la bifurcation**, de 1 à 92 coupes. Or la
-bifurcation est précisément l'endroit où siège la plaque : le masque décroche là où il faut
-mesurer.
+La méthode proposée combine donc deux modèles. TotalSegmentator [@Wasserthal2023] segmente les
+carotides en 3D sans entraînement de notre part ; MedSAM2, successeur de MedSAM [@Ma2024],
+referme les trous qu'il laisse — un clic du médecin dans la lumière, propagé aux coupes
+voisines, en corrige dix-sept. Le masque corrigé est ensuite remesuré par la même chaîne que le
+masque machine, ce qui rend les deux comparables : le long de l'axe du vaisseau [@Tang2013], le
+diamètre est celui de la plus grande sphère inscrite dans la lumière, en millimètres, d'où le
+NASCET et l'ECST de chaque côté — et un refus motivé lorsque la mesure n'est pas fiable.
 
-**2. Une correction au clic, dans la visionneuse.** Le médecin voit le masque superposé à
-l'image, repère le décrochage et clique dans la lumière du vaisseau. MedSAM2 — successeur
-de MedSAM [@Ma2024] — rend le masque de la coupe, et l'invite se propage aux coupes
-voisines : un clic corrige dix-sept coupes au lieu d'en réclamer dix-sept. Sur les témoins,
-l'IoU atteint 0,75 et aucune coupe ne ressort vide dans l'interruption. Le médecin corrige un
-tracé, il n'en produit pas un.
-
-**3. Le calcul, sur le masque corrigé.** Il suit l'axe du vaisseau et non les coupes de
-l'écran [@Tang2013] : la ligne centrale est extraite du masque, puis en chaque point le
-diamètre est celui de la plus grande sphère inscrite dans la lumière — en millimètres, sur la
-grille native, jamais en pixels. Trois diamètres en sortent : au point le plus serré, sur
-l'artère distale saine, et au bulbe.
-
-```
-NASCET % = (1 − D_sténose / D_distal) × 100     référence : artère distale saine
-ECST   % = (1 − D_sténose / D_bulbe)  × 100     référence : diamètre du bulbe
-```
-
-Le système rend les deux, côté par côté, avec leur gradation — `< 50 %` mild, `50–69 %`
-moderate, `≥ 70 %` severe — et le seuil chirurgical à NASCET ≥ 50 %. Il refuse aussi de
-mesurer ce qu'il ne peut pas : une coupe à moins de 3 mm d'un bord de masque est déclarée non
-recevable et le motif s'affiche, plutôt qu'un chiffre rendu au jugé. Ces seuils sont des
-décisions cliniques et restent à valider par le médecin en charge du projet.
-
----
-
-Le second volet du sujet — relier la morphologie de l'artère aux suites de la chirurgie —
-s'est heurté au corpus lui-même : 150 études DICOM et 651 lignes cliniques anonymisées du
-CHU de Nice. Deux constats, tous deux mesurés, l'ont façonné plus que n'importe quel choix
-technique.
-
-Le premier ne bougera pas : **le corpus ne contient aucune annotation**. Les 138 008 en-têtes
-DICOM ont été lus un par un ; il n'en sort ni masque, ni contourage, ni rapport structuré
-portant un NASCET de radiologue. Il n'existe donc ni Dice calculable, ni valeur de référence
-contre laquelle valider une mesure — c'est la raison pour laquelle la correction passe par
-l'œil du médecin dans la visionneuse, et non par un score.
-
-Le second était négatif et ne l'est plus. Relier les images aux dossiers cliniques paraissait
-perdu : apparier par le sexe et les dates ne donne un candidat unique que pour 22 % des
-études. La clé était dans les données — la colonne `CODES` de l'Excel porte le nom du dossier
-d'étude, et **apparie 149 études sur 150**, ce que deux contrôles indépendants confirment.
-
-**Où en est la chaîne.** 122 études sortent avec un NASCET, un ECST et des diamètres en
-millimètres, et le calcul s'exécute dans le worker : la chaîne d'imagerie est entrée dans
-son image, le bouchon n'est plus qu'un repli annoncé (§4.5). Le médecin obtient donc la mesure
-sur une analyse, et de nouveau sur le masque qu'il vient de corriger. Aucune mesure n'est pour
-autant *validée* — sans masque de référence, on sait qu'elle est mécaniquement plus juste
-qu'elle ne l'était, pas qu'elle est juste.
+Sur 150 études du CHU de Nice et 651 lignes cliniques anonymisées, 122 études sortent avec un
+NASCET, un ECST et des diamètres en millimètres. Aucune mesure n'est pour autant validée
+cliniquement : sans masque de référence, la chaîne est mécaniquement plus juste que ce qui la
+précédait, sans qu'on sache qu'elle est juste.
 
 **Mots-clés** — sténose carotidienne · NASCET · angioscanner des troncs supra-aortiques ·
 imagerie DICOM · segmentation 3D · apprentissage profond · TotalSegmentator · MedSAM2 ·
@@ -83,47 +53,21 @@ correction de masque au clic · jointure imagerie–données cliniques
 ## Abstract {.unnumbered}
 
 ::: {lang=en}
-Carotid stenosis is a narrowing of the artery that supplies the brain, caused by an
-atherosclerotic plaque. Past a certain degree it exposes the patient to stroke, and surgical
-removal of the plaque becomes beneficial. That threshold is not a matter of opinion: it comes
-from a controlled trial that fixed both the measurement method — NASCET — and the
-surgical indication [@NASCET1991].
-
-The whole decision rests on one number: *how narrow is the artery?* Today a radiologist
-obtains it by hand, searching hundreds of slices for the tightest point and then for the
-healthy artery downstream that serves as reference. DeepBridge produces that number end to
-end, and hands the clinician the decision rather than the tracing.
-
-**First, an automatic mask.** TotalSegmentator [@Wasserthal2023] segments the carotids in 3D
-on a neck-cropped volume, with no training and no prior annotation. The mask is usable but
-incomplete: the common and internal carotid come from two separate tasks, trained
-independently at two resolutions, and nothing guarantees they meet. Measured on 54 sides,
-**37 show a gap at the bifurcation**, from 1 to 92 slices — exactly where the plaque sits.
-
-**Then, a correction by click.** The clinician sees the mask over the image and clicks inside
-the vessel lumen. MedSAM2 — successor to MedSAM [@Ma2024] — returns the mask for that slice,
-and the prompt propagates to neighbouring slices: one click fixes seventeen. IoU reaches 0.75
-on the controls, with no empty slice left in the gap.
-
-Then, the measurement, taken along the vessel axis rather than in screen slices
-[@Tang2013]: a centreline is extracted from the mask, and at each point the diameter is that
-of the largest sphere inscribed in the lumen — in millimetres, on the native grid, never in
-pixels. Three diameters follow — at the tightest point, on the healthy distal artery, and at
-the bulb — and from them NASCET and ECST, per side, with their grading. Slices closer than
-3 mm to a mask edge are declared not measurable, with the reason shown, rather than guessed.
-
-The second half of the subject — linking vessel morphology to surgical outcome — ran into the
-corpus itself. The 138,008 DICOM headers hold no annotation of any kind: no Dice to
-compute, no ground truth to measure against, which is why correction goes through the
-clinician's eye rather than a score. Linking images to clinical records looked lost too —
-matching on sex and dates is unique for only 22% of studies — until the `CODES` column of the
-spreadsheet turned out to name the study folder, matching 149 studies out of 150.
-
-122 studies come out with a NASCET, an ECST and millimetre diameters, and the chain now runs
-inside the worker itself — the stub is only an announced fallback. The clinician gets the
-measurement from an analysis, and again on the mask they have just corrected. No measurement
-is *validated* for all that: without a reference mask, we know it is mechanically sounder than
-it was, not that it is right.
+Carotid stenosis is the narrowing of the artery that supplies the brain, caused by an
+atherosclerotic plaque; past a certain degree it exposes the patient to stroke, and the
+decision to operate rests on a percentage whose threshold and measurement method — the NASCET
+ratio — come from a controlled trial [@NASCET1991]. It is detected by cervical duplex
+ultrasound, by digital subtraction angiography (DSA), long the invasive reference, and above
+all by CT angiography (CTA), the routine examination this work starts from — on which the
+percentage is still measured by hand, slice by slice. Producing that number automatically is
+the problem solved here, against two obstacles: the corpus holds no reference annotation, and
+pre-trained models leave a gap at the bifurcation, on 37 of 54 sides, exactly where the plaque
+sits. The proposed method combines two models: TotalSegmentator [@Wasserthal2023] segments the
+carotids in 3D with no training on our part, and MedSAM2, successor to MedSAM [@Ma2024], closes
+the gaps it leaves — one click, propagated to neighbouring slices, fixes seventeen. The
+corrected mask is re-measured by the same chain as the machine mask, along the vessel axis
+[@Tang2013] and by largest inscribed sphere, in millimetres. On 150 studies, 122 come out with
+a NASCET and an ECST; none is clinically validated at this stage.
 
 **Keywords** — carotid stenosis · NASCET · CT angiography · DICOM imaging · 3D segmentation ·
 deep learning · TotalSegmentator · MedSAM2 · click-based mask correction · imaging–clinical
@@ -132,11 +76,81 @@ record linkage
 
 ---
 
+```{=latex}
+\tableofcontents
+```
+
+# Définitions et terminologie {.unnumbered}
+
+Les termes ci-dessous reviennent tout au long du rapport ; ils sont définis ici une fois, et
+employés ensuite sans être redéfinis. La liste des sigles, en fin de section, est produite
+automatiquement à partir des déclarations du préambule.
+
+Sténose carotidienne
+:   Rétrécissement de la lumière de l'artère carotide sous l'effet d'une plaque d'athérome,
+    exprimé en pourcentage et commandant la décision opératoire.
+
+Bulbe carotidien
+:   Dilatation de l'artère à la bifurcation, là où la primitive se divise en interne et
+    externe. Il sert de référence au calcul ECST.
+
+Sphère inscrite
+:   En un point du vaisseau, la plus grande sphère entièrement contenue dans la lumière ; son
+    diamètre est le diamètre retenu en ce point, sans supposer aucune forme de section.
+
+Transformée de distance (EDT)
+:   Tableau donnant, pour chaque voxel du masque, la distance au fond le plus proche ; son
+    maximum sur une coupe est le rayon de la sphère inscrite.
+
+Espacement
+:   Dimensions physiques d'un voxel en millimètres, lues dans les en-têtes DICOM. Une série
+    cervicale est anisotrope : l'espacement en plan diffère de celui entre deux coupes.
+
+Ligne centrale
+:   Suite de points suivant l'axe du vaisseau, le long de laquelle le profil de diamètre est
+    calculé — et non les coupes de l'écran, qui coupent l'artère obliquement.
+
+Recadrage cervical
+:   Réduction déterministe de la série aux coupes du cou, bornée par les poumons et les sinus,
+    opérée avant toute inférence.
+
+Plancher de résolution
+:   Diamètre en deçà duquel une mesure n'est plus distinguable de la taille du voxel ; la
+    chaîne refuse alors de mesurer.
+
+Masque
+:   Volume d'étiquettes de même géométrie que la série, un entier par voxel désignant la
+    structure à laquelle il appartient.
+
+Annotation de référence
+:   Segmentation tracée à la main puis vérifiée par des experts, servant d'étalon à
+    l'entraînement comme à l'évaluation — le *gold standard*.
+
+Invite
+:   Point cliqué par le médecin dans la lumière, à partir duquel MedSAM2 rend le masque de la
+    coupe. Traduction de *prompt*.
+
+Propagation en z
+:   Report d'une invite aux coupes voisines par un prédicteur vidéo, qui conserve une mémoire
+    d'une coupe à l'autre.
+
+Révision
+:   Masque corrigé par le médecin, transporté comme objet DICOM SEG, déposé sous un numéro
+    propre à côté du masque machine et remesuré par la même chaîne.
+
+```{=latex}
+\printabbreviations[title=Sigles employés,style=mcolindex]
+```
+
+---
+
+---
+
 # Le sujet
 
 ## La demande
 
-Le sujet s'intitule **« Prédiction sur les risques de complications cardio-vasculaires »**,
+Le sujet s'intitule « Prédiction sur les risques de complications cardio-vasculaires »,
 avec le CHU, ECRIN et l'INRIA pour partenaires, et annonce un socle technique : *Web,
 Mobile, Big Data, Deep Learning, CNN*. Le CHU de Nice fournit la matière — un export
 d'angioscanners des troncs supra-aortiques et un tableur de suites opératoires.
@@ -145,62 +159,60 @@ Il porte sur les deux versants d'une même décision : poser le degré de sténo
 d'un patient donné, et chercher, sur la cohorte, si la morphologie de l'artère annonce les
 complications de l'endartériectomie qui suivra.
 
-## Ce que l'on mesure exactement
+## Définition de la grandeur mesurée
 
 Le NASCET compare le diamètre au point le plus serré à celui de l'artère saine, plus haut,
-là où elle a repris son calibre normal ; l'ECST prend le bulbe pour référence. Les formules
-sont au résumé. Trois conséquences en découlent, et elles commandent toute la partie
-technique de ce rapport.
+là où elle a repris son calibre normal ; l'ECST prend le bulbe pour référence :
 
-**Un NASCET est un rapport de deux longueurs, en millimètres.** Un pourcentage de pixels
-n'en est pas un.
+```
+NASCET % = (1 − D_sténose / D_distal) × 100     référence : artère distale saine
+ECST   % = (1 − D_sténose / D_bulbe)  × 100     référence : diamètre du bulbe
+```
 
-Les trois diamètres sont des positions le long de l'artère, pas des mesures dans une
-coupe. « Distal » et « bulbe » n'ont de sens que si l'on sait où l'on se trouve sur le
-vaisseau — donc en trois dimensions.
+Trois conséquences en découlent, et elles commandent toute la partie technique de ce rapport.
+La première tient à l'unité : un NASCET est un rapport de deux longueurs en millimètres, ce
+qu'un pourcentage de pixels n'est pas. La deuxième est géométrique, les trois diamètres
+désignant des positions le long de l'artère et non des mesures prises dans une coupe, puisque
+« distal » et « bulbe » n'ont de sens qu'en trois dimensions. La troisième est clinique : la
+gradation qui en découle — `< 50 %` mild, `50–69 %` moderate, `≥ 70 %` severe, seuil chirurgical
+à NASCET ≥ 50 % — relève d'une décision médicale. Ces valeurs sont marquées comme telles dans le
+code et devront être validées par le médecin en charge du projet.
 
-**La gradation qui en découle est une décision clinique.** Nous avons retenu `< 50 %` mild,
-`50–69 %` moderate, `≥ 70 %` severe, et le seuil chirurgical à NASCET ≥ 50 % ; ces valeurs
-sont marquées comme telles dans le code et doivent être validées par le médecin en charge
-du projet.
+## L'énoncé du sujet
 
-## Le sujet, tel qu'il a été posé
-
-L'énoncé compte **trois demandes**, dont la deuxième se décompose en trois.
+L'énoncé compte trois demandes, dont la deuxième se décompose en trois.
 
 | Demande | Ce qu'elle appelle |
 |---|---|
-| **1.** Conception et implémentation d'une plateforme Big Data d'imageries médicales | recevoir, stocker et servir des séries DICOM |
-| **2.** Conception d'un modèle de détection d'anomalies | trois travaux distincts, ci-dessous |
+| 1. Conception et implémentation d'une plateforme Big Data d'imageries médicales | recevoir, stocker et servir des séries DICOM |
+| 2. Conception d'un modèle de détection d'anomalies | trois travaux distincts, ci-dessous |
 | 2a — classification et catégorisation des images scanners (pré-op / post-op) | étiqueter chaque examen |
 | 2b — analyse des corrélations entre complications et critères morphologiques | relier l'image au devenir du patient |
 | 2c — entraînement et évaluation d'un modèle, sur les complications de sténoses carotidiennes | prédire le risque opératoire |
-| **3.** Assistance au diagnostic médical | rendre la mesure lisible et utilisable par un praticien |
+| 3. Assistance au diagnostic médical | rendre la mesure lisible et utilisable par un praticien |
 
-Ce rapport suit les **cinq travaux** que cette décomposition produit — 1, 2a, 2b, 2c, 3 — et
-les numérote « item 1 » à « item 5 » dans la partie Réalisations. C'est le même périmètre, à
-plat plutôt qu'en arbre : chacun se rend et se juge séparément.
-
-**Deux écarts avec l'énoncé, à dire d'emblée.** Le socle annoncé mentionne le **mobile** ;
-il n'y a pas d'application mobile, et le besoin ne s'est pas présenté — la mesure se lit sur
-un écran de radiologie, pas sur un téléphone. Et le titre du sujet met la **prédiction** au
-premier plan : c'est l'item 2c, le seul des cinq qui ne soit pas entamé, pour une raison
-mesurée que la section suivante expose.
+Ce rapport suit les cinq travaux que cette décomposition produit — 1, 2a, 2b, 2c et 3 —
+numérotés « item 1 » à « item 5 » dans la partie Réalisations : même périmètre, présenté à plat plutôt qu'en arbre,
+chaque item pouvant être rendu et jugé séparément. Deux écarts avec l'énoncé méritent d'être
+signalés dès maintenant. Le socle technique annoncé mentionne le mobile, mais le besoin ne s'est
+pas présenté : la mesure se lit sur un écran de radiologie. Le titre du sujet met par ailleurs
+la prédiction au premier plan alors qu'elle correspond à l'item 2c, le seul des cinq qui ne soit
+pas entamé — pour une raison mesurée qu'expose la section suivante.
 
 ## Deux faits mesurés qui réduisent le périmètre
 
-Le corpus a redéfini le sujet. Deux chiffres, établis par l'analyse et non par une
-appréciation, retirent leur objet à deux des cinq items.
+Le corpus a redéfini le sujet : deux chiffres établis par l'analyse retirent leur objet à deux
+des cinq items.
 
 | Fait mesuré | Conséquence |
 |---|---|
 | 148 des 149 scanners précèdent l'intervention | l'item 2 est sans objet au sens d'un classifieur : il n'y a pas d'examens post-opératoires à catégoriser. Un modèle entraîné sur 1 positif contre 148 négatifs n'est pas évaluable |
 | 12 complications à J30 parmi les études liées — 7 neurologiques, 4 AIT/AVC | l'item 3 se livre en étude descriptive, pas en apprentissage supervisé sur caractéristiques d'imagerie |
 
-Ce n'est pas un renoncement, et le rapport le traite comme un résultat : établir qu'une
-question ne peut pas être répondue avec les données disponibles est une réponse, à condition
-de le démontrer. Le versant purement clinique, lui, reste dimensionné — 87 événements à
-J30 sur 651 lignes — et c'est de ce côté que l'item 4 est atteignable.
+Ce n'est pas un renoncement : établir qu'une question ne peut pas être répondue avec les
+données disponibles est une réponse, à condition de le démontrer. Le versant purement clinique
+reste en revanche dimensionné — 87 événements à J30 sur 651 lignes — et c'est de ce côté que
+l'item 4 est atteignable.
 
 ---
 
@@ -208,9 +220,9 @@ J30 sur 651 lignes — et c'est de ce côté que l'item 4 est atteignable.
 
 ## L'équipe
 
-Trois personnes, du 11 août au 8 septembre 2026 — quatre semaines. Les rôles ci-dessous ne
-sont pas déclaratifs : chacun décrit la couche que la personne a effectivement portée, et non
-celle qu'elle s'était vu attribuer au départ.
+L'équipe réunit trois personnes et le projet s'est déroulé du 4 au 31 août 2026,
+soit quatre semaines. Les rôles ci-dessous ne sont pas déclaratifs : chacun décrit la couche
+effectivement portée.
 
 | Membre | Domaine principal | Empreinte dans l'historique |
 |---|---|---|
@@ -218,72 +230,39 @@ celle qu'elle s'était vu attribuer au départ.
 | Carlory Eliantus | Backend .NET | `DeepBridge.Infrastructure`, `.Application`, `.Api`, `.Domain` et leurs tests |
 | Ismael Romelus | Frontend | `frontend/src`, `frontend/public` |
 
-Le projet est encadré par Gregory Galli, à l'Université Côte d'Azur — Master 2 MIAGE
+Le projet est encadré par le professeur Gregory Galli, à l'Université Côte d'Azur — Master 2 MIAGE
 MBDS, antenne Haïti.
 
 ## La méthode de travail
 
-**Une branche et une pull request par sujet.** Aucun changement n'est arrivé sur la branche
-principale sans passer par une relecture ; rien n'y a été poussé directement.
+Chaque sujet a fait l'objet d'une branche et d'une pull request, et aucun changement n'a été
+fusionné sans relecture. La documentation est rédigée en Markdown, qui fait foi, et les PDF en
+sont dérivés par une chaîne reproductible ; seuls les livrables sont versionnés au format
+composé.
 
-**Les `.md` sont la source de vérité, les PDF en dérivent.** `docs/Makefile` fabrique chaque
-document avec pandoc et XeLaTeX. Ni les `.tex` ni les `.pdf` ne sont versionnés — un artefact
-committé finit par diverger de sa source sans que personne ne le voie — sauf le présent
-rapport, qui est un livrable et doit se lire sans installer la chaîne.
+Le traitement des images obéit à une règle explicite. Les figures versionnées sont des
+projections et des coupes recadrées sur le cou, dépourvues de tout identifiant ; nous les
+conservons parce qu'elles établissent les défauts décrits, un masque qui ne se referme pas ne se
+démontrant pas en prose. Le dépôt reste privé et pédagogique, et les DICOM, les masques comme le
+tableur clinique en sont absents. Chaque décision y est consignée avec la condition qui la
+ferait changer, et la *definition of done* suit les cinq items du sujet.
 
-**Sur les images d'imagerie, une position explicite.** Onze figures tirées des notebooks sont
-versionnées, et ce rapport en reprend deux. Ce sont des projections et des coupes recadrées
-sur le cou, sans en-tête ni identifiant. Nous les gardons parce qu'elles sont la preuve
-des défauts décrits — un masque qui ne se referme pas ne se démontre pas en prose. Le dépôt
-est privé et pédagogique ; les DICOM, les masques et le tableur clinique, eux, n'y sont pas.
-La condition qui renverserait ce choix est un dépôt public ou une diffusion hors de ce
-cadre : des données issues d'un CHU relèvent potentiellement de l'hébergement de données de
-santé, et le retrait devrait alors porter aussi sur l'historique.
-
-**Chaque décision est écrite avec la condition qui la ferait changer.** `docs/decisions.md`
-tient ce registre. Une décision sans condition de renversement est un dogme ; avec, c'est un
-choix révisable.
-
-**Une *definition of done* vérifiable par item.** `docs/feuille-de-route.md` est organisé
-selon les cinq items du sujet et non selon les couches techniques, parce que c'est au sujet
-qu'il faut rendre des comptes. Un critère qu'un tiers ne peut pas constater n'est pas un
-critère.
-
-**Identifiants en anglais, prose en français.** La règle est écrite dans `CLAUDE.md` à la
-racine et vaut pour tout code nouveau.
-
-## Les étapes qui ont compté
-
-| Date | Étape | Effet |
-|---|---|---|
-| 11/08 | Ouverture du dépôt de travail | — |
-| 19/08 | Revue des huit dépôts des promotions précédentes | fixe la méthode : 3D, pas 2D coupe par coupe (§3.1) |
-| 20/08 | Découverte de la colonne `CODES` | débloque l'item 3, qui était réputé perdu |
-| 21/08 | Correction du recadrage cervical et des diamètres | rend les NASCET exploitables (§4.3) |
-| 30/08 | Premier bout-en-bout réel API → worker | révèle deux défauts invisibles en relecture |
-| 01/09 | Propagation d'une invite MedSAM2 en z | un clic corrige dix-sept coupes |
-
-## Ce que la relecture ne voyait pas
-
-Un point de méthode mérite d'être isolé, parce qu'il a coûté plusieurs jours. Le branchement
-du worker ML était écrit, relu et fusionné depuis plusieurs jours. Il n'avait jamais
-fonctionné. `dotnet build` passait, la suite de tests Python passait, et le code se relisait
-bien. Deux défauts l'empêchaient (§4.5), et aucun des deux ne se voyait sans faire tourner
-les services ensemble.
-
-C'est la raison d'être de `ml/tools/integration_check.py`, écrit ensuite : une vingtaine de
-contrôles qui exercent les services les uns contre les autres une fois la stack debout, avec
-un code de retour non nul si l'un échoue. Une revue de code ne remplace pas une exécution.
+Une dernière leçon mérite d'être tirée : une revue de code ne remplace pas une exécution. Le
+branchement du worker ML, relu et fusionné depuis plusieurs jours, n'avait en réalité jamais
+fonctionné. `dotnet build` passait, les tests Python passaient, et deux défauts l'en empêchaient
+([§](#item-assistance)) sans qu'aucun soit visible tant que les services ne tournaient pas
+ensemble. Nous en avons tiré `ml/tools/integration_check.py`, une vingtaine de contrôles qui
+exercent les services les uns contre les autres.
 
 ---
 
 # État de l'art
 
-## Cinq ans de promotions précédentes
+## Les travaux des promotions précédentes
 
-Huit dépôts DeepBridge, de 2020-2021 à 2024-2025, ont été ouverts et lus le 19 août 2026.
-La question posée était simple : *qu'a-t-on déjà essayé, et pourquoi cela n'a-t-il pas
-abouti ?*
+Huit dépôts DeepBridge, couvrant les promotions de 2020-2021 à 2024-2025, ont été ouverts et
+lus le 19 août 2026 avec une question précise : qu'a-t-on déjà essayé, et pourquoi cela n'a-t-il
+pas abouti ?
 
 | Année | Ce que contient le dépôt | Segmentation ? |
 |---|---|---|
@@ -292,11 +271,9 @@ abouti ?*
 | 2024–2025 G3 | U-Net de G1, API Flask, % de sténose | oui |
 | 2024–2025 G2 et G4 | viewer DICOM C#, Random Forest exporté en ONNX | aucune |
 
-Deux tentatives réelles en cinq ans, la seconde reprenant le modèle de la première.
-Aucune n'a produit un NASCET exploitable, et les raisons sont lisibles dans le code plutôt
-que supposées.
-
-Six causes ressortent, toutes conséquences du même choix — mesurer coupe par coupe en 2D :
+En cinq ans, deux tentatives seulement ont porté sur la segmentation, la seconde reprenant le
+modèle de la première, et aucune n'a produit un NASCET exploitable. Six causes ressortent de la
+lecture du code, toutes issues du même choix : mesurer coupe par coupe en deux dimensions.
 
 | # | Cause | Ce qui manque |
 |---|---|---|
@@ -307,86 +284,52 @@ Six causes ressortent, toutes conséquences du même choix — mesurer coupe par
 | 5 | La formule n'est pas un NASCET | elle compare deux aires d'une même coupe |
 | 6 | « Distal » et « bulbe » n'existent pas | ce sont des positions le long de l'artère |
 
-Le sixième point est le seul qui compte vraiment : il n'est pas corrigeable dans le cadre
-2D. C'est ce qui a fixé notre méthode.
+La sixième est la seule qui soit rédhibitoire, puisqu'elle n'est pas corrigeable dans un cadre
+bidimensionnel. Elle a déterminé la méthode retenue ici.
 
-## Ce qui a été repris malgré tout
+## Les éléments repris
 
-La revue n'était pas à charge. L'idée de borner l'inférence au cou vient de G3, et elle
-est bonne : segmenter un volume entier coûte des minutes de CPU pour des structures dont on
-sait qu'elles sont dans le cou. Leur *critère* en revanche désigne le sommet du crâne sur ce
-corpus — reproduit tel quel, il retient la dernière coupe de la série. Nous l'avons remplacé
-par deux bornes anatomiques mesurées (§4.3). L'architecture C# → HTTP → service Python
-de G3 est également celle que nous retenons.
+Cette revue n'était pas menée à charge. L'idée de borner l'inférence au cou revient à G3 et
+elle est bonne : segmenter un volume entier coûte plusieurs minutes de CPU pour des structures
+dont on sait qu'elles sont cervicales. Leur *critère*, en revanche, désigne le sommet du crâne
+sur ce corpus, et nous l'avons remplacé par deux bornes anatomiques mesurées
+([§](#chaine-de-mesure)). Nous retenons également leur architecture C# → HTTP → service
+Python.
 
-## Juger une segmentation : Dice et IoU
+## Évaluer une segmentation en l'absence de référence
 
-Un masque de segmentation est un ensemble de voxels : ceux que la méthode déclare
-appartenir au vaisseau. Comparer une segmentation automatique $A$ à une segmentation de
-référence $B$ — tracée par un expert — revient donc à comparer deux ensembles, et deux
-mesures dominent la littérature d'imagerie médicale.
+Le coefficient de Dice et l'IoU comparent un masque automatique à un masque de référence, et
+trois de leurs limites pèsent sur notre usage. Le Dice est d'abord dominé par le volume, ce qui
+le rend incomparable d'une structure à l'autre. Il est ensuite aveugle à la topologie : un
+masque interrompu sur quinze coupes d'un vaisseau qui en compte trois cents ne perd que 5 % de
+son volume, conserve un excellent score et reste pourtant inutilisable pour un NASCET, la ligne
+centrale ne le traversant plus. C'est précisément le défaut relevé sur 37 des 54 côtés mesurés
+([§](#limites-outils)). Il indique enfin combien, mais pas où, alors qu'une erreur située sur le
+quart supérieur du vaisseau n'a pas les mêmes conséquences qu'une erreur au milieu.
 
-Le coefficient de Dice (*Dice similarity coefficient*, DSC) rapporte le double du
-recouvrement à la somme des deux volumes :
-
-$$\mathrm{DSC}(A,B) \;=\; \frac{2\,|A \cap B|}{|A| + |B|}$$
-
-L'IoU, ou indice de Jaccard, rapporte le recouvrement à l'union :
-
-$$\mathrm{IoU}(A,B) \;=\; \frac{|A \cap B|}{|A \cup B|}$$
-
-Les deux valent 1 quand les masques coïncident exactement et 0 quand ils sont disjoints. Le
-facteur 2 du Dice n'est pas décoratif : comme $|A| + |B| = |A \cup B| + |A \cap B|$, il
-compense le fait que l'intersection est comptée deux fois au dénominateur. Les deux mesures
-sont équivalentes au sens où l'une se déduit de l'autre :
-
-$$\mathrm{DSC} = \frac{2\,\mathrm{IoU}}{1 + \mathrm{IoU}}
-\qquad\text{et}\qquad
-\mathrm{IoU} = \frac{\mathrm{DSC}}{2 - \mathrm{DSC}}$$
-
-Elles classent donc les méthodes dans le même ordre, mais le Dice est toujours le plus
-élevé des deux : l'IoU de 0,75 cité plus loin correspond à un Dice de 0,86, et le Dice de
-0,974 d'un modèle entraîné correspond à un IoU de 0,949. Comparer un Dice à un IoU sans
-conversion fausse la lecture.
-
-Le Dice est majoritaire en imagerie médicale pour deux raisons. Il est plus indulgent que
-l'IoU sur les petites structures, où quelques voxels de bord pèsent lourd. Et il coïncide
-avec le score F1 de la classification voxel par voxel — la moyenne harmonique de la
-précision et du rappel — ce qui lui donne une lecture familière.
-
-Ce qu'un Dice ne dit pas, et qui compte précisément ici :
-
-- **Il est dominé par le volume.** Sur une carotide de quelques millimètres de diamètre, un
-  décalage d'un seul voxel sur tout le contour coûte beaucoup ; sur un foie, rien. Un Dice
-  n'est donc pas comparable d'une structure à l'autre — 0,97 sur un organe volumineux et
-  0,80 sur un vaisseau fin ne se rangent pas dans cet ordre-là.
-- **Il est aveugle à la topologie.** Un masque interrompu sur quinze coupes au milieu d'un
-  vaisseau qui en compte trois cents perd 5 % de son volume : son Dice reste excellent, et le
-  masque est pourtant inutilisable pour un NASCET, puisque la ligne centrale ne traverse
-  plus. C'est exactement le défaut que présentent 37 des 54 côtés
-  mesurés (§4.3) — un bon score aurait masqué le problème que
-  MedSAM2 vient corriger.
-- **Il dit combien, pas où.** Pour une mesure de sténose, une erreur sur le quart supérieur
-  du vaisseau — là où se prend $D_{\text{distal}}$, dénominateur du NASCET — n'a pas le même
-  effet qu'une erreur au milieu. Le Dice les additionne sans les distinguer.
-
-**Et surtout : ni l'un ni l'autre n'est calculable ici.** Les deux formules exigent $B$, une
-segmentation de référence. Le corpus n'en contient aucune (§4.3). L'IoU de 0,75 relevé sur
-MedSAM2 ne mesure donc pas une justesse : il mesure l'accord entre deux méthodes
-automatiques indépendantes, MedSAM2 et TotalSegmentator, sur des coupes témoins éloignées
-de la bifurcation où la seconde est réputée fiable. Près de la bifurcation, l'IoU tombe à
-0,09 — et cette chute décrit l'effondrement de la référence, non une faute du modèle. C'est
-pour cette raison que la validation passe, à ce stade, par le contrôle visuel du médecin et
-non par un score.
+Ni l'un ni l'autre n'est du reste calculable ici, faute de segmentation de référence. L'IoU de
+0,75 relevé sur MedSAM2 ne mesure donc pas une justesse mais l'accord entre deux méthodes
+automatiques indépendantes, sur des coupes témoins éloignées de la bifurcation ; près de la
+bifurcation il tombe à 0,09, ce qui décrit l'effondrement de la référence et non une faute du
+modèle. La validation passe donc, à ce stade, par le contrôle visuel du médecin.
 
 ## Les outils de segmentation disponibles
 
-Sans annotations, entraîner un réseau de zéro suppose d'abord de les produire. La question
-devient donc : *quel modèle pré-entraîné connaît déjà les carotides ?*
+En l'absence d'annotations, entraîner un réseau de zéro supposerait de les produire d'abord.
+La question se déplace alors : quel modèle pré-entraîné connaît déjà les carotides ? Deux
+modèles y répondent, et le projet les emploie tous les deux, l'un pour annoter, l'autre pour
+réparer. TotalSegmentator produit la première segmentation sans que nous ayons à l'entraîner. Il
+doit cette capacité à ce qui nous fait défaut : des structures segmentées à la main puis
+vérifiées par des experts sur des examens CT — l'annotation de référence, le *gold standard* —
+qui lui permettent de reconnaître les carotides sur nos angioscanners. MedSAM2, lui, ne segmente
+pas la série ; il en referme les trous. Un clic du médecin à l'endroit où le masque décroche
+rend le masque de la coupe, que l'invite propage ensuite aux coupes voisines
+([§](#propagation-z)). Le premier couvre donc tout le vaisseau sauf là où il compte le plus, et
+le second rend cet endroit mesurable ; aucun ne suffirait seul.
 
 | Outil | Ce qu'il apporte | Ce qu'il coûte |
 |---|---|---|
-| TotalSegmentator [@Wasserthal2023] | 117 structures anatomiques segmentées en 3D sur CT dans la version employée — 104 dans l'article fondateur — dont les carotides primitive et interne, sans entraînement | deux tâches distinctes, à deux résolutions, entraînées séparément — leur jonction n'est pas garantie (§4.3) |
+| TotalSegmentator [@Wasserthal2023] | 117 structures anatomiques segmentées en 3D sur CT dans la version employée — 104 dans l'article fondateur — dont les carotides primitive et interne, sans entraînement | deux tâches distinctes, à deux résolutions, entraînées séparément — leur jonction n'est pas garantie ([§](#limites-outils)) |
 | nnU-Net [@Isensee2021] | l'ossature qui configure seule son entraînement ; c'est ce sur quoi TotalSegmentator repose | suppose des paires image/masque, que nous n'avons pas |
 | MedSAM [@Ma2024], dont MedSAM2 est le successeur employé ici | segmentation guidée par un clic : une invite dans la lumière, un masque en retour | corrige, n'annote pas à l'échelle |
 
@@ -396,107 +339,75 @@ angioscanner avec un Dice de 0,974 et s'accorde avec les médecins sur le degré
 sténose à Kappa 0,930 [@Zhu2022]. C'est l'ordre de grandeur visé — et il suppose
 exactement ce qui nous manque : 70 études contourées à la main.
 
-Enfin, la mesure elle-même a une antériorité. Quantifier une sténose carotidienne sur
-angioscanner en suivant l'axe du vaisseau, puis en mesurant la section perpendiculairement,
-est la démarche décrite par [@Tang2013] — axe d'abord, section ensuite.
+La mesure elle-même a une antériorité : suivre l'axe du vaisseau puis mesurer
+perpendiculairement est la démarche décrite par Tang et coll. [@Tang2013].
 
-## Ce que la revue ne résout pas
-
-Aucune promotion n'a mesuré un diamètre carotidien en millimètres : aucune ne fournit de
-valeur de comparaison. La revue explique pourquoi les approches précédentes ne pouvaient
-pas aboutir ; elle ne valide pas la nôtre.
-
-Et le point le plus délicat reste entier : le bulbe carotidien n'a de classe dédiée dans
-aucun modèle disponible. Sur ce point, cinq promotions n'apportent rien.
+Deux questions restent entières au terme de cette revue. Aucune promotion n'ayant mesuré de
+diamètre carotidien en millimètres, aucune ne fournit de valeur de comparaison : l'état de l'art
+explique pourquoi les approches précédentes ne pouvaient pas aboutir, il ne valide pas la nôtre.
+Le point le plus délicat demeure par ailleurs sans réponse, puisque le bulbe carotidien ne
+dispose de classe dédiée dans aucun modèle disponible.
 
 ---
 
 # Les réalisations
 
-Cette partie suit les cinq items du sujet, et non les couches techniques. Elle s'ouvre
-toutefois sur le parcours complet d'une analyse : c'est lui que le médecin voit, et les cinq
-items n'en sont que les tranches.
+Cette partie suit les cinq items du sujet plutôt que les couches techniques, mais s'ouvre sur
+le parcours complet d'une analyse : c'est lui que le médecin voit, et les cinq items n'en sont
+que des tranches.
 
 ## Le parcours d'une analyse, du choix de la série au chiffre rendu
 
-**1. Le médecin choisit un patient, puis une série.** Les séries viennent de l'API, qui lit
-l'inventaire du corpus ; le chemin transmis descend jusqu'au niveau série, si bien qu'un
-dossier contient exactement une acquisition, sans ambiguïté.
+![Le parcours d'une analyse, du choix de la série au masque remesuré](diagrammes/parcours-analyse.png){width=76%}
 
-**2. L'API accepte, et rend la main tout de suite.** Elle valide la demande, crée l'analyse
-en `Pending`, la met en file et renvoie un identifiant. L'écran n'attend pas la fin du calcul :
-il interroge l'analyse par son identifiant et suit son statut.
+Le parcours est représenté figure 1. Le médecin choisit un patient puis une série ; l'API
+valide la demande, crée l'analyse en `Pending`, la met en file et rend aussitôt un identifiant
+que l'écran interroge pour suivre le statut. Le worker charge la série dans l'ordre anatomique,
+la recadre au cou, segmente les carotides, extrait la ligne centrale, mesure les trois diamètres
+de chaque côté puis écrit ses sorties. L'API enregistre l'ensemble, y compris ce qui s'est mal
+passé : le modèle réellement employé, les avertissements, et la raison d'un échec plutôt qu'un
+simple `Failed`. L'écran restitue le NASCET et l'ECST par côté, les aperçus qui montrent où
+chaque diamètre a été pris et les avertissements en tête de résultat ; si le masque décroche, le
+médecin le reprend d'un clic et le masque corrigé repart au worker pour revenir remesuré.
 
-**3. Le worker calcule.** Il charge la série dans l'ordre anatomique, recadre au cou entre
-poumons et sinus, segmente les carotides, extrait la ligne centrale, mesure les trois
-diamètres de chaque côté par sphère inscrite, puis écrit ses sorties — masques, aperçus,
-profil de diamètre, rapport.
+Une même règle traverse ces étapes : aucune couche ne fabrique une valeur qu'elle n'a pas
+mesurée. Un côté non mesurable remonte vide, et annoncé comme tel, plutôt que comblé par une
+estimation.
 
-**4. L'API enregistre tout, y compris ce qui s'est mal passé.** Les chiffres, le modèle
-réellement employé — qui peut différer de celui demandé — les avertissements, et la raison
-d'un échec plutôt qu'un simple `Failed`.
+## Apports pour le clinicien
 
-**5. L'écran restitue.** NASCET et ECST par côté avec leur gradation, les aperçus qui
-montrent où chaque diamètre a été pris, les avertissements en tête de résultat et non en bas
-de page, puis la visionneuse avec le masque superposé à l'image.
+Le geste change en premier lieu. Le système propose les trois positions, les montre sur
+l'image et donne les diamètres en millimètres : le médecin vérifie au lieu de tracer. La mesure
+gagne du même coup en reproductibilité. Là où deux praticiens ne posent jamais tout à fait le
+même trait, une série passée deux fois dans la chaîne rend le même chiffre — ce qui ne la rend
+pas pour autant *juste*, mais rend interprétable l'écart entre deux mesures.
 
-**6. Si le masque décroche, le médecin le reprend.** Un clic dans la lumière du vaisseau, le
-masque de la coupe revient, l'invite se propage aux voisines. Le masque corrigé repart au
-worker et revient remesuré — sous un nom de révision distinct, à côté de la mesure
-machine, jamais à sa place.
+Vient ensuite l'apport le plus utile, et le moins spectaculaire : le refus. Coupe trop proche
+d'un bord de masque, recadrage qui ne trouve pas les poumons, côté tombé au plancher de
+résolution — dans chacun de ces cas, le système s'abstient et dit pourquoi. Le coût de la
+correction diminue par ailleurs dans les mêmes proportions, dix-sept gestes au pinceau devenant
+un seul clic. La traçabilité, enfin, est préservée : une révision s'ajoute à la mesure machine
+au lieu de s'y substituer, de sorte qu'on peut établir qui a mesuré quoi, et quand, comme
+l'exige un dossier médical.
 
-Une règle traverse les six étapes : aucune couche ne fabrique une valeur qu'elle n'a pas
-mesurée. Un côté non mesurable remonte vide et annoncé, jamais comblé par une estimation.
-
-![Le parcours d'une analyse, du choix de la série au masque remesuré](diagrammes/parcours-analyse.png){width=100%}
-
-## Ce que cela change pour le médecin
-
-**Le geste.** Poser un NASCET demande aujourd'hui de parcourir des centaines de coupes pour
-trouver l'endroit le plus serré, puis de remonter chercher l'artère saine qui sert de
-référence, et de mesurer les deux. Le système propose les trois positions, les montre sur
-l'image, et donne les diamètres en millimètres. Le médecin vérifie au lieu de tracer.
-
-**La reproductibilité.** Deux lectures d'une même série par deux praticiens ne donnent pas le
-même trait ; la même série passée deux fois dans la chaîne donne le même chiffre. Cela ne la
-rend pas *juste* — cela rend l'écart entre deux mesures interprétable.
-
-**Le refus.** C'est peut-être l'apport le plus utile, et le moins spectaculaire. Une coupe
-trop proche d'un bord de masque, un recadrage qui ne trouve pas les poumons, un côté au
-plancher de résolution : le système refuse et dit pourquoi, au lieu de rendre un chiffre
-plausible. Un outil qui se tait quand il ne sait pas est un outil sur lequel on peut s'appuyer
-quand il parle.
-
-**Le coût de la correction.** Le décrochage du masque à la bifurcation fait dix-sept coupes.
-Le reprendre au pinceau, c'est dix-sept gestes ; ici c'est un clic. C'est ce qui rend la
-correction praticable en consultation plutôt qu'en séance dédiée.
-
-**La traçabilité.** Une révision ne remplace pas la mesure machine, elle s'ajoute à côté
-d'elle. On peut dire qui a mesuré quoi, et quand — ce qu'exige un dossier médical.
-
-**Ce que cela ne change pas, et qu'il faut dire.** Ce n'est pas un diagnostic, et ce n'est pas
-validé : le corpus ne contient aucune mesure de référence, donc rien n'établit que le chiffre
-rendu soit le bon. Les seuils de gradation eux-mêmes attendent l'accord du médecin en charge
-du projet. Le système épargne le tracé, pas la décision — et c'est délibérément dans cet ordre
-que tout est construit.
+Rien de tout cela ne vaut diagnostic et rien n'est validé ; les seuils attendent l'accord du
+médecin. Le système épargne le tracé, pas la décision, et cet ordre est délibéré.
 
 ## Item 1 — La plateforme
 
-**Architecture.** Un frontend Next.js, une API .NET en architecture hexagonale, un worker ML
-Python (FastAPI), PostgreSQL, Keycloak pour l'authentification, le tout orchestré par Docker
-Compose sous `infra/`.
+L'architecture retenue associe un frontend Next.js, une API .NET en architecture hexagonale,
+un worker ML Python (FastAPI), PostgreSQL et Keycloak, orchestrés par Docker Compose sous
+`infra/`.
 
-Deux couches proposées ont été retirées après analyse. Kong était du passe-plat pur :
-trois routes vers un seul upstream, aucun plugin, aucune authentification appliquée, alors
-que l'API valide elle-même les JWT Keycloak et gère son CORS. Caddy ne terminait le TLS que
-pour `localhost`, avec un certificat auto-signé. L'API a repris le port 8000 de Kong, si
-bien que le frontend n'a subi aucune modification. RabbitMQ et MinIO ont été écartés de
-la même façon : un broker ne transporterait qu'un GUID alors que l'état des jobs vit déjà
-dans une table durable, et le disque local suffit tant que l'hôte en fournit un persistant.
-Chaque retrait est écrit dans `decisions.md` avec la condition qui le ferait revenir.
+Quatre couches proposées ont été retirées après analyse — Kong, Caddy, RabbitMQ et MinIO —
+parce qu'aucune n'apportait ici ce qu'elle apporte ailleurs : passe-plat vers un seul upstream
+quand l'API valide elle-même ses JWT, TLS terminé pour le seul `localhost`, broker ne
+transportant qu'un GUID quand l'état des jobs vit dans une table durable, stockage objet que le
+disque local remplace. Chaque retrait est consigné avec la condition qui le ferait
+revenir.
 
-**La règle qui tient l'ensemble.** *Un chemin stocké doit se résoudre à l'identique dans
-tout conteneur qui le manipule.* Avant correction, l'API montait le corpus sur `/app/data`
+Une règle tient l'ensemble : *un chemin stocké doit se résoudre à l'identique dans tout
+conteneur qui le manipule.* Avant correction, l'API montait le corpus sur `/app/data`
 et le worker ne le montait pas du tout : au branchement, toutes les analyses auraient
 échoué en « fichier introuvable ».
 
@@ -511,27 +422,23 @@ et le worker ne le montait pas du tout : au branchement, toutes les analyses aur
 L'asymétrie encode la propriété : un seul service écrit à un endroit donné, et cela se
 vérifie en une commande.
 
-**Le durcissement, depuis.** La file d'analyses est bornée et relue au démarrage : les
-analyses restées `Running` après un arrêt repassent `Pending` et sont réenfilées, et une
-analyse qui dépasse son délai est abandonnée proprement plutôt que de tenir le worker. S'y
-ajoutent un disjoncteur vers le worker, une limitation de débit, la suppression logique des
-patients et des analyses, des index et une recherche trigramme, une journalisation corrélée,
-et un projet de tests d'intégration sur conteneurs jetables. Une file pleine répond 503
-plutôt que d'accepter ce qu'elle ne traitera pas.
+Le durcissement mené depuis a porté sur la file d'analyses, bornée et relue au démarrage, sur
+un disjoncteur vers le worker, une limitation de débit, la suppression logique, des index avec
+recherche trigramme et une journalisation corrélée. L'un d'eux s'est retourné contre la
+visionneuse : en affichant une série de 623 coupes, le plafond de 100 requêtes par minute a
+produit 867 réponses 429, donc un masque incomplet et une erreur d'écran qui ne nommait rien.
+Une protection dimensionnée pour des appels d'API ne convient pas à un transport d'images.
 
-**Le corpus.** 150 études, 195 séries, 148 patients distincts, dont 135 séries TSA —
-Troncs Supra-Aortiques, le seul angioscanner utile. Le corpus complet représenterait environ
-73 Go décompressé, ce qui ne tient pas sur le disque disponible : l'extraction se fait donc
-en flux, une étude à la fois dans un dossier temporaire dont on ne garde que la série
-utile. Pic disque : environ 1 Go, quel que soit le nombre d'études traitées.
-
-![Écran d'analyse : sélection de la série et de la variante de modèle](images/ecran-selecteur-variante.png){width=100%}
+Le corpus compte 150 études, 195 séries et 148 patients distincts, dont 135 séries TSA, le
+seul angioscanner utile. Ses 73 Go décompressés ne tiennent pas sur le disque : l'extraction se
+fait donc en flux, une étude à la fois, et seule la série utile est conservée. La pointe
+d'occupation reste ainsi d'environ 1 Go, quel que soit le nombre d'études traitées.
 
 ## Item 2 — La catégorisation pré-op / post-op
 
-**Étiquetable, mais non apprenable.** La jointure `CODES` fournit la date d'intervention,
-donc chaque étude reçoit son étiquette. C'est l'entraînement d'un classifieur qui est
-impossible, faute de positifs :
+Le corpus se révèle étiquetable sans être pour autant apprenable. La jointure `CODES` fournit
+la date d'intervention, et donc son étiquette à chaque étude ; c'est l'entraînement d'un
+classifieur qui devient impossible, faute de positifs :
 
 | Catégorie | Effectif |
 |---|---|
@@ -539,17 +446,17 @@ impossible, faute de positifs :
 | Post-opératoire par les dates | 1 |
 | Anatomie post-chirurgicale attendue (resténose, réintervention) | 4 |
 
-Cinq cas contre 144 : aucun modèle ne s'entraîne ni ne s'évalue là-dessus. L'item est donc
-livré comme une caractérisation descriptive et chiffrée du corpus. C'est un résultat, et
-il était impossible à connaître avant d'avoir établi la jointure.
+Cinq cas contre 144 : aucun modèle ne s'entraîne sur un tel déséquilibre. L'item est donc
+livré sous la forme d'une caractérisation descriptive du corpus, ce qui constitue en soi un
+résultat — et un résultat qu'il était impossible de connaître avant la jointure.
 
-## Item 3 — Morphologie et complications
+## Item 3 — Morphologie et complications {#item-morphologie}
 
-C'est l'item central, et c'est celui qui a le plus bougé.
+C'est l'item central du sujet, et celui dont le périmètre a le plus évolué.
 
 ### La jointure clinique
 
-L'appariement par déduction ne fonctionne pas. Testé sur 150 études contre 651 lignes avec
+L'appariement par déduction ne fonctionne pas — testé sur 150 études contre 651 lignes, avec
 `sexe identique` et `0 ≤ DI − StudyDate ≤ fenêtre` :
 
 | Fenêtre | Candidat unique | Ambigu | Aucun |
@@ -558,20 +465,15 @@ L'appariement par déduction ne fonctionne pas. Testé sur 150 études contre 65
 | 30 jours | 6,7 % | 91,3 % | 2,0 % |
 | 60 jours | 0,7 % | 98,0 % | 1,3 % |
 
-Élargir la fenêtre dégrade le résultat. La clé était absente du raisonnement, pas des
-données : la 24ᵉ et dernière colonne de l'Excel, nommée `CODES`, contient le nom du dossier
-d'étude DICOM. Croisée avec l'inventaire, elle apparie 149 études sur 150, une pour une.
+Élargir la fenêtre ne fait que dégrader le résultat. La clé manquait au raisonnement, non aux
+données : la 24ᵉ et dernière colonne de l'Excel, `CODES`, contient le nom du dossier d'étude
+DICOM et apparie 149 études sur 150, une pour une. Deux contrôles indépendants le confirment, là
+où un appariement aléatoire donnerait 50 % — le sexe DICOM concorde avec la colonne de l'Excel
+dans 137 cas sur 149 (91,9 %), et le scanner précède l'intervention dans 148 cas sur 149, avec
+une médiane de 17 jours.
 
-Deux contrôles indépendants le confirment :
-
-| Contrôle | Résultat | Attendu si l'appariement était aléatoire |
-|---|---|---|
-| Sexe DICOM vs colonne de l'Excel | 137/149 — 91,9 % | ~50 % |
-| Le scanner précède-t-il l'intervention ? | 148/149, médiane 17 jours | ~50 %, sans structure |
-
-La leçon que nous en tirons n'est pas statistique : nous avions listé les colonnes de
-l'Excel sans ouvrir la dernière. Avant de démontrer qu'une donnée manque, inspecter chaque
-colonne.
+La leçon à en tirer n'est pas statistique. Nous avions listé les colonnes de l'Excel sans ouvrir
+la dernière : avant de démontrer qu'une donnée manque, il faut inspecter chaque colonne.
 
 ### L'absence d'annotations
 
@@ -585,36 +487,92 @@ chacun des 138 008 fichiers DICOM.
 | Structured Report | NASCET saisi par le radiologue | 0 |
 | Classes hors nomenclature attendue | un type d'objet imprévu | 0 |
 
-Le second zéro compte autant que le premier : aucune classe inattendue, donc pas d'objet
-auquel nous n'aurions pas pensé. L'Excel ne contient par ailleurs aucune mesure d'imagerie.
+Le dernier zéro compte autant que les autres : aucune classe inattendue n'apparaît, ce qui
+écarte l'hypothèse d'un type d'objet auquel nous n'aurions pas pensé. L'Excel, de son côté, ne
+contient aucune mesure d'imagerie.
 
-### La chaîne de mesure, et trois corrections silencieuses
+### La méthode de calcul d'un diamètre
 
-Le pipeline réduit la série au cou, segmente avec TotalSegmentator, extrait la ligne
-centrale et mesure les diamètres par sphère inscrite le long de l'axe. Trois défauts y ont
-été trouvés. Chacun était silencieux : aucun ne levait d'erreur, tous produisaient des
-chiffres plausibles et faux.
+Le principe tient en une phrase : le diamètre d'une coupe est le double du rayon de la plus
+grande sphère inscrite dans le masque en cette coupe. Une transformée de distance euclidienne,
+`scipy.ndimage.distance_transform_edt`, rend pour chaque voxel du masque sa distance au fond le
+plus proche, c'est-à-dire le rayon de la plus grosse bille qui tienne à cet endroit ; le maximum
+sur une coupe donne le rayon cherché. Le calcul ne suppose aucune forme de section, ni cercle ni
+ellipse — un bulbe carotidien n'est pas un disque, et une sténose excentrée l'est encore
+moins.
 
-**a) Le recadrage tombait parfois sur le crâne.** Le critère retenait la *plus longue* plage
-sans air intra-corporel. Sur une étude du corpus, la plage du crâne compte 48 échantillons
-contre 44 pour le cou : le volume était recadré sur le cerveau, sans le moindre
-avertissement. Le cou est désormais la première plage calme au-dessus des poumons —
-une contrainte anatomique, pas une heuristique de longueur.
+L'unité, elle, vient du DICOM et non de la grille. La transformée reçoit `sampling=spacing`,
+c'est-à-dire l'espacement réel des voxels. Privée de cet argument, elle compte en voxels, et sur
+un volume anisotrope — 0,45 mm en plan pour 0,75 mm entre deux coupes — le nombre qu'elle rend
+ne désigne plus aucune longueur. On retrouve là le premier défaut relevé dans l'état de l'art,
+réduit à une ligne de code : un « diamètre » sans unité physique produit un NASCET dépourvu de
+signification (figure 2).
 
-**b) Le recadrage coupait l'artère à mesurer.** La borne haute s'arrêtait au début des
-sinus, alors que la carotide interne monte vers la base du crâne. Mesuré sur 54 côtés :
-dans 50 cas le masque touchait la dernière coupe du volume. Or `D_distal` — le
-dénominateur du NASCET — se prend sur le quart supérieur du profil, donc exactement à
-l'endroit de la coupure. Tous les pourcentages en étaient biaisés. La marge passe de 10 à
-40 mm.
+![La transformée de distance sur une section. Au centre, avec `sampling` : chaque voxel porte sa distance au fond en millimètres, et le maximum donne le cercle inscrit. À droite, sans `sampling` : le même calcul rend « 6 », un nombre de voxels — la forme qu'il désigne dans le patient n'est pas un cercle, mais l'ellipse en pointillés](images/mesure-edt.png){width=72%}
 
-**c) Les diamètres près d'un bord de masque étaient bornés par le bord.** La sphère inscrite
-étant calculée en 3D, son rayon près d'une extrémité est limité par l'extrémité et non par
-le vaisseau — d'où un « diamètre » de 0,60 mm sur une artère visiblement normale. Les
-coupes à moins de 3 mm d'un bord sont désormais déclarées non mesurables, écartées
-plutôt que rattrapées.
+Le passage en trois dimensions n'est pas un raffinement de confort. Un vaisseau cervical est
+oblique et sa section axiale est une ellipse, si bien qu'une formule d'aires y lit un diamètre
+trop grand : sur un fantôme de 6,00 mm incliné de 30°, elle rend 6,44 mm, soit +7 %, ce que la
+géométrie prédit exactement puisque le grand axe vaut `D / cos 30°`. C'est le cinquième défaut
+sous une autre forme, une formule d'aires appliquée à une coupe mesurant la coupe et non le
+vaisseau. La sphère inscrite, contrainte par toute la frontière et non par le seul plan de
+coupe, rend 5,91 mm sur ce même fantôme, contre 6,30 mm pour le cercle inscrit coupe par
+coupe.
 
-Effet mesuré, une même série avant puis après :
+Restent à choisir trois positions, et non trois coupes au hasard. Le profil compte une valeur
+par coupe quand le NASCET n'en demande que trois, que les définitions cliniques traduisent en
+règles géométriques le long de l'axe. `D_distal` est la médiane sur le quart supérieur du
+segment ; une médiane, parce qu'une référence saine ne doit pas dépendre d'une coupe aberrante.
+`D_bulbe` est le maximum sous ce segment et `D_sténose` le minimum entre les deux. Lorsque
+`D_sténose` tombe au plancher de résolution — deux voxels, soit la largeur d'un masque
+interrompu — la mesure est refusée plutôt que de produire une sténose de 85 % issue d'un trou
+(figure 3).
+
+![Les trois diamètres, et les fenêtres où ils sont cherchés. À gauche le masque d'un fantôme, à droite le profil mesuré ; la courbe pointillée est le diamètre vrai du fantôme, que la mesure suit à moins d'un quart de millimètre](images/mesure-segments.png){width=56%}
+
+Une dernière contrainte pèse sur ce calcul : il doit tenir dans la mémoire du worker. La
+transformée rend un tableau `float64` de la taille de son entrée, soit 1,29 Go sur une série de
+617 coupes en 512 × 512, pour une carotide qui occupe moins d'un centième du volume. Elle est
+donc calculée sur la boîte englobante du masque, bordée d'une couche de fond. Le résultat n'est
+pas seulement proche, il est identique : tout segment qui sort de la boîte traverse cette
+couche, de sorte que le fond le plus proche d'un voxel du masque s'y trouve déjà. Sur un
+vaisseau synthétique dans un volume de 200 × 512 × 512, le calcul demande 2,3 Mo et 0,04 s
+contre 419 Mo et 11,44 s, pour un résultat identique au bit près, que le test compare au calcul
+naïf sur le volume complet.
+
+Le détail — complexité, biais de discrétisation, sensibilité du NASCET à un demi-millimètre,
+et les questions que ce calcul appelle — est traité dans la documentation technique, dont ces
+figures sont issues. Elles sont calculées et non dessinées : le script appelle les fonctions du dépôt
+sur un vaisseau synthétique de diamètre connu.
+
+### La chaîne de mesure et trois corrections silencieuses {#chaine-de-mesure}
+
+La chaîne réduit la série au cou, segmente avec TotalSegmentator, extrait la ligne centrale
+puis mesure les diamètres par sphère inscrite le long de l'axe. Trois défauts y ont été
+découverts, tous silencieux : aucun ne levait d'erreur, et tous produisaient des chiffres
+plausibles mais faux.
+
+a) Le recadrage tombait parfois sur le crâne. Le critère retenait la *plus longue* plage sans
+air intra-corporel ; or sur une étude du corpus, la plage du crâne compte 48 échantillons contre
+44 pour le cou, et le volume se trouvait recadré sur le cerveau sans le moindre avertissement.
+Le cou est désormais défini comme la première plage calme au-dessus des poumons, ce qui est une
+contrainte anatomique et non une heuristique de longueur.
+
+b) Le recadrage coupait l'artère à mesurer. La borne haute s'arrêtait au début des sinus,
+alors que la carotide interne monte vers la base du crâne : sur 54 côtés examinés, le masque
+touchait la dernière coupe du volume dans 50 cas. Comme `D_distal`, dénominateur du NASCET, se
+prend sur le quart supérieur du profil, il tombait exactement à l'endroit de la coupure et tous
+les pourcentages en étaient biaisés. La marge est passée de 10 à 40 mm.
+
+c) Les diamètres proches d'un bord de masque étaient bornés par ce bord. La sphère inscrite
+étant calculée en trois dimensions, son rayon près d'une extrémité se trouve limité par
+l'extrémité elle-même plutôt que par le vaisseau, d'où un « diamètre » de 0,60 mm sur une artère
+visiblement normale. Les coupes situées à moins de 3 mm d'un bord sont désormais déclarées non
+mesurables et écartées, plutôt que rattrapées (figure 4).
+
+
+L'effet se mesure sur une même série, analysée avant puis après les trois corrections ;
+les deux côtés y changent de statut :
 
 | Côté | Avant | Après |
 |---|---|---|
@@ -622,104 +580,96 @@ Effet mesuré, une même série avant puis après :
 | gauche | non recevable — 0,60 mm au plancher de résolution | NASCET 59 %, sans avertissement |
 | masque | touche la dernière coupe | 216–519 sur 616 — l'artère est entière |
 
-Un côté rejeté comme artefact devient mesurable. Ces corrections suppriment des erreurs
-*mécaniques* ; elles ne rendent pas la mesure exacte. Sans masque de référence ni NASCET
-de radiologue, « plus mécaniquement juste » n'est pas « juste ».
+![La règle des bords en z, sur un masque troué de quatre coupes. En pointillés rouges, la sphère inscrite seule : elle plonge à 1,50 mm au bord du trou, sur une artère intacte. En bas, les trois tableaux booléens qui décident des coupes déclarées non mesurables](images/mesure-bords-z.png){width=52%}
 
-### Le résultat
+Un côté jusque-là rejeté comme artefact redevient mesurable. Ces corrections suppriment des
+erreurs *mécaniques* sans pour autant rendre la mesure exacte : en l'absence de masque de
+référence et de NASCET de radiologue, « plus mécaniquement juste » ne signifie pas « juste ».
+La figure 5 situe ces contrôles dans la chaîne du worker.
 
-`features.csv` couvre 134 des 135 études TSA : 122 mesurées, 11 en recadrage refusé,
-1 sans côté recevable. Le refus est une sortie normale, pas un échec silencieux.
+![Traitement d'une série DICOM dans le worker : les quatre couches, et surtout les endroits où la chaîne refuse — série absente, aucun poumon vu, diamètre au plancher de résolution. Le même diagramme, avec ses notes explicatives, accompagne la documentation technique](diagrammes/rapport-worker-serie-dicom.png){width=86%}
 
-Le décompte demande de distinguer deux univers, et les confondre a longtemps faussé notre
-propre suivi :
+### Les résultats de la mesure
 
-| Univers | Effectif |
-|---|---|
-| études du corpus | 150 |
-| études portant une série TSA, donc mesurables | 135 |
-| études appariées par la colonne `CODES` | 149 |
-| études retenues comme liées dans le rapport de jointure | 148 |
-| liées et mesurables | 133 |
+`features.csv` couvre 134 des 135 études TSA : 122 mesurées, 11 en recadrage refusé et 1 sans
+côté recevable. Le refus constitue ici une sortie normale de la chaîne, non un échec silencieux.
 
-> **Un écart d'une étude, non tranché.** La colonne `CODES` apparie 149 études sur 150, mais
-> le rapport de jointure n'en retient que 148 comme exploitables. La différence tient à un
-> `CODE` qui ne correspond à aucun dossier livré. Elle est sans effet sur les conclusions —
-> aucun effectif de cette section n'en dépend — mais elle doit être tranchée avec l'encadrant
-> avant qu'un chiffre de « liées » ne serve de dénominateur.
+Le décompte impose de distinguer deux ensembles que nous avons longtemps confondus. Le corpus
+compte 150 études, dont 135 portent une série TSA et sont donc mesurables ; 149 sont appariées
+par `CODES`, 148 retenues comme liées, et 133 sont à la fois liées et mesurables. Un écart d'une
+étude reste à trancher — la colonne `CODES` en apparie 149 quand le rapport de jointure n'en
+retient que 148, soit un `CODE` sans dossier livré. Il n'affecte aucune conclusion, mais devra
+être élucidé avant qu'un chiffre d'études « liées » ne serve de dénominateur.
 
-### Ce qui reste ouvert, et qui ne vient pas de nous
+### Les limites héritées des outils {#limites-outils}
 
 La carotide primitive et la carotide interne proviennent de deux tâches TotalSegmentator
-distinctes, à deux résolutions (1,5 mm et 0,75 mm), entraînées séparément : rien ne
-garantit qu'elles se rejoignent. Sur les mêmes 54 côtés, **37 présentent un trou à la
-jonction**, de 1 à 92 coupes. S'y ajoute l'absence de classe pour la carotide externe, qui
-laisse le modèle sans critère à la bifurcation.
+distinctes, exécutées à deux résolutions (1,5 mm et 0,75 mm) et entraînées séparément : rien ne
+garantit qu'elles se rejoignent. Sur les mêmes 54 côtés, 37 présentent un trou à la jonction,
+d'une à 92 coupes. À cela s'ajoute l'absence de classe pour la carotide externe, qui laisse le
+modèle sans critère à la bifurcation (figure 6).
 
-![Projection coronale d'une série du corpus : la carotide primitive (bleu) et la carotide interne (orange) viennent de deux tâches distinctes, et ne se rejoignent pas](images/bifurcation-coronale.png){width=34%}
+![Projection coronale d'une série du corpus : la carotide primitive (bleu) et la carotide interne (orange) viennent de deux tâches distinctes, et ne se rejoignent pas](images/bifurcation-coronale.png){width=26%}
 
 ## Item 4 — Le modèle de prédiction
 
-**Non commencé, et le rapport le dit plutôt que de le maquiller.** `success_probability` et
-`complication_risk` sont écrits en dur aux deux extrémités de la chaîne ; l'interface les
-affiche sous un badge « valeurs de démonstration ».
+Cet item n'a pas été commencé, et le rapport l'énonce plutôt que de le masquer :
+`success_probability` et `complication_risk` sont écrits en dur, sous un badge « valeurs de
+démonstration » à l'écran. Ce qui est en revanche établi, c'est lequel des deux modèles
+envisageables est faisable. Le modèle clinique — âge, sexe, caractère symptomatique et technique
+opératoire vers la complication à J30 — l'est, avec 651 lignes et 87 événements. Celui qui y
+ajouterait la morphologie ne l'est pas : 149 études et 12 événements le laissent
+sous-dimensionné.
 
-Ce qui est établi, en revanche, c'est lequel des deux modèles est faisable :
+Le critère d'évaluation est fixé d'avance, ce qui compte plus que le modèle : validation
+croisée, ligne de base explicite à battre, AUC et rappel plutôt qu'exactitude — avec 13 %
+d'événements, prédire toujours « pas de complication » atteint 87 % d'exactitude et ne sert à
+rien.
 
-| Modèle | Données | Faisable ? |
-|---|---|---|
-| clinique (âge, sexe, symptomatique, technique → complication J30) | 651 lignes, 87 événements | oui |
-| clinique + morphologie | 149 études, 12 événements | non — sous-dimensionné |
+## Item 5 — L'assistance au diagnostic {#item-assistance}
 
-Le critère d'évaluation est fixé d'avance, ce qui compte plus que le modèle lui-même :
-validation croisée, ligne de base explicite à battre, et AUC et rappel plutôt
-qu'exactitude — avec 13 % d'événements, un modèle qui prédit toujours « pas de
-complication » atteint 87 % d'exactitude et ne sert à rien.
+Le fonctionnement de bout en bout fait l'objet d'un contrôle automatique.
+`integration_check.py` exerce une vingtaine de vérifications sur la stack reconstruite : le
+30 août, 12 étaient au vert le matin, 19 sur 19 le soir une fois les sorties
+écrites et les routes servies. Une série porte le même chemin dans l'API et dans le worker ; un
+`POST /analysis` sur une série du corpus aboutit à `Completed`, le calcul revenant bien au
+worker ML ; un chemin inexistant est refusé par un 422 ; Keycloak protège les routes. Le script
+en compte une de plus depuis, si bien que le relevé est à rejouer avant d'en citer un état
+(figure 7).
 
-## Item 5 — L'assistance au diagnostic
+![Résultat d'une analyse : un NASCET par côté avec sa gradation, et sous chacun la réserve que la chaîne a émise — ici le masque interrompu à la bifurcation, qui explique pourquoi le minimum de diamètre ne doit pas être lu comme une sténose](images/screenshots/fin_analyse.png){width=58%}
 
-**Ce qui fonctionne de bout en bout.** Mesuré le 30 août, stack reconstruite :
-`integration_check.py` exerce une vingtaine de contrôles. Le compte au vert a progressé à
-chaque livraison — 12 sur 19 au matin du 30 août, 16 le soir même, puis 19 sur 19 une fois
-les sorties écrites et les routes servies. Le script en compte une de plus depuis ; le relevé
-est donc à rejouer avant d'en citer un état. Une série porte le même chemin
-dans l'API et dans le worker ; un `POST /analysis` sur une série du corpus aboutit à
-`Completed` et c'est le worker ML qui calcule ; un chemin inexistant est refusé par un
-422 au lieu de rendre un résultat ; le repli du modèle finetuné vers le modèle de base est
-annoncé dans les avertissements ; Keycloak protège les routes.
+Deux défauts que la relecture ne voyait pas ont bloqué ce résultat plusieurs jours.
+`ExistsAsync` n'appelait que `File.Exists`, faux pour un répertoire, si bien que tout
+`POST /analysis` sur une série du corpus rendait 404 ; et l'enregistrement par injection de
+dépendances reconstruisait le client HTTP sans son `BaseAddress`, d'où 125 analyses en échec
+sur « An invalid request URI was provided ».
 
-![Résultat d'une analyse : NASCET, ECST et gradation ; les probabilités restent sous leur badge « valeurs de démonstration »](images/ecran-resultat-analyse.png){width=100%}
+La correction du masque se fait avec le médecin. Le décrochage à la bifurcation n'est pas
+rattrapable au pinceau, puisqu'il s'agit d'un segment continu de 17 coupes d'un côté et de 14 de
+l'autre. MedSAM2 est donc branché sur la visionneuse : un clic dans la lumière rend le masque de
+la coupe, et l'invite se propage ensuite aux coupes voisines, ce qui revient à corriger dix-sept
+coupes pour un seul geste. Sur les témoins, l'IoU s'établit à 0,75 et aucune coupe ne ressort
+vide dans l'interruption (figure 8).
 
-Deux défauts que la relecture ne voyait pas, et qui ont bloqué ce résultat plusieurs
-jours :
+![MedSAM2 dans la visionneuse : le parcours guide le médecin, le clic est armé, et le segment où le masque s'écrira est rappelé avant le premier geste — « Écrit dans : Right carotid artery »](images/screenshots/viewer_medsam2.png){width=58%}
 
-| Défaut | Effet constaté |
-|---|---|
-| `ExistsAsync` n'appelait que `File.Exists`, faux pour un répertoire | tout `POST /analysis` sur une série du corpus rendait 404 |
-| l'enregistrement DI reconstruisait le client HTTP sans son `BaseAddress` | 125 analyses en échec — « An invalid request URI was provided » |
-
-**La correction du masque avec le médecin.** Le décrochage à la bifurcation n'est pas
-rattrapable au pinceau : c'est un segment continu de 17 coupes d'un côté, 14 de l'autre.
-MedSAM2 est branché sur la visionneuse — un clic dans la lumière rend le masque de la coupe
-— puis l'invite se propage aux coupes voisines : dix-sept coupes corrigées pour un clic.
-Sur les témoins, l'IoU est de 0,75 et aucune coupe ne ressort vide dans l'interruption.
-
-![Reprise d'un masque dans la visionneuse, sur une série de fixtures : un clic dans la lumière, le masque de la coupe en retour](images/ecran-viewer-masque.png){width=100%}
-
-### La propagation en z : un prédicteur vidéo, et non une boucle d'invites
+### La propagation en z : un prédicteur vidéo, et non une boucle d'invites {#propagation-z}
 
 Un clic ne concerne qu'une coupe, et l'interruption en compte dix-sept. Propager est donc
 nécessaire — mais la façon de le faire n'allait pas de soi, et c'est la décision de
 conception la plus structurante de ce volet.
 
-**La solution évidente est la mauvaise.** Appeler la segmentation en boucle sur les coupes
-voisines, en reportant le point de l'une à l'autre, produit des invites *indépendantes* :
-chacune repart de zéro et ignore que la coupe précédente contenait le même vaisseau. SAM2
-porte au contraire un prédicteur vidéo, qui conserve une mémoire d'une trame à l'autre.
-La profondeur $z$ y est traitée comme le temps l'est dans une vidéo — les coupes successives
-d'un vaisseau sont, de fait, les images successives d'un même objet qui se déforme lentement.
+La solution la plus évidente est aussi la moins bonne. Appeler la segmentation en boucle sur
+les coupes voisines, en reportant le point de l'une à l'autre, produit des invites
+*indépendantes* : chacune repart de zéro et ignore que la coupe précédente contenait déjà le
+même vaisseau. SAM2 propose au contraire un prédicteur vidéo, qui conserve une mémoire d'une
+trame à l'autre. La profondeur $z$ y est traitée comme le temps l'est dans une vidéo, les coupes
+successives d'un vaisseau étant les images successives d'un même objet qui se déforme
+lentement.
 
-Les deux ont été comparés sur la même interruption :
+Les deux approches ont été comparées sur une même interruption de dix-sept coupes, à partir du
+même clic et avec le même plafond de propagation :
 
 | | Boucle d'invites | Prédicteur vidéo |
 |---|---|---|
@@ -729,18 +679,16 @@ Les deux ont été comparés sur la même interruption :
 
 La boucle écrite à la main aurait donc produit un moins bon masque, pour plus de travail.
 
-**Seule la fenêtre est lue.** Une série cervicale compte plus de mille coupes ; en charger
-le volume entier pour en propager dix-sept ferait payer la mémoire d'une analyse complète
-pour un geste de correction. Le sens de propagation est celui de l'index de série —
-l'ordre exact dans lequel la visionneuse fait défiler — et non une orientation anatomique :
-le médecin désigne « au-dessus » ou « au-dessous » de la coupe qu'il regarde, ce qui est la
-seule chose qu'il ait à dire. Le plafond est fixé à 32 coupes voisines — soit une fenêtre
-de 33 avec la coupe d'invite, et c'est cette fenêtre que mesure le tableau ci-dessous. Il doit
-couvrir la plus longue interruption relevée (17), sinon la propagation s'arrêterait au milieu
-du défaut qu'elle vise.
+Seule la fenêtre utile est chargée. Lire les mille coupes d'une série pour n'en propager que
+dix-sept reviendrait à payer la mémoire d'une analyse complète pour un simple geste de
+correction. Le sens de propagation suit l'index de série : le médecin désigne « au-dessus » ou
+« au-dessous » de la coupe qu'il regarde, ce qui est la seule indication qu'on ait à lui
+demander. Le plafond a été fixé à 32 coupes voisines, de manière à couvrir la plus longue
+interruption relevée (17 coupes) ; en deçà, la propagation s'arrêterait au milieu du défaut
+qu'elle vise.
 
-**Ce que cela coûte, mesuré et non estimé.** Sur une même série, avec déchargement de l'état
-vers le CPU :
+Le coût de cette propagation a été mesuré, et non estimé. Sur une même série, avec
+déchargement de l'état vers le CPU :
 
 | Fenêtre | Durée | Pointe mémoire du conteneur |
 |---|---|---|
@@ -748,127 +696,141 @@ vers le CPU :
 | 33 coupes (le plafond) | 28,7 s | 2,04 Go (1,18 au repos) |
 | 33 coupes, machine chargée, via l'API | 104,7 s | 1,82 Gio sur 8 alloués |
 
-Ces chiffres ont eu deux conséquences directes. Le délai du client .NET est passé de 60 s
-à 3 minutes : 104,7 s l'auraient dépassé, et l'API aurait abandonné une propagation que le
-worker menait à bien. Et l'addition avec une analyse ne passait pas — 7,64 Gio plus
-2,04 Go dépassaient les 8 Gio du conteneur. C'est ce qui a motivé la mesure en une passe
-décrite plus bas, qui ramène l'analyse à 1,02 Gio.
+Ces chiffres ont eu deux conséquences directes. Le délai du client .NET est passé de 60 s à
+3 minutes : les 104,7 s l'auraient dépassé et l'API aurait abandonné une propagation que le
+worker menait pourtant à bien. Le cumul avec une analyse ne passait pas davantage, 7,64 Gio plus
+2,04 Go dépassant les 8 Gio du conteneur — c'est ce qui a motivé la mesure en une passe décrite
+plus bas, qui ramène l'analyse à 1,02 Gio.
 
-**D'où un verrou nommé, un seul travail lourd à la fois.** Le refus porte le nom de ce qui
-occupe la mémoire, sans quoi un message disant toujours « une analyse est en cours »
-mentirait dès qu'une propagation la tient. Une analyse patiente — c'est le livrable
-clinique, elle ne doit pas échouer ; un geste de correction est refusé immédiatement,
-parce que le médecin préfère un refus lisible à une requête qui pend. Le code de retour est
-un 409 et non un 503 : le service fonctionne, c'est l'état du moment qui s'y oppose.
+De là un verrou nommé, qui n'autorise qu'un seul travail lourd à la fois. Le refus porte le
+nom de ce qui occupe effectivement la mémoire, faute de quoi un message annonçant toujours
+« une analyse est en cours » mentirait dès qu'une propagation détient le verrou. Une analyse
+patiente, parce qu'elle constitue le livrable clinique et ne doit pas échouer ; un geste de
+correction est au contraire refusé immédiatement, le médecin préférant un refus lisible à une
+requête qui reste en attente. Le code de retour est un 409 et non un 503 : le service
+fonctionne, seul l'état du moment s'y oppose.
 
-**Un piège assumé.** La variante employée reçoit la pile de coupes déjà préparée, si bien
-que le prétraitement de SAM2 — mise à l'échelle, division par 255, normalisation ImageNet —
-est refait à la main, avec des constantes recopiées et non importées. Une normalisation
-différente ne lèverait aucune erreur : elle dégraderait le masque en silence. C'est le même
-type de défaut que ceux du §4.3, et il est signalé dans le code.
+### Le verrou levé et ses conséquences
 
-### Le verrou levé, et ce qu'il a ouvert
-
-Le worker a longtemps servi un bouchon quelle que soit la série demandée, et pour une
-raison de packaging : la chaîne d'imagerie vivait dans `ml/tools/`, que le `Dockerfile` ne
-copie pas. En conteneur, l'adaptateur de mesure se déclarait donc indisponible et repliait
-toujours.
-
-Cinq modules — lecture DICOM, bornage cervical, segmentation, cache d'empreinte, mesure des
-diamètres — ont été déplacés dans `ml/imaging/`, paquet copié par l'image au même titre que
-`domain/`, `models/` et `measurement/`. Ce ne sont pas des outils d'atelier : c'est le cœur du
-service. `ml/tools/` garde ce qui prépare le corpus et ne tourne que sur l'hôte.
-
-**Les diamètres servis à l'écran proviennent donc du DICOM.** Le bouchon subsiste comme repli,
-jamais silencieux : `resolve_measurer` annonce dans `warnings` que la mesure réelle est
-indisponible et pourquoi, et le backend transmet ces avertissements jusqu'à l'analyse
-enregistrée. Une variable d'environnement permet d'exiger le vrai moteur — il lève alors
-plutôt que de replier — ou d'imposer le bouchon pour une démonstration.
+Le worker a longtemps servi un bouchon quelle que soit la série demandée, pour une raison de
+packaging : la chaîne d'imagerie résidait dans `ml/tools/`, que le `Dockerfile` ne copie pas, de
+sorte qu'en conteneur l'adaptateur de mesure se déclarait indisponible. Les cinq modules
+concernés ont été déplacés dans `ml/imaging/`, que l'image copie. Les diamètres affichés
+proviennent donc bien du DICOM, le bouchon ne subsistant que comme repli, et jamais
+silencieusement : `resolve_measurer` signale dans `warnings` que la mesure réelle est
+indisponible, ainsi que la raison.
 
 Ce déplacement a ouvert la suite : le worker écrit le lot de sorties d'une analyse, le backend
-sert `/dataset/series`, `/segment/status` et `/analysis/{id}/outputs` — authentifiées — et le
-masque corrigé dans la visionneuse revient au worker pour être remesuré.
+sert les routes authentifiées qui l'exposent, et le masque corrigé dans la visionneuse revient
+au worker pour être remesuré (figures 9 et 10).
 
-![Le même masque avant et après réparation de la continuité — en rouge, les coupes rétablies](images/continuite-avant-apres.png){width=88%}
+![Le même masque avant et après réparation de la continuité — en rouge, les coupes rétablies](images/continuite-avant-apres.png){width=52%}
 
-**La remesure ne remplace pas la mesure : elle s'y ajoute.** Chaque révision est déposée sous
-un nom propre — `carotid_seg.rev1.dcm`, `rev2`, et ainsi de suite — si bien que la mesure
-machine reste lisible à côté de celle du médecin. C'est une exigence de dossier médical avant
-d'être un choix technique : on doit pouvoir dire qui a mesuré quoi, et quand. Un côté que le
-médecin laisse vide est déclaré non mesurable avec son motif, jamais remplacé par l'ancienne
-valeur — recopier silencieusement ferait passer une correction pour une confirmation.
+L'avertissement, lui, désignait un endroit introuvable. « Masque INTERROMPU sur 17,0 mm,
+coupes 293–309 » : ces numéros étaient des indices du volume *recadré*, alors que la visionneuse
+compte sur la série entière. Le recadrage commençant à l'indice 255, les coupes 293–309 du
+rapport correspondent aux coupes 549–565 à l'écran, et un médecin qui suivait l'avertissement à
+la lettre arrivait à huit centimètres du décrochage, sur du tissu sain. Plutôt que de traduire
+les numéros à l'affichage, nous avons déplacé l'endroit où la phrase est *fabriquée* : la
+segmentation rend les trous bruts, et la couche qui connaît le recadrage les formule en citant
+les deux repères.
 
-**Un résultat de mémoire, au passage.** Mesurer les deux côtés en une passe plutôt qu'un côté
-à la fois fait tomber la pointe d'une analyse de 7,64 Gio à 1,02 Gio. Côté par côté, la
-série était rechargée et le recadrage refait à chaque appel, donc deux volumes cervicaux
-coexistaient — assez pour faire tuer le worker dans ses 8 Gio.
+La remesure ne remplace pas la mesure d'origine, elle s'y ajoute. Chaque révision est déposée
+sous un nom propre — `carotid_seg.rev1.dcm`, `rev2`, et ainsi de suite — de sorte que la mesure
+machine demeure lisible à côté de celle du médecin. L'exigence est d'abord celle d'un dossier
+médical, avant d'être un choix technique : il faut pouvoir établir qui a mesuré quoi, et quand.
+Un côté que le médecin laisse vide est déclaré non mesurable avec son motif et n'est jamais
+remplacé par l'ancienne valeur, une recopie silencieuse faisant passer une correction pour une
+confirmation.
+
+Encore fallait-il que la remesure soit aussi sévère que la mesure qu'elle corrige, ce qu'elle
+n'était pas. Après une propagation, le seul retour consistait en un décompte — « écrit sur
+17 coupes » — qui ne dit rien de la fermeture du décrochage, alors que c'est précisément ce que
+le geste vise. La remesure ignorait par ailleurs le plancher de résolution appliqué par la
+chaîne d'analyse : corriger un masque pouvait donc faire *apparaître* un chiffre là où la
+machine s'était tue, le panneau présentant les deux côte à côte comme s'ils avaient passé les
+mêmes contrôles. Ces contrôles sont désormais identiques des deux côtés, et le panneau affiche
+l'écart à la mesure machine, un écart de deux points ne se lisant pas comme un écart de
+trente.
+
+Un incident a conduit à ajouter une garde. Après une correction MedSAM2 à gauche, la réserve
+émise sur ce côté restait mot pour mot celle d'avant : 363 voxels avaient disparu à gauche et
+étaient réapparus à droite, aux mêmes positions. L'écriture dans le labelmap ne vérifiait pas le
+segment actif, si bien que le décrochage gauche restait ouvert et que le NASCET droit avait été
+refait sur un masque contenant un fragment de l'artère opposée. La garde mise en place
+n'interdit pas d'écrire à gauche : elle *saute* les voxels appartenant déjà à un autre segment,
+écrit le reste, et rapporte combien ont été laissés et à qui. Le segment actif est en outre
+devenu un choix explicite à l'écran, rappelé avant le premier clic.
+
+![Corriger un masque au navigateur : le clic part au worker, MedSAM2 rend la coupe, et le masque corrigé revient se faire remesurer — la révision s'ajoute au masque machine au lieu de le remplacer, ce qui permet d'afficher l'écart entre les deux](diagrammes/rapport-revision-masque-navigateur.png){width=86%}
+
+Un résultat de mémoire mérite d'être noté au passage : mesurer les deux côtés en une seule
+passe, plutôt qu'un côté à la fois, fait tomber la pointe d'une analyse de 7,64 Gio à 1,02 Gio.
+Traitée côté par côté, la série était rechargée et le recadrage refait à chaque appel, de sorte
+que deux volumes cervicaux coexistaient en mémoire — assez pour faire tuer le worker dans ses
+8 Gio.
 
 ---
 
 # Bilan
 
-## Ce qui est acquis
+## Les acquis
 
-Une plateforme qui tourne, avec une règle de chemins vérifiée en marche et non en lecture.
-Une jointure clinique établie et contrôlée deux fois, là où elle était réputée perdue. Une
-chaîne de mesure qui produit des millimètres, refuse ce qu'elle ne sait pas mesurer, et dont
-122 études sortent avec un NASCET — exécutée dans le worker, et rejouable sur un masque corrigé
-à la main. Un état de l'art qui explique, code à l'appui, pourquoi cinq promotions n'ont pas
-abouti.
+Trois résultats peuvent être considérés comme acquis. Une plateforme fonctionne, avec une
+règle de chemins vérifiée en marche et non en lecture. Une jointure clinique a été établie puis
+contrôlée deux fois, là où elle était réputée perdue. Une chaîne de mesure, enfin, produit des
+millimètres, refuse ce qu'elle ne sait pas mesurer, fait sortir 122 études avec un NASCET et se
+rejoue sur un masque corrigé à la main.
 
-## Ce qui n'est pas acquis, et il faut le dire
+Ce à quoi tout cela sert, en dernière analyse, est du temps de médecin. Mesurer une sténose à
+la main suppose de parcourir des centaines de coupes pour trouver l'endroit le plus serré, puis
+de remonter chercher l'artère saine servant de référence — à chaque examen, pour chaque patient.
+La chaîne rend ce chiffre en une passe, des deux côtés, assorti de ses réserves, et le médecin
+valide ou corrige au lieu de chercher et de tracer. L'ordre de grandeur attendu est celui retenu
+pour l'annotation, soit 10 à 15 minutes pour corriger un masque proposé contre 30 à 60 pour un
+tracé *ex nihilo* ; il s'agit d'une estimation de planification, que nous n'avons pas
+chronométrée. C'est sur ce terrain que le projet se juge : non pas remplacer le radiologue, mais
+lui rendre la décision sans lui faire refaire le comptage. Le geste diagnostique lui-même reste
+à chronométrer avec le médecin en charge du projet.
 
-**Aucune mesure n'est validée.** Le corpus ne contient ni masque de référence ni NASCET de
-radiologue : nous savons que la mesure est mécaniquement plus juste qu'elle ne l'était, nous
-ne savons pas qu'elle est juste. La seule validation possible à ce stade est le contrôle
-visuel par le médecin en charge du projet.
+## Limites
 
-**Une hypothèse ouverte pèse sur la mesure elle-même.** MedSAM2 semble segmenter la
-lumière du vaisseau là où TotalSegmentator inclut la paroi. Si c'est le cas, un masque
-corrigé et un masque machine ne mesurent pas la même chose, et le NASCET s'en trouve biaisé.
-Elle est relevée, non tranchée — et elle se tranche à l'œil, avec le médecin.
+Aucune mesure n'est validée à ce jour. Le corpus ne contient ni masque de référence ni NASCET
+de radiologue : la mesure est mécaniquement plus juste qu'elle ne l'était, sans qu'on sache
+qu'elle est juste, et la seule validation possible à ce stade est le contrôle visuel par le
+médecin en charge du projet.
 
-Le modèle de prédiction n'est pas commencé, et la variante utile est la variante
-clinique, sans imagerie. C'est le seul des cinq items qui ne soit pas entamé ;
-`success_probability` et `complication_risk` restent écrits en dur aux deux extrémités de la
-chaîne, sous un badge « valeurs de démonstration ».
+Une hypothèse ouverte pèse en outre sur la mesure elle-même : MedSAM2 semble segmenter la
+lumière du vaisseau là où TotalSegmentator inclut la paroi. Si c'est le cas, un masque corrigé
+et un masque machine ne mesurent pas la même chose et le NASCET s'en trouve biaisé. Elle est
+relevée, non tranchée.
 
-Trois points attendent un arbitrage médical : les seuils de gradation, le sens de la
-colonne de sexe — `0 = femme, 1 = homme` est une inférence, tirée de l'intitulé et d'un
-ratio de 71 % conforme à la littérature, pas une donnée documentée — et les 12 lignes qui
-discordent sur le sexe dans la jointure.
+Le modèle de prédiction, enfin, n'est pas commencé : `success_probability` et
+`complication_risk` restent écrits en dur sous un badge « valeurs de démonstration ». Trois
+points attendent un arbitrage médical — les seuils de gradation, le sens de la colonne de sexe
+(`0 = femme, 1 = homme` est une inférence) et les 12 lignes qui y discordent.
 
-## La suite, par ordre de dépendance
+## Les travaux à venir, par ordre de dépendance
 
-1. Trancher lumière contre paroi. MedSAM2 semble segmenter la *lumière* là où
-   TotalSegmentator inclut la *paroi*. Si l'hypothèse se confirme, elle biaise le NASCET —
-   et elle se tranche à l'œil, sur quelques coupes, avec le médecin. Rien de ce qui suit ne
-   vaut tant qu'elle est ouverte.
-2. Produire les annotations : pseudo-labels TotalSegmentator corrigés dans la
-   visionneuse, ~10–15 min par cas au lieu de 30–60 min pour une annotation *ex nihilo*.
-   La boucle de correction existe désormais ; c'est le temps du médecin qui manque.
-3. Entraîner le modèle clinique sur les 87 événements, avec sa ligne de base — c'est le
-   seul des cinq items du sujet qui ne soit pas entamé.
+1. Trancher lumière contre paroi : MedSAM2 semble segmenter la *lumière* là où
+   TotalSegmentator inclut la *paroi*, ce qui biaiserait le NASCET. Cela se tranche à l'œil,
+   sur quelques coupes, avec le médecin — et rien de ce qui suit ne vaut tant que la question
+   est ouverte.
+2. Produire les annotations, en corrigeant dans la visionneuse des pseudo-labels
+   TotalSegmentator. La boucle existe ; c'est le temps du médecin qui manque.
+3. Entraîner le modèle clinique sur les 87 événements, avec sa ligne de base.
 4. Livrer l'étude descriptive morphologie ↔ complications sur les 133 études liées et
    mesurables.
-5. Rejouer le seeding : la lecture du sexe est corrigée dans le code, mais rien ne force
-   la reprise des lignes déjà en base — le semeur s'arrête dès qu'un patient existe.
+5. Rejouer le seeding sur une base propre : les corrections sont dans le code, mais le semeur
+   s'arrête dès qu'un patient existe, et les lignes déjà en base ont été reprises à la main.
 
 ---
 
 # Annexe --- Documentation technique {.unnumbered}
 
-Ce rapport résume. Le détail est dans le dépôt, et chaque affirmation chiffrée ci-dessus y
-est traçable :
-
-`rapport-technique.md` (rapport complet et diagrammes de séquence) · `methode-segmentation.md`
-(état de l'art, fichier par fichier) · `decisions.md` (chaque décision et la condition qui la
-ferait changer) · `feuille-de-route.md` (*definition of done* par item) · `medsam2-*.md`
-(correction du masque, propagation) · `onboarding.md` (prise en main).
-
----
-
-# Références {.unnumbered}
-
-::: {#refs}
-:::
+Chaque affirmation chiffrée de ce rapport est traçable dans la documentation technique qui
+accompagne le dépôt : un rapport technique complet, avec ses diagrammes de séquence annotés ;
+une étude des fonctions de mesure, de leur algorithmique et de leurs limites ; un état de l'art
+de la segmentation, fichier par fichier ; un journal des décisions, chacune assortie de la
+condition qui la ferait changer ; une *definition of done* par item du sujet ; deux notes sur
+la correction de masque par MedSAM2 et sa propagation ; et un guide de prise en main.
