@@ -1,0 +1,1920 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+\documentclass[
+  english,
+  french,
+  11pt,
+  a4paper,
+]{article}
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+\setcounter{secnumdepth}{5}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{longtable,booktabs,array}
+\newcounter{none} % for unnumbered tables
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\usepackage{graphicx}
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{% scales image to fit in text height/width
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi% select the smaller of both
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+% Set default figure placement to htbp
+\def\fps@figure{htbp}
+\makeatother
+\ifLuaTeX
+\usepackage[bidi=basic,shorthands=off]{babel}
+\else
+\usepackage[bidi=default,shorthands=off]{babel}
+\fi
+\ifLuaTeX
+  \usepackage{selnolig} % disable illegal ligatures
+\fi
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\usepackage[style=numeric-comp,autocite=superscript,sorting=none,backend=biber]{biblatex}
+\addbibresource{deepbridge.bib}
+\usepackage[]{csquotes}
+% Préambule partagé avec docs/rapport-technique.tex — mêmes couleurs, mêmes en-têtes.
+% Marges à 2,2 cm et interligne à 0,98 : le rapport doit tenir sous vingt pages, plafond
+% fixé par le sujet. Deux réglages discrets valent mieux que des coupes dans le contenu.
+\usepackage[margin=2.2cm]{geometry}
+\linespread{0.98}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+% Pages en paysage pour les diagrammes de séquence : trop larges et trop hauts pour
+% une page portrait. `pdflscape` fait pivoter la page DANS le PDF, pas seulement le
+% contenu — le lecteur n'a pas à tourner la tête. `lscape` seul ne le ferait pas.
+\usepackage{pdflscape}
+% `nobottomtitles*` : sans cette option, titlesec laisse un titre tomber au ras du bas de
+% page. LaTeX interdit la coupure juste après un titre, si bien que le titre et ses premières
+% lignes sortent du papier — le folio se retrouve imprimé PAR-DESSUS le texte. Deux pages du
+% rapport et une de `contour-actif` en souffraient.
+\usepackage[nobottomtitles*]{titlesec}
+
+\definecolor{deepblue}{HTML}{0C4A6E}
+\definecolor{accent}{HTML}{0284C7}
+\definecolor{codegray}{HTML}{475569}
+
+\titleformat{\section}{\Large\bfseries\color{deepblue}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{accent}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\bfseries\color{codegray}}{\thesubsubsection}{0.6em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{codegray} DeepBridge 25/26}
+\fancyhead[R]{\small\color{codegray}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Le schéma de flux est dessiné avec des caractères de tracé (│ ─ ▶ ◀) absents de Latin
+% Modern : XeLaTeX les EFFACERAIT sans erreur. DejaVu Sans Mono les possède.
+\usepackage{fontspec}
+\setmonofont{DejaVuSansMono}[Extension=.ttf, BoldFont=DejaVuSansMono-Bold, Scale=0.82]
+
+% Même problème en mode texte, où l'on garde Latin Modern : on mappe les rares symboles.
+\usepackage{newunicodechar}
+\newunicodechar{→}{\ensuremath{\rightarrow}}
+\newunicodechar{↔}{\ensuremath{\leftrightarrow}}
+% Mêmes causes, mêmes effets : ces trois-là non plus ne sont pas dans Latin Modern et
+% disparaîtraient sans un mot. Vérifier une compilation en RELISANT le PDF, pas en
+% regardant le code de sortie de XeLaTeX.
+\newunicodechar{≤}{\ensuremath{\leq}}
+\newunicodechar{≥}{\ensuremath{\geq}}
+\newunicodechar{×}{\ensuremath{\times}}
+% Repérés en compilant le rapport technique : effacés en silence depuis le 21/08.
+\newunicodechar{≈}{\ensuremath{\approx}}
+\newunicodechar{ᵉ}{\textsuperscript{e}}
+% Chiffres cerclés — même piège, repéré sur frontend-viewer.md.
+\newunicodechar{①}{\ensuremath{\text{\raisebox{0.2ex}{\textcircled{\scriptsize 1}}}}}
+\newunicodechar{②}{\ensuremath{\text{\raisebox{0.2ex}{\textcircled{\scriptsize 2}}}}}
+\newunicodechar{③}{\ensuremath{\text{\raisebox{0.2ex}{\textcircled{\scriptsize 3}}}}}
+
+
+% ── Captures d'écran pas encore fournies ─────────────────────────────────────
+%
+% Une figure dont le PNG manque ne fait pas échouer xelatex là où on le croit :
+% `\includegraphics` rend une boîte de largeur nulle, puis `\pandocbounded` divise
+% par cette largeur — l'erreur tombe cent lignes plus loin, dans du code engendré
+% par pandoc, et ne nomme pas le fichier absent. On intercepte donc avant.
+%
+% Le .md garde une écriture ordinaire — ![légende](images/ecran-analyse.png) — donc
+% lisible sur GitHub et remplaçable par le vrai fichier sans toucher au texte.
+\newcommand{\capturemanquante}[1]{%
+  \setlength{\fboxrule}{0.8pt}%
+  \fcolorbox{codegray}{white}{%
+    \begin{minipage}[c][0.20\textheight][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}%
+      \centering\color{codegray}\small
+      \textbf{Capture à insérer}\\[0.6em]
+      \texttt{\detokenize{#1}}%
+    \end{minipage}}%
+}
+\let\includegraphicsoriginal\includegraphics
+\renewcommand{\includegraphics}[2][]{%
+  \IfFileExists{#2}{\includegraphicsoriginal[#1]{#2}}{\capturemanquante{#2}}%
+}
+% Préambule propre au rapport de soutenance.
+%
+% Il est donné à pandoc APRÈS `preambule-deepbridge.tex` et a donc le dernier mot sur
+% la présentation : couleurs, titres, en-têtes, page de garde. Les huit autres documents
+% du dossier gardent la présentation d'origine — c'est la raison d'être de ce second
+% fichier plutôt que d'une modification du premier.
+%
+% Ce qu'il conserve du préambule commun : les caractères Unicode mappés, la police
+% monospace DejaVu, et l'interception des captures manquantes. Rien de tout cela n'est
+% une question de style.
+
+% ── Identité de couverture ───────────────────────────────────────────────────
+%
+% Ces valeurs vivent ici et non dans le Makefile : la page de garde les compose, et
+% une chaîne LaTeX qui traverse le shell puis make se paie en antislashs doublés.
+\newcommand{\rapportetablissement}{Université Côte d'Azur}
+\newcommand{\rapportformation}{Master 2 MIAGE --- MBDS, antenne Haïti}
+% Le diplôme est délivré par Côte d'Azur ; l'antenne est hébergée par la Faculté des
+% Sciences de l'UEH. Les deux institutions figurent donc en couverture, dans cet ordre.
+\newcommand{\rapporthote}{Faculté des Sciences --- Université d'État d'Haïti}
+\newcommand{\rapportannee}{Année universitaire 2025--2026}
+\newcommand{\rapportsoustitre}{Une plateforme d'aide à la mesure de la sténose carotidienne\\et à l'analyse des données cliniques}
+\newcommand{\rapportencadrant}{Professeur Gregory Galli}
+\newcommand{\rapportnature}{Projet d'innovation}
+% Logo officiel de l'établissement, fond transparent. Il est versionné dans docs/images/
+% comme les figures : le rapport doit se recomposer sans accès au réseau.
+\newcommand{\rapportlogo}{images/logo-uca.png}
+\newcommand{\rapportlogohote}{images/logo-ueh.png}
+
+% ── Typographie de corps ─────────────────────────────────────────────────────
+%
+% pandoc charge `parskip` : aucun alinéa, une ligne blanche entre les paragraphes.
+% La convention d'un mémoire est l'inverse — alinéa, pas d'espace. Le texte y gagne
+% aussi en compacité, ce qui compte sous une limite de pages.
+\setlength{\parindent}{1.4em}
+\setlength{\parskip}{0pt plus 1pt}
+
+% Les listes de pandoc héritent de l'espacement des paragraphes : sans cela elles
+% s'aèrent deux fois plus que le texte qui les entoure.
+\usepackage{enumitem}
+\setlist{topsep=0.4ex, itemsep=0.2ex, parsep=0pt}
+
+% Légendes de figures et de tableaux : plus petites que le corps, étiquette en gras.
+\usepackage{caption}
+\captionsetup{font=footnotesize, labelfont=bf, labelsep=period, skip=5pt}
+% Les tableaux sont composés un cran plus petit que le corps : ils se lisent par repérage,
+% et plusieurs d'entre eux tiennent des cellules longues.
+\AtBeginEnvironment{longtable}{\small}
+
+% ── Sommaire compact ────────────────────────────────────────────────────────
+%
+% Le sommaire à deux niveaux occupait une page pleine à lui seul, sur un rapport tenu à
+% vingt pages. Ce sont les ESPACEMENTS de `article` qui coûtent, pas les entrées : les
+% resserrer garde les sous-sections — donc la navigation qu'un correcteur attend — pour
+% le tiers de la hauteur. La profondeur reste fixée par `--toc-depth=2`.
+% `--toc` retiré de pandoc : c'est donc ici que la profondeur se fixe.
+\setcounter{tocdepth}{2}
+\usepackage{tocloft}
+\setlength{\cftbeforesecskip}{0.35ex}
+\setlength{\cftbeforesubsecskip}{0.05ex}
+\renewcommand{\cftsecfont}{\bfseries}
+\renewcommand{\cftsecpagefont}{\bfseries}
+\renewcommand{\cftsubsecfont}{\small}
+\renewcommand{\cftsubsecpagefont}{\small}
+\setlength{\cftsubsecindent}{1.4em}
+
+% ── Placement des figures ────────────────────────────────────────────────────
+%
+% Les réglages par défaut de LaTeX interdisent à une figure d'occuper plus de 70 % du
+% haut d'une page et exigent au moins 20 % de texte : au-delà, la figure est reportée.
+% Avec une dizaine de figures dont plusieurs diagrammes hauts, les reports s'accumulent
+% et LaTeX finit par composer des PAGES DE FLOTTANTS — quatre pages à 50 mots dans la
+% version précédente de ce rapport, pour un document tenu à vingt pages.
+%
+% On desserre donc les fractions plutôt que de rapetisser les figures : une figure peut
+% couvrir 88 % du haut d'une page, et 12 % de texte suffit à empêcher la page dédiée.
+% `\floatpagefraction` monte de pair, sans quoi LaTeX préfère encore la page pleine.
+%
+% Une capture d'écran a été perdue ici, et le diagnostic mérite d'être écrit : placée en
+% bas d'une page déjà chargée, elle sortait du papier avec sa légende, sans autre trace
+% qu'un « Overfull \vbox ... while \output is active » dans le journal. Baisser
+% `\bottomfraction` n'y a RIEN changé — mesuré, les deux débordements sont restés au
+% point près. Ce qui a corrigé, c'est de retirer `b` du placement par défaut (plus bas).
+% `\bottomfraction` reste néanmoins bas : une figure en bas de page n'apporte rien ici.
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\bottomfraction}{0.10}
+\renewcommand{\textfraction}{0.12}
+\renewcommand{\floatpagefraction}{0.92}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+% Et le bas de page est retiré du placement par défaut : pandoc écrit `\begin{figure}`
+% sans option, donc `tbp`. Une capture placée en bas d'une page déjà chargée débordait
+% du papier avec sa légende.
+\makeatletter
+\renewcommand{\fps@figure}{tp}
+\makeatother
+
+% ── Bibliographie : biblatex, appels en exposant ────────────────────────────
+%
+% Le paquet lui-même est chargé par le gabarit pandoc, avec les options que le Makefile
+% lui passe (`style=numeric-comp`, `autocite=superscript`, `sorting=none`, `backend=biber`).
+% Le charger ici aussi provoquerait un conflit d'options : ce fichier ne fait donc que le
+% RÉGLER, jamais le charger.
+%
+% Conséquence de `autocite=superscript` : `[@Tang2013]` dans le Markdown devient
+% `\autocite{Tang2013}`, rendu « ...utilisée¹ ». Aucun numéro n'est saisi nulle part —
+% ni dans le Markdown, ni ici. `sorting=none` numérote dans l'ordre de première citation,
+% ce qu'attend un lecteur qui suit les appels de haut en bas.
+\usepackage{etoolbox}
+\renewcommand{\bibfont}{\small}
+% Les notices portent déjà le DOI : l'ISSN et l'URL le répètent sans rien ajouter.
+\AtEveryBibitem{\clearfield{issn}\clearfield{url}\clearfield{urlyear}\clearfield{note}}
+% Sans cela la bibliographie ne figure pas au sommaire — `\printbibliography` compose un
+% `\section*`, qui ne s'y inscrit pas tout seul.
+\defbibheading{bibliography}[\refname]{%
+  \section*{#1}\addcontentsline{toc}{section}{#1}}
+
+% ── Renvois internes ────────────────────────────────────────────────────────
+%
+% Le Markdown écrit `([§](#chaine-de-mesure))`. pandoc en fait `\hyperref[...]{§}` —
+% un lien qui marche, mais sans numéro. On complète donc le texte du lien : quand il vaut
+% exactement « § », le numéro de la section visée est ajouté par `\ref`. Aucun numéro
+% n'est donc saisi à la main, et il suit les renumérotations — celles qui ont déjà rendu
+% cinq renvois faux quand le glossaire est passé en pages liminaires.
+%
+% `\ref*` et non `\ref` : le lien est déjà posé par `\hyperref`, l'imbriquer le casserait.
+%
+% Le report à `\AtBeginDocument` n'est pas un ornement : le gabarit pandoc charge `hyperref`
+% APRÈS ce fichier, si bien qu'ici `\hyperref` n'existe pas encore.
+\makeatletter
+\AtBeginDocument{%
+  \let\db@hyperref\hyperref
+  \renewcommand{\hyperref}[2][]{%
+    \def\db@texte{#2}\def\db@section{§}%
+    \ifx\db@texte\db@section
+      \db@hyperref[#1]{§\,\ref*{#1}}%
+    \else
+      \db@hyperref[#1]{#2}%
+    \fi}}
+\makeatother
+
+% ── Sigles : glossaries-extra ───────────────────────────────────────────────
+%
+% Les sigles sont déclarés ICI, une seule fois, et la liste est fabriquée par
+% `makeglossaries` — elle ne peut donc ni diverger du texte ni s'oublier.
+%
+% Le corps du rapport ne porte pas de `\gls{}` : les sigles y sont écrits en clair, pour que
+% le texte reste lisible tel quel. `\glsaddall` marque donc toutes les entrées comme
+% employées, ce qui les fait toutes figurer dans la liste.
+\usepackage[abbreviations,nomain,nopostdot,nogroupskip,nonumberlist,section=subsection]{glossaries-extra}
+% Deux colonnes : vingt-six sigles en une seule occupent une demi-page pour rien.
+\usepackage{glossary-mcols}
+\makeglossaries
+\setabbreviationstyle[abbreviation]{long-short}
+\renewcommand{\glsxtrabbrvtype}{abbreviations}
+
+% -- Clinique et imagerie
+\newabbreviation{nascet}{NASCET}{North American Symptomatic Carotid Endarterectomy Trial}
+\newabbreviation{ecst}{ECST}{European Carotid Surgery Trial}
+\newabbreviation{avc}{AVC}{accident vasculaire cérébral}
+\newabbreviation{ait}{AIT}{accident ischémique transitoire}
+\newabbreviation{tsa}{TSA}{troncs supra-aortiques}
+\newabbreviation{chu}{CHU}{centre hospitalier universitaire}
+\newabbreviation{ct}{CT}{tomodensitométrie (\emph{computed tomography})}
+\newabbreviation{cta}{CTA}{angioscanner (\emph{CT angiography})}
+\newabbreviation{dsa}{DSA}{angiographie par soustraction numérique (\emph{digital subtraction angiography})}
+\newabbreviation{arm}{ARM}{angiographie par résonance magnétique}
+\newabbreviation{dicom}{DICOM}{Digital Imaging and Communications in Medicine}
+\newabbreviation{seg}{SEG}{objet de segmentation DICOM}
+\newabbreviation{sop}{SOP}{Service-Object Pair}
+
+% -- Traitement d'images et apprentissage
+\newabbreviation{edt}{EDT}{transformée de distance euclidienne (\emph{Euclidean distance transform})}
+\newabbreviation{iou}{IoU}{intersection sur union (\emph{intersection over union})}
+\newabbreviation{auc}{AUC}{aire sous la courbe ROC (\emph{area under the curve})}
+\newabbreviation{cnn}{CNN}{réseau de neurones convolutif (\emph{convolutional neural network})}
+\newabbreviation{clahe}{CLAHE}{Contrast Limited Adaptive Histogram Equalization}
+\newabbreviation{onnx}{ONNX}{Open Neural Network Exchange}
+\newabbreviation{cuda}{CUDA}{Compute Unified Device Architecture}
+\newabbreviation{ml}{ML}{apprentissage automatique (\emph{machine learning})}
+
+% -- Plateforme
+\newabbreviation{api}{API}{interface de programmation applicative}
+\newabbreviation{http}{HTTP}{HyperText Transfer Protocol}
+\newabbreviation{jwt}{JWT}{JSON Web Token}
+\newabbreviation{tls}{TLS}{Transport Layer Security}
+\newabbreviation{uri}{URI}{Uniform Resource Identifier}
+\newabbreviation{guid}{GUID}{Globally Unique Identifier}
+\newabbreviation{cpu}{CPU}{processeur central (\emph{central processing unit})}
+
+% -- Institutions citées
+\newabbreviation{inria}{INRIA}{Institut national de recherche en informatique et en automatique}
+\newabbreviation{ecrin}{ECRIN}{European Clinical Research Infrastructure Network}
+
+\glsaddall
+
+% ── Titres : noirs, numérotés par LaTeX ──────────────────────────────────────
+%
+% Le bleu et le turquoise conviennent à une documentation interne, pas à un mémoire.
+% La numérotation vient de `--number-sections` : elle n'est plus tapée dans les titres
+% du Markdown, donc elle ne peut plus se désynchroniser d'un déplacement de section.
+\titleformat{\section}{\large\bfseries}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalsize\itshape}{\thesubsubsection}{0.7em}{}
+\titlespacing*{\section}{0pt}{2.6ex plus 1ex minus .2ex}{1.3ex plus .2ex}
+\titlespacing*{\subsection}{0pt}{2.0ex plus .8ex minus .2ex}{0.9ex plus .2ex}
+% Le sous-sous-titre a besoin de sa propre `\titlespacing*` : c'est elle qui porte le
+% garde-fou `nobottomtitles*`.
+\titlespacing*{\subsubsection}{0pt}{1.8ex plus .7ex minus .2ex}{0.8ex plus .2ex}
+
+% ── En-tête et pied ──────────────────────────────────────────────────────────
+%
+% Folio en pied de page, centré, comme un mémoire imprimé — et non en tête à droite.
+\fancyhf{}
+\fancyhead[L]{\small\itshape DeepBridge --- Projet d'innovation}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+% `plain` s'applique aux pages de début de matière : même folio, sans filet ni titre.
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ── Page de garde ────────────────────────────────────────────────────────────
+%
+% Le gabarit pandoc appelle `\maketitle` juste après `\begin{document}` : on le
+% redéfinit plutôt que d'injecter une page avant lui, sinon la couverture arriverait
+% après le titre courant. `\@title`, `\@author` et `\@date` portent ce que le Makefile
+% a passé ; `\and` sépare les auteurs et devient ici un retour à la ligne.
+\makeatletter
+\renewcommand{\maketitle}{%
+  \begin{titlepage}
+    \centering
+    \vspace*{0.6cm}
+
+    % Les deux logos sur une même ligne, alignés sur leur milieu : le diplôme à gauche,
+    % l'établissement d'accueil à droite. `\includegraphicsoriginal` et non
+    % `\includegraphics` — le préambule commun intercepte ce dernier pour dessiner un
+    % cadre « capture manquante », ce qui n'a aucun sens pour un logo.
+    \noindent
+    \begin{minipage}[c]{0.52\linewidth}
+      \centering
+      \IfFileExists{\rapportlogo}{\includegraphicsoriginal[width=6.4cm]{\rapportlogo}}{}
+    \end{minipage}\hfill
+    \begin{minipage}[c]{0.40\linewidth}
+      \centering
+      \IfFileExists{\rapportlogohote}{\includegraphicsoriginal[width=3.6cm]{\rapportlogohote}}{}
+    \end{minipage}
+
+    \vspace{1.6em}
+
+    % L'établissement qui délivre le diplôme est nommé, et pas seulement représenté par son
+    % logo : `\rapportetablissement` était défini mais jamais employé, si bien que la
+    % couverture ne portait Côte d'Azur qu'en image. L'ordre suit celui des logos.
+    {\large \rapportetablissement\par}
+    \vspace{0.35em}
+    {\large \rapportformation\par}
+    \vspace{0.35em}
+    {\rapporthote\par}
+    \vspace{0.5em}
+    {\rapportannee\par}
+
+    \vfill
+
+    {\large\scshape\color{deepblue} \rapportnature\par}
+    \vspace{0.9em}
+    \rule{\linewidth}{0.8pt}\par
+    \vspace{1.1em}
+    {\Huge\bfseries \@title\par}
+    \vspace{1.1em}
+    {\large\bfseries \rapportsoustitre\par}
+    \vspace{1.1em}
+    \rule{\linewidth}{0.8pt}\par
+
+    \vfill
+
+    {\large\begingroup\renewcommand{\and}{\par\vspace{0.35em}}\@author\par\endgroup}
+
+    \vspace{2.2em}
+    {Encadrant : \textbf{\rapportencadrant}\par}
+
+    \vspace{2.2em}
+    {\@date\par}
+
+    \vspace*{1.2cm}
+  \end{titlepage}
+}
+\makeatother
+
+% Le sommaire commence sa propre page et le corps du texte aussi : le gabarit pandoc
+% enchaîne `\maketitle`, `\tableofcontents` puis le corps sans aucune coupure.
+\let\tableofcontentsoriginal\tableofcontents
+\renewcommand{\tableofcontents}{\tableofcontentsoriginal\clearpage}
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={Conception et Développement de DeepBridge},
+  pdflang={fr},
+  pdfkeywords={sténose carotidienne, NASCET, angioscanner, DICOM, segmentation 3D, apprentissage profond, TotalSegmentator, MedSAM2, imagerie médicale, jointure imagerie-données cliniques},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{Conception et Développement de DeepBridge}
+\author{Pierre Robentz Cassion \and Ismael Romelus \and Carlory Eliantus}
+\date{31 août 2026}
+
+\begin{document}
+\maketitle
+
+\subsection*{Résumé}\label{ruxe9sumuxe9}
+\addcontentsline{toc}{subsection}{Résumé}
+
+La sténose carotidienne est le rétrécissement de l'artère
+qui irrigue le cerveau, sous l'effet d'une plaque
+d'athérome. Au-delà d'un certain degré elle expose à
+l'accident vasculaire cérébral, et retirer la plaque devient
+bénéfique : la décision tient donc à un pourcentage, dont le
+seuil et la méthode de mesure --- le rapport NASCET ---
+proviennent d'un essai contrôlé \autocite{NASCET1991}.
+
+Plusieurs examens le détectent. L'écho-Doppler cervical
+vient en première intention, mais dépend de l'opérateur ;
+l'angiographie par soustraction numérique (DSA) a longtemps
+servi de référence, au prix d'un geste invasif ;
+l'angioscanner des troncs supra-aortiques (CTA) s'est imposé
+en pratique courante, non invasif et volumique ;
+l'angiographie par résonance magnétique (ARM) en est
+l'alternative sans irradiation. Ce travail part de
+l'angioscanner, parce que c'est ce dont dispose le service
+--- et parce que le pourcentage s'y mesure encore à la main,
+coupe par coupe.
+
+Le problème résolu est celui-là : produire ce chiffre
+automatiquement, et le rendre vérifiable par le médecin.
+Deux obstacles s'y opposent --- le corpus ne contient aucune
+annotation de référence, ce qui interdit tout entraînement
+supervisé, et les modèles pré-entraînés laissent un trou à
+la bifurcation, sur 37 côtés de 54, précisément là où siège
+la plaque.
+
+La méthode proposée combine donc deux modèles.
+TotalSegmentator \autocite{Wasserthal2023} segmente les
+carotides en 3D sans entraînement de notre part ; MedSAM2,
+successeur de MedSAM \autocite{Ma2024}, referme les trous
+qu'il laisse --- un clic du médecin dans la lumière, propagé
+aux coupes voisines, en corrige dix-sept. Le masque corrigé
+est ensuite remesuré par la même chaîne que le masque
+machine, ce qui rend les deux comparables : le long de l'axe
+du vaisseau \autocite{Tang2013}, le diamètre est celui de la
+plus grande sphère inscrite dans la lumière, en millimètres,
+d'où le NASCET et l'ECST de chaque côté --- et un refus
+motivé lorsque la mesure n'est pas fiable.
+
+Sur 150 études du CHU de Nice et 651 lignes cliniques
+anonymisées, 122 études sortent avec un NASCET, un ECST et
+des diamètres en millimètres. Aucune mesure n'est pour
+autant validée cliniquement : sans masque de référence, la
+chaîne est mécaniquement plus juste que ce qui la précédait,
+sans qu'on sache qu'elle est juste.
+
+\textbf{Mots-clés} --- sténose carotidienne · NASCET ·
+angioscanner des troncs supra-aortiques · imagerie DICOM ·
+segmentation 3D · apprentissage profond · TotalSegmentator ·
+MedSAM2 · correction de masque au clic · jointure
+imagerie--données cliniques
+
+\subsection*{Abstract}\label{abstract}
+\addcontentsline{toc}{subsection}{Abstract}
+
+\begin{otherlanguage}{english}
+
+Carotid stenosis is the narrowing of the artery that
+supplies the brain, caused by an atherosclerotic plaque;
+past a certain degree it exposes the patient to stroke, and
+the decision to operate rests on a percentage whose
+threshold and measurement method --- the NASCET ratio ---
+come from a controlled trial \autocite{NASCET1991}. It is
+detected by cervical duplex ultrasound, by digital
+subtraction angiography (DSA), long the invasive reference,
+and above all by CT angiography (CTA), the routine
+examination this work starts from --- on which the
+percentage is still measured by hand, slice by slice.
+Producing that number automatically is the problem solved
+here, against two obstacles: the corpus holds no reference
+annotation, and pre-trained models leave a gap at the
+bifurcation, on 37 of 54 sides, exactly where the plaque
+sits. The proposed method combines two models:
+TotalSegmentator \autocite{Wasserthal2023} segments the
+carotids in 3D with no training on our part, and MedSAM2,
+successor to MedSAM \autocite{Ma2024}, closes the gaps it
+leaves --- one click, propagated to neighbouring slices,
+fixes seventeen. The corrected mask is re-measured by the
+same chain as the machine mask, along the vessel axis
+\autocite{Tang2013} and by largest inscribed sphere, in
+millimetres. On 150 studies, 122 come out with a NASCET and
+an ECST; none is clinically validated at this stage.
+
+\textbf{Keywords} --- carotid stenosis · NASCET · CT
+angiography · DICOM imaging · 3D segmentation · deep
+learning · TotalSegmentator · MedSAM2 · click-based mask
+correction · imaging--clinical record linkage
+
+\end{otherlanguage}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\tableofcontents
+
+\section*{Définitions et
+terminologie}\label{duxe9finitions-et-terminologie}
+\addcontentsline{toc}{section}{Définitions et terminologie}
+
+Les termes ci-dessous reviennent tout au long du rapport ;
+ils sont définis ici une fois, et employés ensuite sans être
+redéfinis. La liste des sigles, en fin de section, est
+produite automatiquement à partir des déclarations du
+préambule.
+
+\begin{description}
+\tightlist
+\item[Sténose carotidienne]
+Rétrécissement de la lumière de l'artère carotide sous
+l'effet d'une plaque d'athérome, exprimé en pourcentage et
+commandant la décision opératoire.
+\item[Bulbe carotidien]
+Dilatation de l'artère à la bifurcation, là où la primitive
+se divise en interne et externe. Il sert de référence au
+calcul ECST.
+\item[Sphère inscrite]
+En un point du vaisseau, la plus grande sphère entièrement
+contenue dans la lumière ; son diamètre est le diamètre
+retenu en ce point, sans supposer aucune forme de section.
+\item[Transformée de distance (EDT)]
+Tableau donnant, pour chaque voxel du masque, la distance au
+fond le plus proche ; son maximum sur une coupe est le rayon
+de la sphère inscrite.
+\item[Espacement]
+Dimensions physiques d'un voxel en millimètres, lues dans
+les en-têtes DICOM. Une série cervicale est anisotrope :
+l'espacement en plan diffère de celui entre deux coupes.
+\item[Ligne centrale]
+Suite de points suivant l'axe du vaisseau, le long de
+laquelle le profil de diamètre est calculé --- et non les
+coupes de l'écran, qui coupent l'artère obliquement.
+\item[Recadrage cervical]
+Réduction déterministe de la série aux coupes du cou, bornée
+par les poumons et les sinus, opérée avant toute inférence.
+\item[Plancher de résolution]
+Diamètre en deçà duquel une mesure n'est plus distinguable
+de la taille du voxel ; la chaîne refuse alors de mesurer.
+\item[Masque]
+Volume d'étiquettes de même géométrie que la série, un
+entier par voxel désignant la structure à laquelle il
+appartient.
+\item[Annotation de référence]
+Segmentation tracée à la main puis vérifiée par des experts,
+servant d'étalon à l'entraînement comme à l'évaluation ---
+le \emph{gold standard}.
+\item[Invite]
+Point cliqué par le médecin dans la lumière, à partir duquel
+MedSAM2 rend le masque de la coupe. Traduction de
+\emph{prompt}.
+\item[Propagation en z]
+Report d'une invite aux coupes voisines par un prédicteur
+vidéo, qui conserve une mémoire d'une coupe à l'autre.
+\item[Révision]
+Masque corrigé par le médecin, transporté comme objet DICOM
+SEG, déposé sous un numéro propre à côté du masque machine
+et remesuré par la même chaîne.
+\end{description}
+
+\printabbreviations[title=Sigles employés,style=mcolindex]
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\section{Le sujet}\label{le-sujet}
+
+\subsection{La demande}\label{la-demande}
+
+Le sujet s'intitule « Prédiction sur les risques de
+complications cardio-vasculaires », avec le CHU, ECRIN et
+l'INRIA pour partenaires, et annonce un socle technique :
+\emph{Web, Mobile, Big Data, Deep Learning, CNN}. Le CHU de
+Nice fournit la matière --- un export d'angioscanners des
+troncs supra-aortiques et un tableur de suites opératoires.
+
+Il porte sur les deux versants d'une même décision : poser
+le degré de sténose sur l'examen d'un patient donné, et
+chercher, sur la cohorte, si la morphologie de l'artère
+annonce les complications de l'endartériectomie qui suivra.
+
+\subsection{Définition de la grandeur
+mesurée}\label{duxe9finition-de-la-grandeur-mesuruxe9e}
+
+Le NASCET compare le diamètre au point le plus serré à celui
+de l'artère saine, plus haut, là où elle a repris son
+calibre normal ; l'ECST prend le bulbe pour référence :
+
+\begin{verbatim}
+NASCET % = (1 − D_sténose / D_distal) × 100     référence : artère distale saine
+ECST   % = (1 − D_sténose / D_bulbe)  × 100     référence : diamètre du bulbe
+\end{verbatim}
+
+Trois conséquences en découlent, et elles commandent toute
+la partie technique de ce rapport. La première tient à
+l'unité : un NASCET est un rapport de deux longueurs en
+millimètres, ce qu'un pourcentage de pixels n'est pas. La
+deuxième est géométrique, les trois diamètres désignant des
+positions le long de l'artère et non des mesures prises dans
+une coupe, puisque « distal » et « bulbe » n'ont de sens
+qu'en trois dimensions. La troisième est clinique : la
+gradation qui en découle --- \texttt{\textless{}\ 50\ \%}
+mild, \texttt{50–69\ \%} moderate, \texttt{≥\ 70\ \%}
+severe, seuil chirurgical à NASCET ≥ 50 \% --- relève d'une
+décision médicale. Ces valeurs sont marquées comme telles
+dans le code et devront être validées par le médecin en
+charge du projet.
+
+\subsection{L'énoncé du sujet}\label{luxe9noncuxe9-du-sujet}
+
+L'énoncé compte trois demandes, dont la deuxième se
+décompose en trois.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Demande
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Ce qu'elle appelle
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1. Conception et implémentation d'une plateforme Big Data
+d'imageries médicales & recevoir, stocker et servir des
+séries DICOM \\
+2. Conception d'un modèle de détection d'anomalies & trois
+travaux distincts, ci-dessous \\
+2a --- classification et catégorisation des images scanners
+(pré-op / post-op) & étiqueter chaque examen \\
+2b --- analyse des corrélations entre complications et
+critères morphologiques & relier l'image au devenir du
+patient \\
+2c --- entraînement et évaluation d'un modèle, sur les
+complications de sténoses carotidiennes & prédire le risque
+opératoire \\
+3. Assistance au diagnostic médical & rendre la mesure
+lisible et utilisable par un praticien \\
+\end{longtable}
+}
+
+Ce rapport suit les cinq travaux que cette décomposition
+produit --- 1, 2a, 2b, 2c et 3 --- numérotés « item 1 » à «
+item 5 » dans la partie Réalisations : même périmètre,
+présenté à plat plutôt qu'en arbre, chaque item pouvant être
+rendu et jugé séparément. Deux écarts avec l'énoncé méritent
+d'être signalés dès maintenant. Le socle technique annoncé
+mentionne le mobile, mais le besoin ne s'est pas présenté :
+la mesure se lit sur un écran de radiologie. Le titre du
+sujet met par ailleurs la prédiction au premier plan alors
+qu'elle correspond à l'item 2c, le seul des cinq qui ne soit
+pas entamé --- pour une raison mesurée qu'expose la section
+suivante.
+
+\subsection{Deux faits mesurés qui réduisent le
+périmètre}\label{deux-faits-mesuruxe9s-qui-ruxe9duisent-le-puxe9rimuxe8tre}
+
+Le corpus a redéfini le sujet : deux chiffres établis par
+l'analyse retirent leur objet à deux des cinq items.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Fait mesuré
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Conséquence
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+148 des 149 scanners précèdent l'intervention & l'item 2 est
+sans objet au sens d'un classifieur : il n'y a pas d'examens
+post-opératoires à catégoriser. Un modèle entraîné sur 1
+positif contre 148 négatifs n'est pas évaluable \\
+12 complications à J30 parmi les études liées --- 7
+neurologiques, 4 AIT/AVC & l'item 3 se livre en étude
+descriptive, pas en apprentissage supervisé sur
+caractéristiques d'imagerie \\
+\end{longtable}
+}
+
+Ce n'est pas un renoncement : établir qu'une question ne
+peut pas être répondue avec les données disponibles est une
+réponse, à condition de le démontrer. Le versant purement
+clinique reste en revanche dimensionné --- 87 événements à
+J30 sur 651 lignes --- et c'est de ce côté que l'item 4 est
+atteignable.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\section{Organisation}\label{organisation}
+
+\subsection{L'équipe}\label{luxe9quipe}
+
+L'équipe réunit trois personnes et le projet s'est déroulé
+du 11 août au 8 septembre 2026, soit quatre semaines. Les
+rôles ci-dessous ne sont pas déclaratifs : chacun décrit la
+couche effectivement portée.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Membre
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Domaine principal
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Empreinte dans l'historique
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Pierre Robentz Cassion & ML, imagerie, intégration,
+documentation & \texttt{ml/tools}, \texttt{ml/imaging},
+\texttt{ml/tests}, plus les couches d'intégration côté API
+et frontend \\
+Carlory Eliantus & Backend .NET &
+\texttt{DeepBridge.Infrastructure}, \texttt{.Application},
+\texttt{.Api}, \texttt{.Domain} et leurs tests \\
+Ismael Romelus & Frontend & \texttt{frontend/src},
+\texttt{frontend/public} \\
+\end{longtable}
+}
+
+Le projet est encadré par le professeur Gregory Galli, à
+l'Université Côte d'Azur --- Master 2 MIAGE MBDS, antenne
+Haïti.
+
+\subsection{La méthode de
+travail}\label{la-muxe9thode-de-travail}
+
+Chaque sujet a fait l'objet d'une branche et d'une pull
+request, et aucun changement n'a été fusionné sans
+relecture. La documentation technique est rédigée en
+Markdown et ses PDF en sont dérivés par une chaîne
+reproductible ; le présent rapport, lui, est rédigé
+directement en \LaTeX{}, sa source étant versionnée au
+même titre que le livrable composé.
+
+Le traitement des images obéit à une règle explicite. Les
+figures versionnées sont des projections et des coupes
+recadrées sur le cou, dépourvues de tout identifiant ; nous
+les conservons parce qu'elles établissent les défauts
+décrits, un masque qui ne se referme pas ne se démontrant
+pas en prose. Le dépôt reste privé et pédagogique, et les
+DICOM, les masques comme le tableur clinique en sont
+absents. Chaque décision y est consignée avec la condition
+qui la ferait changer, et la \emph{definition of done} suit
+les cinq items du sujet.
+
+Une dernière leçon mérite d'être tirée : une revue de code
+ne remplace pas une exécution. Le branchement du worker ML,
+relu et fusionné depuis plusieurs jours, n'avait en réalité
+jamais fonctionné. \texttt{dotnet\ build} passait, les tests
+Python passaient, et deux défauts l'en empêchaient
+(\hyperref[item-assistance]{§}) sans qu'aucun soit visible
+tant que les services ne tournaient pas ensemble. Nous en
+avons tiré \texttt{ml/tools/integration\_check.py}, une
+vingtaine de contrôles qui exercent les services les uns
+contre les autres.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\section{État de l'art}\label{uxe9tat-de-lart}
+
+\subsection{Les travaux des promotions
+précédentes}\label{les-travaux-des-promotions-pruxe9cuxe9dentes}
+
+Huit dépôts DeepBridge, couvrant les promotions de 2020-2021
+à 2024-2025, ont été ouverts et lus le 19 août 2026 avec une
+question précise : qu'a-t-on déjà essayé, et pourquoi cela
+n'a-t-il pas abouti ?
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Année
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Ce que contient le dépôt
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Segmentation ?
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+2020--2024 (4 promotions) & scripts de visualisation, tri
+des DICOM, une série patient commitée, trois classes Python
+aux méthodes vides & aucune \\
+2024--2025 G1 & viewer C\#/CUDA, détection YOLOv8, U-Net 2D
+& oui \\
+2024--2025 G3 & U-Net de G1, API Flask, \% de sténose &
+oui \\
+2024--2025 G2 et G4 & viewer DICOM C\#, Random Forest
+exporté en ONNX & aucune \\
+\end{longtable}
+}
+
+En cinq ans, deux tentatives seulement ont porté sur la
+segmentation, la seconde reprenant le modèle de la première,
+et aucune n'a produit un NASCET exploitable. Six causes
+ressortent de la lecture du code, toutes issues du même
+choix : mesurer coupe par coupe en deux dimensions.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\#
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Cause
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Ce qui manque
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & Pas d'unité physique & des aires en pixels² ne
+deviennent pas des millimètres sans l'espacement des
+en-têtes \\
+2 & Unités Hounsfield jetées & CLAHE et gamma effacent le
+contraste absolu, qui \emph{est} le signal du produit de
+contraste \\
+3 & Coupes triées par nom de fichier & l'ordre anatomique
+est dans \texttt{ImagePositionPatient}, pas dans le nom \\
+4 & Côtés pris à la position à l'écran & la convention
+d'affichage inverse gauche et droite \\
+5 & La formule n'est pas un NASCET & elle compare deux aires
+d'une même coupe \\
+6 & « Distal » et « bulbe » n'existent pas & ce sont des
+positions le long de l'artère \\
+\end{longtable}
+}
+
+La sixième est la seule qui soit rédhibitoire, puisqu'elle
+n'est pas corrigeable dans un cadre bidimensionnel. Elle a
+déterminé la méthode retenue ici.
+
+\subsection{Les éléments
+repris}\label{les-uxe9luxe9ments-repris}
+
+Cette revue n'était pas menée à charge. L'idée de borner
+l'inférence au cou revient à G3 et elle est bonne :
+segmenter un volume entier coûte plusieurs minutes de CPU
+pour des structures dont on sait qu'elles sont cervicales.
+Leur \emph{critère}, en revanche, désigne le sommet du crâne
+sur ce corpus, et nous l'avons remplacé par deux bornes
+anatomiques mesurées (\hyperref[chaine-de-mesure]{§}). Nous
+retenons également leur architecture C\# → HTTP → service
+Python.
+
+\subsection{Évaluer une segmentation en l'absence de
+référence}\label{uxe9valuer-une-segmentation-en-labsence-de-ruxe9fuxe9rence}
+
+Le coefficient de Dice et l'IoU comparent un masque
+automatique à un masque de référence, et trois de leurs
+limites pèsent sur notre usage. Le Dice est d'abord dominé
+par le volume, ce qui le rend incomparable d'une structure à
+l'autre. Il est ensuite aveugle à la topologie : un masque
+interrompu sur quinze coupes d'un vaisseau qui en compte
+trois cents ne perd que 5 \% de son volume, conserve un
+excellent score et reste pourtant inutilisable pour un
+NASCET, la ligne centrale ne le traversant plus. C'est
+précisément le défaut relevé sur 37 des 54 côtés mesurés
+(\hyperref[limites-outils]{§}). Il indique enfin combien,
+mais pas où, alors qu'une erreur située sur le quart
+supérieur du vaisseau n'a pas les mêmes conséquences qu'une
+erreur au milieu.
+
+Ni l'un ni l'autre n'est du reste calculable ici, faute de
+segmentation de référence. L'IoU de 0,75 relevé sur MedSAM2
+ne mesure donc pas une justesse mais l'accord entre deux
+méthodes automatiques indépendantes, sur des coupes témoins
+éloignées de la bifurcation ; près de la bifurcation il
+tombe à 0,09, ce qui décrit l'effondrement de la référence
+et non une faute du modèle. La validation passe donc, à ce
+stade, par le contrôle visuel du médecin.
+
+\subsection{Les outils de segmentation
+disponibles}\label{les-outils-de-segmentation-disponibles}
+
+En l'absence d'annotations, entraîner un réseau de zéro
+supposerait de les produire d'abord. La question se déplace
+alors : quel modèle pré-entraîné connaît déjà les carotides
+? Deux modèles y répondent, et le projet les emploie tous
+les deux, l'un pour annoter, l'autre pour réparer.
+TotalSegmentator produit la première segmentation sans que
+nous ayons à l'entraîner. Il doit cette capacité à ce qui
+nous fait défaut : des structures segmentées à la main puis
+vérifiées par des experts sur des examens CT ---
+l'annotation de référence, le \emph{gold standard} --- qui
+lui permettent de reconnaître les carotides sur nos
+angioscanners. MedSAM2, lui, ne segmente pas la série ; il
+en referme les trous. Un clic du médecin à l'endroit où le
+masque décroche rend le masque de la coupe, que l'invite
+propage ensuite aux coupes voisines
+(\hyperref[propagation-z]{§}). Le premier couvre donc tout
+le vaisseau sauf là où il compte le plus, et le second rend
+cet endroit mesurable ; aucun ne suffirait seul.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Outil
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Ce qu'il apporte
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Ce qu'il coûte
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+TotalSegmentator \autocite{Wasserthal2023} & 117 structures
+anatomiques segmentées en 3D sur CT dans la version employée
+--- 104 dans l'article fondateur --- dont les carotides
+primitive et interne, sans entraînement & deux tâches
+distinctes, à deux résolutions, entraînées séparément ---
+leur jonction n'est pas garantie
+(\hyperref[limites-outils]{§}) \\
+nnU-Net \autocite{Isensee2021} & l'ossature qui configure
+seule son entraînement ; c'est ce sur quoi TotalSegmentator
+repose & suppose des paires image/masque, que nous n'avons
+pas \\
+MedSAM \autocite{Ma2024}, dont MedSAM2 est le successeur
+employé ici & segmentation guidée par un clic : une invite
+dans la lumière, un masque en retour & corrige, n'annote pas
+à l'échelle \\
+\end{longtable}
+}
+
+Le point de comparaison chiffré vient d'un travail voisin du
+nôtre : entraîné sur des contourages de radiologue, un
+modèle nnU-Net segmente les vaisseaux carotidiens sur
+angioscanner avec un Dice de 0,974 et s'accorde avec les
+médecins sur le degré de sténose à Kappa 0,930
+\autocite{Zhu2022}. C'est l'ordre de grandeur visé --- et il
+suppose exactement ce qui nous manque : 70 études contourées
+à la main.
+
+La mesure elle-même a une antériorité : suivre l'axe du
+vaisseau puis mesurer perpendiculairement est la démarche
+décrite par Tang et coll. \autocite{Tang2013}.
+
+Deux questions restent entières au terme de cette revue.
+Aucune promotion n'ayant mesuré de diamètre carotidien en
+millimètres, aucune ne fournit de valeur de comparaison :
+l'état de l'art explique pourquoi les approches précédentes
+ne pouvaient pas aboutir, il ne valide pas la nôtre. Le
+point le plus délicat demeure par ailleurs sans réponse,
+puisque le bulbe carotidien ne dispose de classe dédiée dans
+aucun modèle disponible.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\section{Les réalisations}\label{les-ruxe9alisations}
+
+Cette partie suit les cinq items du sujet plutôt que les
+couches techniques, mais s'ouvre sur le parcours complet
+d'une analyse : c'est lui que le médecin voit, et les cinq
+items n'en sont que des tranches.
+
+\subsection{Le parcours d'une analyse, du choix de la série
+au chiffre
+rendu}\label{le-parcours-dune-analyse-du-choix-de-la-suxe9rie-au-chiffre-rendu}
+
+\begin{figure}
+\centering
+\includegraphics[width=0.76\linewidth,height=0.40\textheight,keepaspectratio,alt={Le parcours d'une analyse, du choix de la série au masque remesuré}]{diagrammes/parcours-analyse.png}
+\caption{Le parcours d'une analyse, du choix de la série au
+masque remesuré}
+\end{figure}
+
+Le parcours est représenté figure 1. Le médecin choisit un
+patient puis une série ; l'API valide la demande, crée
+l'analyse en \texttt{Pending}, la met en file et rend
+aussitôt un identifiant que l'écran interroge pour suivre le
+statut. Le worker charge la série dans l'ordre anatomique,
+la recadre au cou, segmente les carotides, extrait la ligne
+centrale, mesure les trois diamètres de chaque côté puis
+écrit ses sorties. L'API enregistre l'ensemble, y compris ce
+qui s'est mal passé : le modèle réellement employé, les
+avertissements, et la raison d'un échec plutôt qu'un simple
+\texttt{Failed}. L'écran restitue le NASCET et l'ECST par
+côté, les aperçus qui montrent où chaque diamètre a été pris
+et les avertissements en tête de résultat ; si le masque
+décroche, le médecin le reprend d'un clic et le masque
+corrigé repart au worker pour revenir remesuré.
+
+Une même règle traverse ces étapes : aucune couche ne
+fabrique une valeur qu'elle n'a pas mesurée. Un côté non
+mesurable remonte vide, et annoncé comme tel, plutôt que
+comblé par une estimation.
+
+\subsection{Apports pour le
+clinicien}\label{apports-pour-le-clinicien}
+
+Le geste change en premier lieu. Le système propose les
+trois positions, les montre sur l'image et donne les
+diamètres en millimètres : le médecin vérifie au lieu de
+tracer. La mesure gagne du même coup en reproductibilité. Là
+où deux praticiens ne posent jamais tout à fait le même
+trait, une série passée deux fois dans la chaîne rend le
+même chiffre --- ce qui ne la rend pas pour autant
+\emph{juste}, mais rend interprétable l'écart entre deux
+mesures.
+
+Vient ensuite l'apport le plus utile, et le moins
+spectaculaire : le refus. Coupe trop proche d'un bord de
+masque, recadrage qui ne trouve pas les poumons, côté tombé
+au plancher de résolution --- dans chacun de ces cas, le
+système s'abstient et dit pourquoi. Le coût de la correction
+diminue par ailleurs dans les mêmes proportions, dix-sept
+gestes au pinceau devenant un seul clic. La traçabilité,
+enfin, est préservée : une révision s'ajoute à la mesure
+machine au lieu de s'y substituer, de sorte qu'on peut
+établir qui a mesuré quoi, et quand, comme l'exige un
+dossier médical.
+
+Rien de tout cela ne vaut diagnostic et rien n'est validé ;
+les seuils attendent l'accord du médecin. Le système épargne
+le tracé, pas la décision, et cet ordre est délibéré.
+
+\subsection{Item 1 --- La
+plateforme}\label{item-1-la-plateforme}
+
+L'architecture retenue associe un frontend Next.js, une API
+.NET en architecture hexagonale, un worker ML Python
+(FastAPI), PostgreSQL et Keycloak, orchestrés par Docker
+Compose sous \texttt{infra/}.
+
+Quatre couches proposées ont été retirées après analyse ---
+Kong, Caddy, RabbitMQ et MinIO --- parce qu'aucune
+n'apportait ici ce qu'elle apporte ailleurs : passe-plat
+vers un seul upstream quand l'API valide elle-même ses JWT,
+TLS terminé pour le seul \texttt{localhost}, broker ne
+transportant qu'un GUID quand l'état des jobs vit dans une
+table durable, stockage objet que le disque local remplace.
+Chaque retrait est consigné avec la condition qui le ferait
+revenir.
+
+Une règle tient l'ensemble : \emph{un chemin stocké doit se
+résoudre à l'identique dans tout conteneur qui le manipule.}
+Avant correction, l'API montait le corpus sur
+\texttt{/app/data} et le worker ne le montait pas du tout :
+au branchement, toutes les analyses auraient échoué en «
+fichier introuvable ».
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}llll@{}}
+\toprule\noalign{}
+Chemin conteneur & \texttt{api} & \texttt{ml} &
+Propriétaire \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{/data/dataset} & lecture & lecture & corpus en
+entrée \\
+\texttt{/data/uploads} & écriture & lecture & api \\
+\texttt{/data/outputs} & lecture & écriture & ml \\
+\texttt{/data/models} & --- & lecture & ml \\
+\texttt{/data/derived} & --- & écriture & ml (cache de
+masques) \\
+\end{longtable}
+}
+
+L'asymétrie encode la propriété : un seul service écrit à un
+endroit donné, et cela se vérifie en une commande.
+
+Le durcissement mené depuis a porté sur la file d'analyses,
+bornée et relue au démarrage, sur un disjoncteur vers le
+worker, une limitation de débit, la suppression logique, des
+index avec recherche trigramme et une journalisation
+corrélée. L'un d'eux s'est retourné contre la visionneuse :
+en affichant une série de 623 coupes, le plafond de 100
+requêtes par minute a produit 867 réponses 429, donc un
+masque incomplet et une erreur d'écran qui ne nommait rien.
+Une protection dimensionnée pour des appels d'API ne
+convient pas à un transport d'images.
+
+Le corpus compte 150 études, 195 séries et 148 patients
+distincts, dont 135 séries TSA, le seul angioscanner utile.
+Ses 73 Go décompressés ne tiennent pas sur le disque :
+l'extraction se fait donc en flux, une étude à la fois, et
+seule la série utile est conservée. La pointe d'occupation
+reste ainsi d'environ 1 Go, quel que soit le nombre d'études
+traitées.
+
+\subsection{Item 2 --- La catégorisation pré-op /
+post-op}\label{item-2-la-catuxe9gorisation-pruxe9-op-post-op}
+
+Le corpus se révèle étiquetable sans être pour autant
+apprenable. La jointure \texttt{CODES} fournit la date
+d'intervention, et donc son étiquette à chaque étude ; c'est
+l'entraînement d'un classifieur qui devient impossible,
+faute de positifs :
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Catégorie
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Effectif
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Pré-opératoire & 148 / 149 \\
+Post-opératoire par les dates & 1 \\
+Anatomie post-chirurgicale attendue (resténose,
+réintervention) & 4 \\
+\end{longtable}
+}
+
+Cinq cas contre 144 : aucun modèle ne s'entraîne sur un tel
+déséquilibre. L'item est donc livré sous la forme d'une
+caractérisation descriptive du corpus, ce qui constitue en
+soi un résultat --- et un résultat qu'il était impossible de
+connaître avant la jointure.
+
+\subsection{Item 3 --- Morphologie et
+complications}\label{item-morphologie}
+
+C'est l'item central du sujet, et celui dont le périmètre a
+le plus évolué.
+
+\subsubsection{La jointure
+clinique}\label{la-jointure-clinique}
+
+L'appariement par déduction ne fonctionne pas --- testé sur
+150 études contre 651 lignes, avec \texttt{sexe\ identique}
+et \texttt{0\ ≤\ DI\ −\ StudyDate\ ≤\ fenêtre} :
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}llll@{}}
+\toprule\noalign{}
+Fenêtre & Candidat unique & Ambigu & Aucun \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+7 jours & 22,0 \% & 63,3 \% & 14,7 \% \\
+30 jours & 6,7 \% & 91,3 \% & 2,0 \% \\
+60 jours & 0,7 \% & 98,0 \% & 1,3 \% \\
+\end{longtable}
+}
+
+Élargir la fenêtre ne fait que dégrader le résultat. La clé
+manquait au raisonnement, non aux données : la 24ᵉ et
+dernière colonne de l'Excel, \texttt{CODES}, contient le nom
+du dossier d'étude DICOM et apparie 149 études sur 150, une
+pour une. Deux contrôles indépendants le confirment, là où
+un appariement aléatoire donnerait 50 \% --- le sexe DICOM
+concorde avec la colonne de l'Excel dans 137 cas sur 149
+(91,9 \%), et le scanner précède l'intervention dans 148 cas
+sur 149, avec une médiane de 17 jours.
+
+La leçon à en tirer n'est pas statistique. Nous avions listé
+les colonnes de l'Excel sans ouvrir la dernière : avant de
+démontrer qu'une donnée manque, il faut inspecter chaque
+colonne.
+
+\subsubsection{L'absence
+d'annotations}\label{labsence-dannotations}
+
+L'audit porte sur la totalité du corpus : les 150 archives
+ouvertes, la classe SOP lue sur chacun des 138 008 fichiers
+DICOM.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Famille recherchée
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Ce qu'elle aurait apporté
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Trouvé
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+RT Structure Set, Segmentation & contourages, masques
+d'entraînement & 0 \\
+Presentation State & mesures tracées, annotations graphiques
+& 0 \\
+Structured Report & NASCET saisi par le radiologue & 0 \\
+Classes hors nomenclature attendue & un type d'objet imprévu
+& 0 \\
+\end{longtable}
+}
+
+Le dernier zéro compte autant que les autres : aucune classe
+inattendue n'apparaît, ce qui écarte l'hypothèse d'un type
+d'objet auquel nous n'aurions pas pensé. L'Excel, de son
+côté, ne contient aucune mesure d'imagerie.
+
+\subsubsection{La méthode de calcul d'un
+diamètre}\label{la-muxe9thode-de-calcul-dun-diamuxe8tre}
+
+Le principe tient en une phrase : le diamètre d'une coupe
+est le double du rayon de la plus grande sphère inscrite
+dans le masque en cette coupe. Une transformée de distance
+euclidienne,
+\texttt{scipy.ndimage.distance\_transform\_edt}, rend pour
+chaque voxel du masque sa distance au fond le plus proche,
+c'est-à-dire le rayon de la plus grosse bille qui tienne à
+cet endroit ; le maximum sur une coupe donne le rayon
+cherché. Le calcul ne suppose aucune forme de section, ni
+cercle ni ellipse --- un bulbe carotidien n'est pas un
+disque, et une sténose excentrée l'est encore moins.
+
+L'unité, elle, vient du DICOM et non de la grille. La
+transformée reçoit \texttt{sampling=spacing}, c'est-à-dire
+l'espacement réel des voxels. Privée de cet argument, elle
+compte en voxels, et sur un volume anisotrope --- 0,45 mm en
+plan pour 0,75 mm entre deux coupes --- le nombre qu'elle
+rend ne désigne plus aucune longueur. On retrouve là le
+premier défaut relevé dans l'état de l'art, réduit à une
+ligne de code : un « diamètre » sans unité physique produit
+un NASCET dépourvu de signification (figure 2).
+
+\begin{figure}
+\centering
+\includegraphics[width=0.72\linewidth,height=\textheight,keepaspectratio,alt={La transformée de distance sur une section. Au centre, avec sampling : chaque voxel porte sa distance au fond en millimètres, et le maximum donne le cercle inscrit. À droite, sans sampling : le même calcul rend « 6 », un nombre de voxels --- la forme qu'il désigne dans le patient n'est pas un cercle, mais l'ellipse en pointillés}]{images/mesure-edt.png}
+\caption{La transformée de distance sur une section. Au
+centre, avec \protect\texttt{sampling} : chaque voxel porte
+sa distance au fond en millimètres, et le maximum donne le
+cercle inscrit. À droite, sans \protect\texttt{sampling} :
+le même calcul rend « 6 », un nombre de voxels --- la forme
+qu'il désigne dans le patient n'est pas un cercle, mais
+l'ellipse en pointillés}
+\end{figure}
+
+Le passage en trois dimensions n'est pas un raffinement de
+confort. Un vaisseau cervical est oblique et sa section
+axiale est une ellipse, si bien qu'une formule d'aires y lit
+un diamètre trop grand : sur un fantôme de 6,00 mm incliné
+de 30°, elle rend 6,44 mm, soit +7 \%, ce que la géométrie
+prédit exactement puisque le grand axe vaut
+\texttt{D\ /\ cos\ 30°}. C'est le cinquième défaut sous une
+autre forme, une formule d'aires appliquée à une coupe
+mesurant la coupe et non le vaisseau. La sphère inscrite,
+contrainte par toute la frontière et non par le seul plan de
+coupe, rend 5,91 mm sur ce même fantôme, contre 6,30 mm pour
+le cercle inscrit coupe par coupe.
+
+Restent à choisir trois positions, et non trois coupes au
+hasard. Le profil compte une valeur par coupe quand le
+NASCET n'en demande que trois, que les définitions cliniques
+traduisent en règles géométriques le long de l'axe.
+\texttt{D\_distal} est la médiane sur le quart supérieur du
+segment ; une médiane, parce qu'une référence saine ne doit
+pas dépendre d'une coupe aberrante. \texttt{D\_bulbe} est le
+maximum sous ce segment et \texttt{D\_sténose} le minimum
+entre les deux. Lorsque \texttt{D\_sténose} tombe au
+plancher de résolution --- deux voxels, soit la largeur d'un
+masque interrompu --- la mesure est refusée plutôt que de
+produire une sténose de 85 \% issue d'un trou (figure 3).
+
+\begin{figure}
+\centering
+\includegraphics[width=0.56\linewidth,height=\textheight,keepaspectratio,alt={Les trois diamètres, et les fenêtres où ils sont cherchés. À gauche le masque d'un fantôme, à droite le profil mesuré ; la courbe pointillée est le diamètre vrai du fantôme, que la mesure suit à moins d'un quart de millimètre}]{images/mesure-segments.png}
+\caption{Les trois diamètres, et les fenêtres où ils sont
+cherchés. À gauche le masque d'un fantôme, à droite le
+profil mesuré ; la courbe pointillée est le diamètre vrai du
+fantôme, que la mesure suit à moins d'un quart de
+millimètre}
+\end{figure}
+
+Une dernière contrainte pèse sur ce calcul : il doit tenir
+dans la mémoire du worker. La transformée rend un tableau
+\texttt{float64} de la taille de son entrée, soit 1,29 Go
+sur une série de 617 coupes en 512 × 512, pour une carotide
+qui occupe moins d'un centième du volume. Elle est donc
+calculée sur la boîte englobante du masque, bordée d'une
+couche de fond. Le résultat n'est pas seulement proche, il
+est identique : tout segment qui sort de la boîte traverse
+cette couche, de sorte que le fond le plus proche d'un voxel
+du masque s'y trouve déjà. Sur un vaisseau synthétique dans
+un volume de 200 × 512 × 512, le calcul demande 2,3 Mo et
+0,04 s contre 419 Mo et 11,44 s, pour un résultat identique
+au bit près, que le test compare au calcul naïf sur le
+volume complet.
+
+Le détail --- complexité, biais de discrétisation,
+sensibilité du NASCET à un demi-millimètre, et les questions
+que ce calcul appelle --- est traité dans la documentation
+technique, dont ces figures sont issues. Elles sont
+calculées et non dessinées : le script appelle les fonctions
+du dépôt sur un vaisseau synthétique de diamètre connu.
+
+\subsubsection{La chaîne de mesure et trois corrections
+silencieuses}\label{chaine-de-mesure}
+
+La chaîne réduit la série au cou, segmente avec
+TotalSegmentator, extrait la ligne centrale puis mesure les
+diamètres par sphère inscrite le long de l'axe. Trois
+défauts y ont été découverts, tous silencieux : aucun ne
+levait d'erreur, et tous produisaient des chiffres
+plausibles mais faux.
+
+\begin{enumerate}
+\def\labelenumi{\alph{enumi})}
+\item
+  Le recadrage tombait parfois sur le crâne. Le critère
+  retenait la \emph{plus longue} plage sans air
+  intra-corporel ; or sur une étude du corpus, la plage du
+  crâne compte 48 échantillons contre 44 pour le cou, et le
+  volume se trouvait recadré sur le cerveau sans le moindre
+  avertissement. Le cou est désormais défini comme la
+  première plage calme au-dessus des poumons, ce qui est une
+  contrainte anatomique et non une heuristique de longueur.
+\item
+  Le recadrage coupait l'artère à mesurer. La borne haute
+  s'arrêtait au début des sinus, alors que la carotide
+  interne monte vers la base du crâne : sur 54 côtés
+  examinés, le masque touchait la dernière coupe du volume
+  dans 50 cas. Comme \texttt{D\_distal}, dénominateur du
+  NASCET, se prend sur le quart supérieur du profil, il
+  tombait exactement à l'endroit de la coupure et tous les
+  pourcentages en étaient biaisés. La marge est passée de 10
+  à 40 mm.
+\item
+  Les diamètres proches d'un bord de masque étaient bornés
+  par ce bord. La sphère inscrite étant calculée en trois
+  dimensions, son rayon près d'une extrémité se trouve
+  limité par l'extrémité elle-même plutôt que par le
+  vaisseau, d'où un « diamètre » de 0,60 mm sur une artère
+  visiblement normale. Les coupes situées à moins de 3 mm
+  d'un bord sont désormais déclarées non mesurables et
+  écartées, plutôt que rattrapées (figure 4).
+\end{enumerate}
+
+L'effet se mesure sur une même série, analysée avant puis
+après les trois corrections ; les deux côtés y changent de
+statut :
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Côté
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Avant
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Après
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+droite & NASCET 12,4 \% & NASCET 11 \% \\
+gauche & non recevable --- 0,60 mm au plancher de résolution
+& NASCET 59 \%, sans avertissement \\
+masque & touche la dernière coupe & 216--519 sur 616 ---
+l'artère est entière \\
+\end{longtable}
+}
+
+\begin{figure}
+\centering
+\includegraphics[width=0.52\linewidth,height=\textheight,keepaspectratio,alt={La règle des bords en z, sur un masque troué de quatre coupes. En pointillés rouges, la sphère inscrite seule : elle plonge à 1,50 mm au bord du trou, sur une artère intacte. En bas, les trois tableaux booléens qui décident des coupes déclarées non mesurables}]{images/mesure-bords-z.png}
+\caption{La règle des bords en z, sur un masque troué de
+quatre coupes. En pointillés rouges, la sphère inscrite
+seule : elle plonge à 1,50 mm au bord du trou, sur une
+artère intacte. En bas, les trois tableaux booléens qui
+décident des coupes déclarées non mesurables}
+\end{figure}
+
+Un côté jusque-là rejeté comme artefact redevient mesurable.
+Ces corrections suppriment des erreurs \emph{mécaniques}
+sans pour autant rendre la mesure exacte : en l'absence de
+masque de référence et de NASCET de radiologue, « plus
+mécaniquement juste » ne signifie pas « juste ». La figure 5
+situe ces contrôles dans la chaîne du worker.
+
+\begin{figure}
+\centering
+\includegraphics[width=0.86\linewidth,height=0.44\textheight,keepaspectratio,alt={Traitement d'une série DICOM dans le worker : les quatre couches, et surtout les endroits où la chaîne refuse --- série absente, aucun poumon vu, diamètre au plancher de résolution. Le même diagramme, avec ses notes explicatives, accompagne la documentation technique}]{diagrammes/rapport-worker-serie-dicom.png}
+\caption{Traitement d'une série DICOM dans le worker : les
+quatre couches, et surtout les endroits où la chaîne refuse
+--- série absente, aucun poumon vu, diamètre au plancher de
+résolution. Le même diagramme, avec ses notes explicatives,
+accompagne la documentation technique}
+\end{figure}
+
+\subsubsection{Les résultats de la
+mesure}\label{les-ruxe9sultats-de-la-mesure}
+
+\texttt{features.csv} couvre 134 des 135 études TSA : 122
+mesurées, 11 en recadrage refusé et 1 sans côté recevable.
+Le refus constitue ici une sortie normale de la chaîne, non
+un échec silencieux.
+
+Le décompte impose de distinguer deux ensembles que nous
+avons longtemps confondus. Le corpus compte 150 études, dont
+135 portent une série TSA et sont donc mesurables ; 149 sont
+appariées par \texttt{CODES}, 148 retenues comme liées, et
+133 sont à la fois liées et mesurables. Un écart d'une étude
+reste à trancher --- la colonne \texttt{CODES} en apparie
+149 quand le rapport de jointure n'en retient que 148, soit
+un \texttt{CODE} sans dossier livré. Il n'affecte aucune
+conclusion, mais devra être élucidé avant qu'un chiffre
+d'études « liées » ne serve de dénominateur.
+
+\subsubsection{Les limites héritées des
+outils}\label{limites-outils}
+
+La carotide primitive et la carotide interne proviennent de
+deux tâches TotalSegmentator distinctes, exécutées à deux
+résolutions (1,5 mm et 0,75 mm) et entraînées séparément :
+rien ne garantit qu'elles se rejoignent. Sur les mêmes 54
+côtés, 37 présentent un trou à la jonction, d'une à 92
+coupes. À cela s'ajoute l'absence de classe pour la carotide
+externe, qui laisse le modèle sans critère à la bifurcation
+(figure 6).
+
+\begin{figure}
+\centering
+\includegraphics[width=0.26\linewidth,height=\textheight,keepaspectratio,alt={Projection coronale d'une série du corpus : la carotide primitive (bleu) et la carotide interne (orange) viennent de deux tâches distinctes, et ne se rejoignent pas}]{images/bifurcation-coronale.png}
+\caption{Projection coronale d'une série du corpus : la
+carotide primitive (bleu) et la carotide interne (orange)
+viennent de deux tâches distinctes, et ne se rejoignent pas}
+\end{figure}
+
+\subsection{Item 4 --- Le modèle de
+prédiction}\label{item-4-le-moduxe8le-de-pruxe9diction}
+
+Cet item n'a pas été commencé, et le rapport l'énonce plutôt
+que de le masquer : \texttt{success\_probability} et
+\texttt{complication\_risk} sont écrits en dur, sous un
+badge « valeurs de démonstration » à l'écran. Ce qui est en
+revanche établi, c'est lequel des deux modèles envisageables
+est faisable. Le modèle clinique --- âge, sexe, caractère
+symptomatique et technique opératoire vers la complication à
+J30 --- l'est, avec 651 lignes et 87 événements. Celui qui y
+ajouterait la morphologie ne l'est pas : 149 études et 12
+événements le laissent sous-dimensionné.
+
+Le critère d'évaluation est fixé d'avance, ce qui compte
+plus que le modèle : validation croisée, ligne de base
+explicite à battre, AUC et rappel plutôt qu'exactitude ---
+avec 13 \% d'événements, prédire toujours « pas de
+complication » atteint 87 \% d'exactitude et ne sert à rien.
+
+\subsection{Item 5 --- L'assistance au
+diagnostic}\label{item-assistance}
+
+Le fonctionnement de bout en bout fait l'objet d'un contrôle
+automatique. \texttt{integration\_check.py} exerce une
+vingtaine de vérifications sur la stack reconstruite : le 30
+août, 12 étaient au vert le matin, 19 sur 19 le soir une
+fois les sorties écrites et les routes servies. Une série
+porte le même chemin dans l'API et dans le worker ; un
+\texttt{POST\ /analysis} sur une série du corpus aboutit à
+\texttt{Completed}, le calcul revenant bien au worker ML ;
+un chemin inexistant est refusé par un 422 ; Keycloak
+protège les routes. Le script en compte une de plus depuis,
+si bien que le relevé est à rejouer avant d'en citer un état
+(figure 7).
+
+\begin{figure}
+\centering
+\includegraphics[width=0.58\linewidth,height=\textheight,keepaspectratio,alt={Résultat d'une analyse : un NASCET par côté avec sa gradation, et sous chacun la réserve que la chaîne a émise --- ici le masque interrompu à la bifurcation, qui explique pourquoi le minimum de diamètre ne doit pas être lu comme une sténose}]{images/screenshots/fin_analyse.png}
+\caption{Résultat d'une analyse : un NASCET par côté avec sa
+gradation, et sous chacun la réserve que la chaîne a émise
+--- ici le masque interrompu à la bifurcation, qui explique
+pourquoi le minimum de diamètre ne doit pas être lu comme
+une sténose}
+\end{figure}
+
+Deux défauts que la relecture ne voyait pas ont bloqué ce
+résultat plusieurs jours. \texttt{ExistsAsync} n'appelait
+que \texttt{File.Exists}, faux pour un répertoire, si bien
+que tout \texttt{POST\ /analysis} sur une série du corpus
+rendait 404 ; et l'enregistrement par injection de
+dépendances reconstruisait le client HTTP sans son
+\texttt{BaseAddress}, d'où 125 analyses en échec sur « An
+invalid request URI was provided ».
+
+La correction du masque se fait avec le médecin. Le
+décrochage à la bifurcation n'est pas rattrapable au
+pinceau, puisqu'il s'agit d'un segment continu de 17 coupes
+d'un côté et de 14 de l'autre. MedSAM2 est donc branché sur
+la visionneuse : un clic dans la lumière rend le masque de
+la coupe, et l'invite se propage ensuite aux coupes
+voisines, ce qui revient à corriger dix-sept coupes pour un
+seul geste. Sur les témoins, l'IoU s'établit à 0,75 et
+aucune coupe ne ressort vide dans l'interruption (figure 8).
+
+\begin{figure}
+\centering
+\includegraphics[width=0.58\linewidth,height=\textheight,keepaspectratio,alt={MedSAM2 dans la visionneuse : le parcours guide le médecin, le clic est armé, et le segment où le masque s'écrira est rappelé avant le premier geste --- « Écrit dans : Right carotid artery »}]{images/screenshots/viewer_medsam2.png}
+\caption{MedSAM2 dans la visionneuse : le parcours guide le
+médecin, le clic est armé, et le segment où le masque
+s'écrira est rappelé avant le premier geste --- « Écrit dans
+: Right carotid artery »}
+\end{figure}
+
+\subsubsection{La propagation en z : un prédicteur vidéo, et
+non une boucle d'invites}\label{propagation-z}
+
+Un clic ne concerne qu'une coupe, et l'interruption en
+compte dix-sept. Propager est donc nécessaire --- mais la
+façon de le faire n'allait pas de soi, et c'est la décision
+de conception la plus structurante de ce volet.
+
+La solution la plus évidente est aussi la moins bonne.
+Appeler la segmentation en boucle sur les coupes voisines,
+en reportant le point de l'une à l'autre, produit des
+invites \emph{indépendantes} : chacune repart de zéro et
+ignore que la coupe précédente contenait déjà le même
+vaisseau. SAM2 propose au contraire un prédicteur vidéo, qui
+conserve une mémoire d'une trame à l'autre. La profondeur
+\(z\) y est traitée comme le temps l'est dans une vidéo, les
+coupes successives d'un vaisseau étant les images
+successives d'un même objet qui se déforme lentement.
+
+Les deux approches ont été comparées sur une même
+interruption de dix-sept coupes, à partir du même clic et
+avec le même plafond de propagation :
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Boucle d'invites
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Prédicteur vidéo
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Gestes demandés au médecin & 14 & 1 \\
+Plus grand saut d'aire entre deux coupes & 17 px & 14 px \\
+Décroissance de l'aire le long du vaisseau & avec exceptions
+& monotone \\
+\end{longtable}
+}
+
+La boucle écrite à la main aurait donc produit un moins bon
+masque, pour plus de travail.
+
+Seule la fenêtre utile est chargée. Lire les mille coupes
+d'une série pour n'en propager que dix-sept reviendrait à
+payer la mémoire d'une analyse complète pour un simple geste
+de correction. Le sens de propagation suit l'index de série
+: le médecin désigne « au-dessus » ou « au-dessous » de la
+coupe qu'il regarde, ce qui est la seule indication qu'on
+ait à lui demander. Le plafond a été fixé à 32 coupes
+voisines, de manière à couvrir la plus longue interruption
+relevée (17 coupes) ; en deçà, la propagation s'arrêterait
+au milieu du défaut qu'elle vise.
+
+Le coût de cette propagation a été mesuré, et non estimé.
+Sur une même série, avec déchargement de l'état vers le CPU
+:
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Fenêtre
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Durée
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Pointe mémoire du conteneur
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+17 coupes & 14,4 s & --- \\
+33 coupes (le plafond) & 28,7 s & 2,04 Go (1,18 au repos) \\
+33 coupes, machine chargée, via l'API & 104,7 s & 1,82 Gio
+sur 8 alloués \\
+\end{longtable}
+}
+
+Ces chiffres ont eu deux conséquences directes. Le délai du
+client .NET est passé de 60 s à 3 minutes : les 104,7 s
+l'auraient dépassé et l'API aurait abandonné une propagation
+que le worker menait pourtant à bien. Le cumul avec une
+analyse ne passait pas davantage, 7,64 Gio plus 2,04 Go
+dépassant les 8 Gio du conteneur --- c'est ce qui a motivé
+la mesure en une passe décrite plus bas, qui ramène
+l'analyse à 1,02 Gio.
+
+De là un verrou nommé, qui n'autorise qu'un seul travail
+lourd à la fois. Le refus porte le nom de ce qui occupe
+effectivement la mémoire, faute de quoi un message annonçant
+toujours « une analyse est en cours » mentirait dès qu'une
+propagation détient le verrou. Une analyse patiente, parce
+qu'elle constitue le livrable clinique et ne doit pas
+échouer ; un geste de correction est au contraire refusé
+immédiatement, le médecin préférant un refus lisible à une
+requête qui reste en attente. Le code de retour est un 409
+et non un 503 : le service fonctionne, seul l'état du moment
+s'y oppose.
+
+\subsubsection{Le verrou levé et ses
+conséquences}\label{le-verrou-levuxe9-et-ses-consuxe9quences}
+
+Le worker a longtemps servi un bouchon quelle que soit la
+série demandée, pour une raison de packaging : la chaîne
+d'imagerie résidait dans \texttt{ml/tools/}, que le
+\texttt{Dockerfile} ne copie pas, de sorte qu'en conteneur
+l'adaptateur de mesure se déclarait indisponible. Les cinq
+modules concernés ont été déplacés dans
+\texttt{ml/imaging/}, que l'image copie. Les diamètres
+affichés proviennent donc bien du DICOM, le bouchon ne
+subsistant que comme repli, et jamais silencieusement :
+\texttt{resolve\_measurer} signale dans \texttt{warnings}
+que la mesure réelle est indisponible, ainsi que la raison.
+
+Ce déplacement a ouvert la suite : le worker écrit le lot de
+sorties d'une analyse, le backend sert les routes
+authentifiées qui l'exposent, et le masque corrigé dans la
+visionneuse revient au worker pour être remesuré (figures 9
+et 10).
+
+\begin{figure}
+\centering
+\includegraphics[width=0.52\linewidth,height=\textheight,keepaspectratio,alt={Le même masque avant et après réparation de la continuité --- en rouge, les coupes rétablies}]{images/continuite-avant-apres.png}
+\caption{Le même masque avant et après réparation de la
+continuité --- en rouge, les coupes rétablies}
+\end{figure}
+
+L'avertissement, lui, désignait un endroit introuvable. «
+Masque INTERROMPU sur 17,0 mm, coupes 293--309 » : ces
+numéros étaient des indices du volume \emph{recadré}, alors
+que la visionneuse compte sur la série entière. Le recadrage
+commençant à l'indice 255, les coupes 293--309 du rapport
+correspondent aux coupes 549--565 à l'écran, et un médecin
+qui suivait l'avertissement à la lettre arrivait à huit
+centimètres du décrochage, sur du tissu sain. Plutôt que de
+traduire les numéros à l'affichage, nous avons déplacé
+l'endroit où la phrase est \emph{fabriquée} : la
+segmentation rend les trous bruts, et la couche qui connaît
+le recadrage les formule en citant les deux repères.
+
+La remesure ne remplace pas la mesure d'origine, elle s'y
+ajoute. Chaque révision est déposée sous un nom propre ---
+\texttt{carotid\_seg.rev1.dcm}, \texttt{rev2}, et ainsi de
+suite --- de sorte que la mesure machine demeure lisible à
+côté de celle du médecin. L'exigence est d'abord celle d'un
+dossier médical, avant d'être un choix technique : il faut
+pouvoir établir qui a mesuré quoi, et quand. Un côté que le
+médecin laisse vide est déclaré non mesurable avec son motif
+et n'est jamais remplacé par l'ancienne valeur, une recopie
+silencieuse faisant passer une correction pour une
+confirmation.
+
+Encore fallait-il que la remesure soit aussi sévère que la
+mesure qu'elle corrige, ce qu'elle n'était pas. Après une
+propagation, le seul retour consistait en un décompte --- «
+écrit sur 17 coupes » --- qui ne dit rien de la fermeture du
+décrochage, alors que c'est précisément ce que le geste
+vise. La remesure ignorait par ailleurs le plancher de
+résolution appliqué par la chaîne d'analyse : corriger un
+masque pouvait donc faire \emph{apparaître} un chiffre là où
+la machine s'était tue, le panneau présentant les deux côte
+à côte comme s'ils avaient passé les mêmes contrôles. Ces
+contrôles sont désormais identiques des deux côtés, et le
+panneau affiche l'écart à la mesure machine, un écart de
+deux points ne se lisant pas comme un écart de trente.
+
+Un incident a conduit à ajouter une garde. Après une
+correction MedSAM2 à gauche, la réserve émise sur ce côté
+restait mot pour mot celle d'avant : 363 voxels avaient
+disparu à gauche et étaient réapparus à droite, aux mêmes
+positions. L'écriture dans le labelmap ne vérifiait pas le
+segment actif, si bien que le décrochage gauche restait
+ouvert et que le NASCET droit avait été refait sur un masque
+contenant un fragment de l'artère opposée. La garde mise en
+place n'interdit pas d'écrire à gauche : elle \emph{saute}
+les voxels appartenant déjà à un autre segment, écrit le
+reste, et rapporte combien ont été laissés et à qui. Le
+segment actif est en outre devenu un choix explicite à
+l'écran, rappelé avant le premier clic.
+
+\begin{figure}
+\centering
+\includegraphics[width=0.86\linewidth,height=0.44\textheight,keepaspectratio,alt={Corriger un masque au navigateur : le clic part au worker, MedSAM2 rend la coupe, et le masque corrigé revient se faire remesurer --- la révision s'ajoute au masque machine au lieu de le remplacer, ce qui permet d'afficher l'écart entre les deux}]{diagrammes/rapport-revision-masque-navigateur.png}
+\caption{Corriger un masque au navigateur : le clic part au
+worker, MedSAM2 rend la coupe, et le masque corrigé revient
+se faire remesurer --- la révision s'ajoute au masque
+machine au lieu de le remplacer, ce qui permet d'afficher
+l'écart entre les deux}
+\end{figure}
+
+Un résultat de mémoire mérite d'être noté au passage :
+mesurer les deux côtés en une seule passe, plutôt qu'un côté
+à la fois, fait tomber la pointe d'une analyse de 7,64 Gio à
+1,02 Gio. Traitée côté par côté, la série était rechargée et
+le recadrage refait à chaque appel, de sorte que deux
+volumes cervicaux coexistaient en mémoire --- assez pour
+faire tuer le worker dans ses 8 Gio.
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\section{Bilan}\label{bilan}
+
+\subsection{Les acquis}\label{les-acquis}
+
+Trois résultats peuvent être considérés comme acquis. Une
+plateforme fonctionne, avec une règle de chemins vérifiée en
+marche et non en lecture. Une jointure clinique a été
+établie puis contrôlée deux fois, là où elle était réputée
+perdue. Une chaîne de mesure, enfin, produit des
+millimètres, refuse ce qu'elle ne sait pas mesurer, fait
+sortir 122 études avec un NASCET et se rejoue sur un masque
+corrigé à la main.
+
+Ce à quoi tout cela sert, en dernière analyse, est du temps
+de médecin. Mesurer une sténose à la main suppose de
+parcourir des centaines de coupes pour trouver l'endroit le
+plus serré, puis de remonter chercher l'artère saine servant
+de référence --- à chaque examen, pour chaque patient. La
+chaîne rend ce chiffre en une passe, des deux côtés, assorti
+de ses réserves, et le médecin valide ou corrige au lieu de
+chercher et de tracer. L'ordre de grandeur attendu est celui
+retenu pour l'annotation, soit 10 à 15 minutes pour corriger
+un masque proposé contre 30 à 60 pour un tracé \emph{ex
+nihilo} ; il s'agit d'une estimation de planification, que
+nous n'avons pas chronométrée. C'est sur ce terrain que le
+projet se juge : non pas remplacer le radiologue, mais lui
+rendre la décision sans lui faire refaire le comptage. Le
+geste diagnostique lui-même reste à chronométrer avec le
+médecin en charge du projet.
+
+\subsection{Limites}\label{limites}
+
+Aucune mesure n'est validée à ce jour. Le corpus ne contient
+ni masque de référence ni NASCET de radiologue : la mesure
+est mécaniquement plus juste qu'elle ne l'était, sans qu'on
+sache qu'elle est juste, et la seule validation possible à
+ce stade est le contrôle visuel par le médecin en charge du
+projet.
+
+Une hypothèse ouverte pèse en outre sur la mesure elle-même
+: MedSAM2 semble segmenter la lumière du vaisseau là où
+TotalSegmentator inclut la paroi. Si c'est le cas, un masque
+corrigé et un masque machine ne mesurent pas la même chose
+et le NASCET s'en trouve biaisé. Elle est relevée, non
+tranchée.
+
+Le modèle de prédiction, enfin, n'est pas commencé :
+\texttt{success\_probability} et \texttt{complication\_risk}
+restent écrits en dur sous un badge « valeurs de
+démonstration ». Trois points attendent un arbitrage médical
+--- les seuils de gradation, le sens de la colonne de sexe
+(\texttt{0\ =\ femme,\ 1\ =\ homme} est une inférence) et
+les 12 lignes qui y discordent.
+
+\subsection{Les travaux à venir, par ordre de
+dépendance}\label{les-travaux-uxe0-venir-par-ordre-de-duxe9pendance}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Trancher lumière contre paroi : MedSAM2 semble segmenter
+  la \emph{lumière} là où TotalSegmentator inclut la
+  \emph{paroi}, ce qui biaiserait le NASCET. Cela se tranche
+  à l'œil, sur quelques coupes, avec le médecin --- et rien
+  de ce qui suit ne vaut tant que la question est ouverte.
+\item
+  Produire les annotations, en corrigeant dans la
+  visionneuse des pseudo-labels TotalSegmentator. La boucle
+  existe ; c'est le temps du médecin qui manque.
+\item
+  Entraîner le modèle clinique sur les 87 événements, avec
+  sa ligne de base.
+\item
+  Livrer l'étude descriptive morphologie ↔ complications sur
+  les 133 études liées et mesurables.
+\item
+  Rejouer le seeding sur une base propre : les corrections
+  sont dans le code, mais le semeur s'arrête dès qu'un
+  patient existe, et les lignes déjà en base ont été
+  reprises à la main.
+\end{enumerate}
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\section*{Annexe --- Documentation
+technique}\label{annexe-documentation-technique}
+\addcontentsline{toc}{section}{Annexe --- Documentation
+technique}
+
+Chaque affirmation chiffrée de ce rapport est traçable dans
+la documentation technique qui accompagne le dépôt : un
+rapport technique complet, avec ses diagrammes de séquence
+annotés ; une étude des fonctions de mesure, de leur
+algorithmique et de leurs limites ; un état de l'art de la
+segmentation, fichier par fichier ; un journal des
+décisions, chacune assortie de la condition qui la ferait
+changer ; une \emph{definition of done} par item du sujet ;
+deux notes sur la correction de masque par MedSAM2 et sa
+propagation ; et un guide de prise en main.
+
+\printbibliography[title=Références]
+
+\end{document}

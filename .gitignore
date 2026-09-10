@@ -53,6 +53,9 @@ __pycache__/
 docs/*.tex
 !docs/preambule-deepbridge.tex
 !docs/preambule-rapport.tex
+# Exception, depuis que le rapport de soutenance est rédigé directement en LaTeX : son
+# source EST le .tex, il n'est plus dérivé d'un .md et doit donc être versionné.
+!docs/rapport.tex
 docs/*.pdf
 !docs/studies/*.pdf
 # Une exception : le rapport de projet est un livrable, un correcteur doit le trouver dans
@@ -65,6 +68,11 @@ docs/*.pdf
 docs/diagrammes/*.png
 docs/diagrammes/*.svg
 
+# Variantes « rapport » des diagrammes : dérivées de leur source par
+# `docs/figures/diagram_for_report.py`. Le PNG est versionné pour que le rapport se
+# fabrique sans plantuml ; le .puml intermédiaire, lui, se régénère.
+docs/diagrammes/rapport-*.puml
+
 # Fichiers auxiliaires LaTeX
 docs/*.aux
 docs/*.log
@@ -73,6 +81,15 @@ docs/*.fls
 docs/*.fdb_latexmk
 docs/*.toc
 docs/*.synctex.gz
+# biblatex/biber et glossaries-extra, depuis que le rapport les emploie
+docs/*.bbl
+docs/*.bcf
+docs/*.blg
+docs/*.run.xml
+docs/*.ist
+docs/*.glo-abr
+docs/*.gls-abr
+docs/*.glg-abr
 
 # Figures issues des notebooks : ce sont des coupes de scanner de patients. Elles se
 # régénèrent avec ml/notebooks/04-continuite-du-masque.ipynb.
